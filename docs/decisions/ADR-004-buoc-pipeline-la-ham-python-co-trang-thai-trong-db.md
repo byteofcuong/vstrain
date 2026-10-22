@@ -1,7 +1,7 @@
 # ADR-004: Các bước pipeline là hàm Python, trạng thái nằm trong DB
 
 ## Status
-Accepted
+Accepted. Sửa bởi ADR-011 cho build: một bước `snakemake`, sau đó thời gian và bộ nhớ của từng rule đọc từ `benchmarks/` của workflow ghi thành `job_step`. Các job khác giữ nguyên.
 
 ## Date
 2026-10-12

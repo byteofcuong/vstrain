@@ -615,6 +615,23 @@ Không thêm dependency hay image: chứng chỉ tự ký tạo bằng `openssl`
 
 **Chưa thử được:** một máy thật sự mới. Image nền (`python:3.12-slim`, `nextstrain/base`, `postgres:16`, `nginx`) đã có sẵn trong Docker của máy này, và bước nạp dữ liệu dùng file GenBank đã có thay vì chạy workflow `ingest` của nextstrain/dengue.
 
+## Phase 20: thử chạy workflow `nextstrain/dengue` trong worker (cổng go/no-go)
+
+Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spike/`, `do-dac/results/P20-thu-workflow/`).
+
+- [x] T20.1 Chạy workflow ở commit `f6bb8a3`, nguyên vẹn, từ một bản chép trong `/work`, với config overlay và tên mẫu là mã nội bộ, trong image worker: DENV1 200 và 2.000 mẫu (75% Việt Nam), đích genome + E + tip-frequencies. Kết quả: 26/26 rule qua cả hai cỡ; 118 s và 930 s
+- [x] T20.2 Kiểm đầu ra: tên tip 100% là mã nội bộ; trait `country`/`region` kèm độ tin cậy ở mọi nút trong; genotype; đột biến nt/aa; khoảng tin cậy của ngày; `root_sequence`; `augur validate export-v2` qua; `refine` chạy `--clock-rate 0.00061 --coalescent const`
+- [x] T20.3 Chạy lại 200 mẫu với `--network none` và metadata có tiếng Việt cùng `$(…)`, backtick, `;`, `|`: qua 26/26, chuỗi đi nguyên vẹn vào `auspice.json`, không lệnh nào chạy
+
+**Cổng: qua** (R1 có; R2 = 118 s / 930 s). Đi tiếp Phase 21.
+
+**Điều cần biết:** `python3` trong image worker là venv của ứng dụng (không có Biopython), nên snakemake phải chạy với `PATH` bỏ venv; `--configfile` nuốt các đích đứng sau nó; overlay được gộp sâu, list bị thay cả; `exclude.txt` khoá theo accession và 145/2.000 mẫu được chọn nằm trong đó (phần lớn là bản trùng), nên phải loại trước khi chọn mẫu.
+
+## Phase 21: đặc tả "ngang" và ADR-011
+
+- [x] T21.1 `specs/SPEC-parity.md`: ma trận khoa học (K1–K11), tự động và vận hành (T1–T8), viewer theo việc của người dùng Việt Nam (V1–V7, ưu tiên 1–7), chỉ số và ngưỡng của bộ đối chứng (chốt trước khi chạy), các dòng "không áp dụng" kèm lý do, lợi thế phải giữ
+- [x] T21.2 `docs/decisions/ADR-011-khoa-hoc-chay-bang-workflow-nextstrain.md`; ghi chú "sửa bởi / thay thế bởi ADR-011" ở ADR-003, ADR-004, ADR-005 (không xoá)
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

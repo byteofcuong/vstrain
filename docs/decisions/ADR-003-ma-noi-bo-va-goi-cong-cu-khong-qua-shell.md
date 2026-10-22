@@ -1,7 +1,7 @@
 # ADR-003: Pipeline chỉ thấy mã nội bộ; công cụ ngoài được gọi bằng danh sách đối số
 
 ## Status
-Accepted
+Accepted. Sửa bởi ADR-011: danh sách công cụ thêm `snakemake`; quyết định 4 thay bằng ranh giới tin cậy của ADR-011 (chỉ chạy workflow ở commit đã vendor, metadata chỉ vào tệp, tên mẫu là mã nội bộ).
 
 ## Date
 2026-10-12

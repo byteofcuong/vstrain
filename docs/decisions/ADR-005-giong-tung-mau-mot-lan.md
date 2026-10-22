@@ -1,7 +1,7 @@
 # ADR-005: Gióng từng mẫu một lần lúc nạp, build chỉ ghép lại
 
 ## Status
-Accepted
+Accepted. Superseded by ADR-011 (build): build chạy workflow `nextstrain/dengue`, gióng lại bằng MAFFT mỗi lần. Gióng một lần vẫn dùng cho mẫu nộp.
 
 ## Date
 2026-10-12

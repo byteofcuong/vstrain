@@ -1,0 +1,134 @@
+# Spec: ngang Nextstrain (Phase 20–30)
+
+Trạng thái: **đặc tả** (2026-10-23). Cột "Hiện tại" ghi trạng thái ở commit `518851a`; cột "Kết quả" được điền khi từng phase xong (P30 điền đủ).
+
+## Objective
+
+Ứng dụng là một nền tảng giám sát cho Việt Nam xây trên Nextstrain. Trước khi tính tới việc làm nhanh hơn, nó phải không thua Nextstrain ở bốn mặt: độ chính xác khoa học, những việc người xem làm được trên cây, mức tự động, và độ hoàn thiện khi vận hành.
+
+"Ngang" được đo như sau:
+
+- **Khoa học:** mọi bước tính toán chạy đúng mã và cấu hình của workflow `nextstrain/dengue`, ở một commit đã ghim (ADR-011). Ứng dụng chỉ quyết **mẫu nào vào cây** và **tên mẫu** (mã nội bộ). Bằng chứng là bộ đối chứng ở mục "Đối chứng khoa học": cây dựng qua ứng dụng không lệch khỏi cây dựng bằng workflow nguyên bản nhiều hơn hai lần chạy nguyên bản lệch nhau.
+- **Viewer:** đo theo **việc** người dùng Việt Nam cần làm (mục "Viewer theo việc"), không theo danh sách nút của Auspice. Chức năng Auspice không phục vụ việc nào thì ghi "không áp dụng" kèm lý do.
+- **Tự động và vận hành:** dữ liệu mới tự vào, cây tự dựng lại khi đầu vào đổi, có sao lưu và có cách biết hệ thống còn sống.
+
+Mỗi dòng dưới đây có mức **must** (thiếu thì chưa được gọi là ngang) hoặc **should** (làm theo thứ tự ưu tiên; thiếu thì ghi là hạn chế), phase sẽ làm, và phép thử chứng minh.
+
+## Số đo đầu vào (P20, 2026-10-23)
+
+Workflow `nextstrain/dengue` ở commit `f6bb8a3` chạy nguyên vẹn trong image worker, từ một bản chép trong thư mục job, với config overlay và tên mẫu là mã nội bộ. 26/26 rule qua. Chi tiết: `do-dac/results/P20-thu-workflow/README.md` (ngoài repo).
+
+| Cỡ (DENV1, 75% Việt Nam) | Tip cây genome | Tip cây E | Thời gian (cả hai cây) | `refine` genome |
+|---|---:|---:|---:|---:|
+| 200 | 188 | 188 | 118 s | 42 s |
+| 2.000 | 1.844 | 1.838 | 930 s | 472 s |
+
+Đường build hiện tại (chỉ cây genome, 2.000 mẫu): 755–770 s, trong đó `refine` 649–660 s (`docs/KET-QUA.md`).
+
+## Khoa học
+
+| ID | Việc | Nextstrain | Mức | Phase | Phép thử | Hiện tại | Kết quả |
+|---|---|---|---|---|---|---|---|
+| K1 | Mọi bước augur chạy bằng workflow upstream ở commit đã ghim; overlay chỉ đổi đầu vào, tên mẫu, `exclude`, trần số mẫu | `phylogenetic/Snakefile` + `defaults/config_dengue.yaml` | must | P23, P24 | test: tệp trong `vendor/` khớp danh sách hash ghi lúc vendor; test nội dung overlay (chỉ các khoá được phép) | không: `pipeline.py` tự gọi lệnh | |
+| K2 | `refine` theo cấu hình dengue: `--coalescent const`, `--clock-rate` theo serotype × gen, `--date-confidence`, `--date-inference marginal`, `--clock-filter-iqd 4` | `rules/construct_phylogeny.smk` | must | P24 | lệnh in trong log snakemake; `branch-lengths.json` có `clock.rate` đúng bảng | không: `opt`, tự ước lượng tốc độ | |
+| K3 | Suy luận `country`, `region` của tổ tiên, kèm độ tin cậy | `augur traits --confidence`, `sampling_bias_correction 3` | must | P24 | mọi nút trong của `auspice.json` có `country.confidence` | không | |
+| K4 | Tần suất tip | `augur frequencies --method kde` | must | P24 | có `*_tip-frequencies.json`, khoá là mã nội bộ của mọi tip | không | |
+| K5 | Genotype (`clade_membership`) theo `clades_genotypes.tsv` | `augur clades` | must | P24 | mọi nút của cây genome có `clade_membership` | có: bản chép `clades_genotypes.tsv` trùng upstream, lọc theo tiền tố serotype trong mã | |
+| K6 | Đủ 10 cây: `all`, `denv1`–`denv4` × `genome`, `E` | 10 dataset trên nextstrain.org/dengue | must | P23, P24 | 10 dataset có build hiện hành trên máy phát triển | 4 dataset, chỉ DENV1 genome có cây | |
+| K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | |
+| K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | |
+| K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | |
+| K10 | Dataset đối chứng chọn mẫu như Nextstrain (`group_by year region`, 4.000) | cây trên nextstrain.org | should | P24 | `dengue-denv1-ref` có build, có `meta.warning` | không | |
+| K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | |
+
+Ghi chú:
+- Cây E và cây genome có thể có tập tip khác nhau (P20: 1.844 so với 1.838), nên `BuildSample` và viewer đi theo từng cây.
+- Seed của IQ-TREE không cố định, như Nextstrain (workflow không có chỗ truyền seed). Hai lần dựng trên cùng đầu vào có thể ra cây hơi khác; K9 đo đúng phần lệch này.
+
+## Đối chứng khoa học (K9, chốt trước khi chạy)
+
+- **Đầu vào chung:** tập `vs_id`/accession của build DENV1 genome của ứng dụng.
+- **(A)** workflow vendor với config upstream nguyên bản, `--include` đúng tập đó, tắt subsample. **(B)** job `build_dataset` của ứng dụng. Mỗi bên **10 lần**.
+- **Chỉ số**, mỗi chỉ số tính cho mọi cặp lần chạy: A–A (45 cặp) và A–B (100 cặp):
+  1. RF chuẩn hoá trên tập tip chung, sau khi gộp nhánh có độ dài < 1e-6. Tự viết bằng bipartition, duyệt cây bằng vòng lặp;
+  2. chênh ngày gốc (năm);
+  3. chênh tốc độ đồng hồ (từ `branch-lengths.json`; với tốc độ cố định thì phải bằng nhau tuyệt đối);
+  4. tỉ lệ tip chung có `clade_membership` khác nhau;
+  5. 1 − Jaccard của tập mẫu bị clock filter loại;
+  6. `augur validate export-v2`: 20/20 lần qua.
+- **Ngưỡng:** với chỉ số 1–5, **trung vị** của A–B ≤ **phân vị 95** của A–A. Báo cả giá trị lớn nhất của A–B.
+- Thêm DENV2 nếu còn thời gian. Bằng chứng: `do-dac/results/P26-doi-chung/`.
+
+## Tự động và vận hành
+
+| ID | Việc | Nextstrain | Mức | Phase | Phép thử | Hiện tại | Kết quả |
+|---|---|---|---|---|---|---|---|
+| T1 | Nạp GenBank hằng ngày từ `data.nextstrain.org` | GitHub Actions chạy ingest mỗi ngày | must | P25 | test với máy chủ HTTP cục bộ; một lần tải thật | nạp làm tay | |
+| T2 | Accession bị rút thì ẩn; hơn 5% biến mất thì không ẩn và job hỏng | file mới thay file cũ | must | P25 | test ngưỡng 5% | không | |
+| T3 | Thiếu cột bắt buộc trong dữ liệu tải về thì job hỏng, lý do rõ | — | must | P25 | test thiếu cột | không | |
+| T4 | Mọi dataset mặc định dựng lại mỗi 24 giờ khi đầu vào đổi | lịch cố định của GitHub Actions | must | P22 | test migration; dataset mới có lịch 24 giờ | lịch mặc định trống | |
+| T5 | Dựng lại khi commit workflow, cấu hình mầm bệnh, overlay hay phiên bản công cụ đổi | dựng lại toàn bộ mỗi lần | must | P24 | test `inputs_hash` đổi theo từng thứ | hash chỉ gồm mẫu | |
+| T6 | Thời gian và bộ nhớ của từng rule hiện ở trang job | log của Snakemake | must | P24 | test đọc `benchmarks/` ra `JobStep` | có cho 6 bước tự viết | |
+| T7 | Sao lưu database và bản dựng hằng ngày, có diễn tập khôi phục | (dữ liệu nằm ở S3) | must | P22 | script dump → restore vào DB tạm → so số dòng | không | |
+| T8 | Biết worker còn sống và hàng đợi có nghẽn không | — | must | P22 | `/api/health` báo `degraded` khi worker im quá 5 phút | health chỉ kiểm DB | |
+
+## Viewer theo việc
+
+Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ dưới lên. Tham số URL dùng tên của Auspice khi có tương ứng.
+
+| ID | Việc | Chức năng | Auspice | Mức | Phase | Phép thử | Hiện tại | Kết quả |
+|---|---|---|---|---|---|---|---|---|
+| V1.1 | 1. Cụm dịch | Tip 4 px (7 px khi khớp legend hay đang chọn), nhánh 2 px | cỡ tip, nhánh mặc định | must | P28 | test `tipRadius`; ảnh 1280/390 | tip ~1 px ở 2.000 tip | |
+| V1.2 | 1. Cụm dịch | Rê chuột vào nhánh: số con cháu, đột biến nt/aa (đánh dấu homoplasy, reversion), ngày + CI, giá trị màu + độ tin cậy | tooltip nhánh | must | P28 | e2e kịch bản 1 | không | |
+| V1.3 | 1. Cụm dịch | Bấm nhánh để phóng vào clade; "Về gốc"; Esc để lùi | bấm nhánh, "Reset layout" | must | P28 | e2e kịch bản 1 | có phóng, chưa bấm nhánh | |
+| V1.4 | 1. Cụm dịch | Nhãn nhánh: clade / aa / không | `label` | must | P28 | test + ảnh | không | |
+| V1.5 | 1. Cụm dịch | Bảng đột biến của tip | bảng chi tiết tip | must | P28 | e2e kịch bản 4 | chỉ tip tạm | |
+| V1.6 | 1. Cụm dịch | Thanh CI ở node | `ci` | should | P28 | test + ảnh | dữ liệu có (`numDateLower/Upper`), chưa vẽ | |
+| V1.7 | 1. Cụm dịch | Nhãn tip khi phóng đủ lớn, chọn cột làm nhãn | `tl` | should | P28 | test + ảnh | không | |
+| V2.1 | 2. Tình hình | Tô theo mọi coloring của build (kể cả `num_date`, `major_lineage`, `minor_lineage`), thang liên tục và thời gian | `c` | must | P27, P28 | e2e kịch bản 2 | 6 cột phân loại | |
+| V2.2 | 2. Tình hình | Bảng màu đủ nhóm, lấy scale của upstream; không gộp "Khác" | `colors.tsv`, `color_schemes` | must | P28 | test `colors.ts` | gộp xám khi > 8 nhóm | |
+| V2.3 | 2. Tình hình | Lọc theo mọi trait, nhiều giá trị, kể cả `authors` | `f_<key>` | must | P28 | e2e kịch bản 2 | ngày, cột, bản đồ | |
+| V2.4 | 2. Tình hình | Panel tần suất xếp chồng theo màu đang chọn, mặc định trên tip Việt Nam, có công tắc "toàn bộ", theo bộ lọc | panel frequencies | must | P27, P28 | e2e kịch bản 2 | không | |
+| V2.5 | 2. Tình hình | Rê chuột vào dòng legend thì phóng to tip khớp | legend hover | should | P28 | test | không | |
+| V3.1 | 3. Chia sẻ | Trạng thái xem trên URL (`c`, `f_<key>`, `dmin`, `dmax`, `l`, `m`, `label`, `tl`, `ci`, `p`), mở link ra đúng góc nhìn | query string | must | P28 | e2e kịch bản 2 | không | |
+| V3.2 | 3. Chia sẻ | Xuất SVG và PNG của cây kèm legend | "Download data" → SVG | must | P28 | e2e | không | |
+| V3.3 | 3. Chia sẻ | Tải Newick (thời gian, độ phân kỳ), Nexus, metadata TSV, authors TSV, acknowledgements, Auspice JSON — **của phần đang lọc** khi có nghĩa | "Download data" | must | P28 | e2e kịch bản 3: số dòng = số tip đang hiện | không | |
+| V3.4 | 3. Chia sẻ | Tải FASTA của phần đang lọc (`POST /api/datasets/{slug}/sequences`, có trần, chỉ mẫu công khai) | — (Auspice không có) | must | P28 | test API + e2e kịch bản 3 | không | |
+| V3.5 | 3. Chia sẻ | Byline (nguồn, ngày cập nhật, người duy trì), tóm tắt dataset, footer ghi công, banner `meta.warning`, đơn vị trục độ phân kỳ | byline, footer | must | P27, P28 | e2e + ảnh | một phần | |
+| V3.6 | 3. Chia sẻ | Chọn dataset ngay trong viewer, sidebar thu gọn, hướng dẫn thao tác hiện trên màn hình | dataset selector, sidebar | should | P28 | e2e | không | |
+| V4.1 | 4. Du nhập | Tô nhánh theo nước suy luận, hiện độ tin cậy | trait của node trong, `confidence` | should | P29 | test + ảnh | không | |
+| V5.1 | 5. Theo dõi đột biến | Panel entropy nt/aa, chọn gen (mặc định E); bấm vị trí để tô theo genotype tại đó (`gt`, `gmin`, `gmax`) | panel entropy | should | P29 | e2e | không | |
+| V6.1 | 6. Mẫu của tôi | Tìm theo mọi trait; chọn kết quả thì cuộn và phóng tới tip | search | must | P28 | e2e kịch bản 4 | tìm theo tên, accession | |
+| V6.2 | 6. Mẫu của tôi | Từ trang "Mẫu của tôi" có lối tắt tới tip trên cây | — | should | P29 | e2e | tip tạm đã có | |
+| V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | |
+
+**Đã có, giữ nguyên:** phóng và kéo; bố cục chữ nhật / toả tròn; trục thời gian / độ phân kỳ; lọc theo khoảng ngày; bản đồ lọc theo miền/vùng/tỉnh (63 và 34 tỉnh); bảng chi tiết mẫu; song ngữ; tip tạm.
+
+**Kịch bản e2e** (`frontend/e2e/parity.spec.ts`):
+1. Mở DENV1 → rê chuột vào nhánh → thấy đột biến, ngày + CI → bấm để phóng vào clade → về gốc.
+2. Tô theo `major_lineage` → lọc Việt Nam + 1I_E → xem tần suất → copy link → mở ở tab mới → đúng góc nhìn.
+3. Lọc một tỉnh → tải Newick, metadata TSV, FASTA → số dòng khớp số tip đang hiện.
+4. Tìm theo tác giả → cuộn tới tip → bảng đột biến.
+
+## Không áp dụng
+
+| Chức năng Auspice | Lý do |
+|---|---|
+| Measurements panel | Dengue không có dữ liệu huyết thanh học công khai đi kèm cây |
+| Narratives | Việc "báo cáo, chia sẻ" đã do link trạng thái (V3.1), xuất ảnh (V3.2) và tải dữ liệu (V3.3) đảm nhận |
+| Tanglegram (so hai cây) | Không việc nào của người dùng Việt Nam cần so hai cây cạnh nhau |
+| Stream trees | Còn thử nghiệm ở Auspice |
+
+**Cắt vì hạn, ghi là hạn chế** (không phải "không áp dụng"): bố cục clock, unrooted, scatter; animation theo thời gian; đường lây trên bản đồ (V7.1); lịch sử build theo ngày; chọn mẫu theo độ gần di truyền; mầm bệnh thứ hai (quyết sau P20 bằng số đếm NCBI).
+
+## Lợi thế phải giữ (đo lại ở P29, P30)
+
+| Tiêu chí (`docs/KET-QUA.md`) | Ngưỡng sau khi thêm chức năng |
+|---|---|
+| 1. Mẫu nộp lên cây (tip tạm) | ≤ 30 s, như cũ (đo được 1,1–2,4 s) |
+| 3. Viewer | khung hình đầu ≤ 1 s ở 35k tip **kèm đột biến và trait giả lập**; 100k tip mở được, không lỗi; lọc, đổi màu ≤ 100 ms main thread |
+| 4. Địa danh Việt Nam | không giảm số bản ghi khớp |
+| 5. Tên tiếng Việt, chống chèn lệnh | **test lại qua snakemake** (P20 đã thử: metadata có `$(…)`, backtick, `;`, `\|` đi nguyên vẹn vào `auspice.json`, không lệnh nào chạy) |
+| Sửa địa danh thấy ngay | republish không dựng lại cây, hash `auspice.json` giữ nguyên |
+
+Tiêu chí 2 (build không gióng lại) bị thay thế bởi ADR-011.
