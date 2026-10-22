@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     publication_retention_days: int = Field(7, ge=1)
     # Số build mới nhất được giữ lại ngoài build hiện hành của mỗi dataset; 0 là chỉ giữ build hiện hành.
     keep_builds: int = Field(5, ge=0)
+    # Vai của các worker phải có mặt (`all`, hoặc các loại job của worker có `--only`, nối bằng dấu phẩy), cách nhau
+    # bởi dấu chấm phẩy. Vai được chờ mà chưa từng báo, hoặc đã bị quên, làm `/api/health` báo "degraded".
+    expected_workers: str = "all;ingest_sample"
     cookie_secure: bool = False  # cookie phiên chỉ đi qua HTTPS; bật khi triển khai sau HTTPS
 
 

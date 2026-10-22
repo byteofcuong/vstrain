@@ -61,7 +61,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8000/api/health
 ```
 
-Service `init` tự chạy migration và nạp dữ liệu địa danh cùng bốn bộ dữ liệu dengue (DENV1 tới DENV4).
+Service `init` tự chạy migration và nạp dữ liệu địa danh cùng bốn bộ dữ liệu dengue (DENV1 tới DENV4). Mỗi bộ dữ liệu được xét lịch mỗi 24 giờ: cây chỉ được dựng lại khi tập mẫu đã đổi. `/api/health` báo cả database lẫn các worker: `status` là `degraded` khi một worker im lặng quá 5 phút, hoặc khi một worker được chờ (`VS_EXPECTED_WORKERS`, mặc định hai worker của file compose) chưa từng báo. Khi đó mã HTTP vẫn là 200; công cụ theo dõi phải đọc trường `status`.
 
 **2. Build frontend** (nginx phát thư mục `frontend/dist`):
 
@@ -100,7 +100,7 @@ docker compose -f deploy/docker-compose.yml exec api \
   python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role admin
 ```
 
-**6. Mở** <http://127.0.0.1:8080> và đăng nhập. Từ đây không cần dòng lệnh nữa: ở trang Quản trị, admin đặt lịch dựng cây và tạo tài khoản cho các phòng xét nghiệm (tab Tài khoản; ở đó cũng khoá, mở khoá và đặt lại mật khẩu). Ai cũng tự đổi được mật khẩu của mình: bấm vào tên mình ở thanh đầu trang.
+**6. Mở** <http://127.0.0.1:8080> và đăng nhập. Từ đây không cần dòng lệnh nữa: ở trang Quản trị, admin đổi lịch dựng cây và tạo tài khoản cho các phòng xét nghiệm (tab Tài khoản; ở đó cũng khoá, mở khoá và đặt lại mật khẩu). Ai cũng tự đổi được mật khẩu của mình: bấm vào tên mình ở thanh đầu trang.
 
 Cấu hình này dành cho một máy phát triển: mật khẩu database là mặc định, cổng chỉ mở trên `127.0.0.1`.
 
@@ -113,6 +113,31 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.https.yml u
 
 Webapp khi đó ở <https://127.0.0.1:8443> (trình duyệt cảnh báo vì chứng chỉ tự ký). Cổng 8080 chỉ còn chuyển hướng sang đó, cookie phiên mang cờ `Secure`, nginx chỉ nhận TLS 1.2 và 1.3. Quay về bản HTTP: chạy lại `up -d` chỉ với file chính. Trên server thật, đặt chứng chỉ do một nơi cấp chứng chỉ ký vào `deploy/certs/` với cùng tên file, `VS_HTTPS_PORT=443` và `VS_HSTS_MAX_AGE=31536000`.
 
+## Sao lưu và khôi phục
+
+Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vietstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: bản của hôm nay (giờ UTC) chưa có thì sao lưu, nên khởi động lại không tạo thêm bản. Database và bản dựng được sao lưu độc lập: một bước hỏng không kéo bước kia theo. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu dengue hiện có, một ngày là khoảng 52 MB (database) và dưới 1 MB (bản dựng), nên 14 ngày chiếm chừng 750 MB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
+
+```bash
+B="docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain"
+$B/backup.sh once        # sao lưu ngay
+$B/backup.sh drill       # diễn tập: dump, khôi phục vào vietstrain_restore, so số dòng mọi bảng, rồi xoá nó
+$B/restore.sh /backups/db/vietstrain-20261023.dump      # khôi phục vào database vietstrain_restore
+```
+
+Trong Git Bash, đặt `MSYS_NO_PATHCONV=1` trước các lệnh có đường dẫn bắt đầu bằng `/`.
+
+`restore.sh` chỉ khôi phục vào database có tên kết thúc bằng `_restore`, nên không bao giờ ghi đè database đang chạy, database hệ thống, hay bản cũ giữ lại sau khi đổi tên. Khi cần thay database chính bằng bản đã khôi phục (sau khi đã kiểm nó bằng `restore.sh` hoặc `drill`):
+
+```bash
+DC="docker compose -f deploy/docker-compose.yml"
+$DC stop api worker ingest backup
+$DC exec db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain RENAME TO vietstrain_old"
+$DC exec db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain_restore RENAME TO vietstrain"
+$DC up -d
+```
+
+Các bản dựng: giải nén bản lưu ra một thư mục tạm, kiểm, rồi mới thay `data/builds`. Bản sao lưu nằm trên cùng máy với database; muốn chống mất máy thì chép `backups/` sang nơi khác.
+
 ## Test
 
 ```bash
@@ -121,6 +146,8 @@ docker compose -f deploy/docker-compose.yml exec api pytest
 # Cùng bộ test trong image worker: các test cần Augur, Nextclade, IQ-TREE chạy thật
 docker compose -f deploy/docker-compose.yml exec worker pytest
 docker compose -f deploy/docker-compose.yml exec api ruff check .
+# Sao lưu và khôi phục: chạy trong container backup, trên database thử riêng
+docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/test-backup.sh
 
 # Frontend (trong frontend/)
 npm run test        # logic, vitest
@@ -142,11 +169,12 @@ backend/tests/      pytest
 frontend/src/       React: tree (cây, mẫu tạm), map (bản đồ), submit (form nộp), admin, components
 frontend/e2e/       test đầu-cuối
 frontend/map-data/  hai file đường biên tỉnh và nguồn của chúng
-deploy/             docker-compose.yml, hai Dockerfile, nginx.conf
+deploy/             docker-compose.yml, hai Dockerfile, nginx.conf, script sao lưu (backup/)
 docs/               ADR, kết quả đo, ảnh
 specs/, SPEC.md     đặc tả
 tasks/              kế hoạch và danh sách việc, kèm kết quả nghiệm thu từng mốc
 data/               dữ liệu nạp vào và file build sinh ra; không nằm trong git
+backups/            bản sao lưu; không nằm trong git
 ```
 
 ## Giới hạn

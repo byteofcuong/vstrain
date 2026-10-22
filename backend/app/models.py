@@ -377,3 +377,16 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(60))  # ví dụ 'login', 'sample_submitted'
     subject: Mapped[str | None] = mapped_column(String(100))  # thứ bị tác động, ví dụ 'sample:S0000123'
     detail: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+
+
+class WorkerPresence(Base):
+    """Lần gần nhất thấy một worker còn sống, theo vai: `all`, hoặc các loại job mà worker có `--only` nhận.
+
+    Mỗi vai một dòng, nên khởi động lại worker ghi đè chứ không thêm dòng; `/api/health` đọc bảng này.
+    """
+
+    __tablename__ = "worker_presence"
+
+    role: Mapped[str] = mapped_column(String(200), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))  # tiến trình báo gần nhất ('host:pid'); không hiện ở API
+    seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

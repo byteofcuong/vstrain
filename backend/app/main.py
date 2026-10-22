@@ -1,6 +1,7 @@
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request, Response, status
 from sqlalchemy import text
@@ -11,9 +12,11 @@ from app.accounts.api import admin_router
 from app.accounts.api import router as auth_router
 from app.build.api import files_router
 from app.build.api import router as datasets_router
+from app.config import settings
 from app.db import SessionDep
 from app.errors import error_response, install_error_handlers, internal_error
 from app.geo.api import router as units_router
+from app.jobs import presence
 from app.operations.api import router as operations_router
 from app.samples.api import router as samples_router
 from app.submissions.api import admin_router as sample_admin_router
@@ -118,11 +121,21 @@ async def guard_requests(request: Request, call_next: Callable[[Request], Awaita
 
 
 @app.get("/api/health")
-def health(response: Response, session: SessionDep) -> dict[str, str]:
-    """Báo API còn sống và có nối được cơ sở dữ liệu hay không."""
+def health(response: Response, session: SessionDep) -> dict[str, Any]:
+    """Báo API còn sống, có nối được cơ sở dữ liệu không, các worker còn sống không và hàng đợi chờ bao lâu.
+
+    Database trả lời thì luôn là 200, kể cả khi `degraded` vì worker: API vẫn phục vụ được. Công cụ theo dõi phải
+    đọc trường `status`.
+    """
     try:
         session.execute(text("SELECT 1"))
+        state = presence.health(session, presence.expected_roles(settings.expected_workers))
     except SQLAlchemyError:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "degraded", "db": "down"}
-    return {"status": "ok", "db": "ok"}
+    return {
+        "status": state["status"],
+        "db": "ok",
+        "workers": state["workers"],
+        "oldestQueuedSeconds": state["oldestQueuedSeconds"],
+    }

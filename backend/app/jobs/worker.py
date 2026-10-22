@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts import service as accounts
 from app.build.prune import prune_builds
-from app.jobs import queue
+from app.jobs import presence, queue
 from app.jobs.cleanup import purge_work_dirs
 from app.jobs.schedule import BUILD_JOB, enqueue_due_builds
 from app.jobs.steps import Handler, JobContext, JobStopped
@@ -48,6 +48,8 @@ class Worker:
         schedule: Chore | None = None,
         schedule_seconds: float = 60,
         housekeeping: Chore | None = None,
+        role: str | None = None,
+        presence_seconds: float = 30,
     ) -> None:
         self.session_factory = session_factory
         self.handlers = handlers
@@ -61,8 +63,11 @@ class Worker:
         self.schedule = schedule  # xét lịch build; chạy giữa các job, kể cả khi hàng đợi không lúc nào trống
         self.schedule_seconds = schedule_seconds
         self.housekeeping = housekeeping  # dọn dữ liệu quá hạn; chạy lúc rảnh, cùng nhịp với dọn thư mục làm việc
+        self.role = role  # vai ghi vào `worker_presence`; `None`: không báo (test)
+        self.presence_seconds = presence_seconds
         self._next_cleanup = 0.0
         self._next_schedule = 0.0
+        self._next_presence = 0.0
 
     def run_one(self) -> bool:
         """Lấy và chạy một job; trả `False` khi hàng đợi trống."""
@@ -102,6 +107,7 @@ class Worker:
     def run_forever(self, *, poll_seconds: float = 1.0, stop: threading.Event | None = None) -> None:
         stop = stop or threading.Event()
         while not stop.is_set():
+            self._report_presence_when_due()
             self._schedule_when_due()
             try:
                 worked = self.run_one()
@@ -112,6 +118,23 @@ class Worker:
             if not worked:
                 self._cleanup_when_due()
                 stop.wait(poll_seconds)
+
+    def _report_presence_when_due(self) -> None:
+        """Mỗi `presence_seconds` một lần, ghi rằng worker còn sống. Lỗi ở đây không được làm worker ngừng."""
+        if self.role is None or time.monotonic() < self._next_presence:
+            return
+        self._next_presence = time.monotonic() + self.presence_seconds
+        self._report_presence()
+
+    def _report_presence(self) -> None:
+        if self.role is None:
+            return
+        try:
+            with self.session_factory() as session:
+                presence.report(session, self.role, self.name)
+                session.commit()
+        except Exception:
+            log.exception("Reporting that the worker is alive failed")
 
     def _schedule_when_due(self) -> None:
         """Mỗi `schedule_seconds` một lần, xét lịch build. Lỗi ở đây không được làm worker ngừng nhận job."""
@@ -168,6 +191,8 @@ class Worker:
                         return
                 except Exception:
                     log.exception("Heartbeat for job %s failed", job_id)
+                # Vòng lặp không quay lại trong lúc job chạy: nhịp báo của job cũng là dấu hiệu của worker.
+                self._report_presence()
 
         thread = threading.Thread(target=beat, name=f"heartbeat-{job_id}", daemon=True)
         thread.start()
@@ -199,6 +224,9 @@ def _housekeeping(*, audit_retention: dt.timedelta, publication_retention: dt.ti
         removed = accounts.purge_stale(session, now=now, audit_retention=audit_retention)
         if any(removed.values()):
             log.info("Removed %(sessions)s expired sessions and %(audit_rows)s old audit rows", removed)
+        forgotten = presence.purge_silent(session)
+        if forgotten:
+            log.info("Forgot %s worker roles that have been silent for a week", forgotten)
         # Phiên và nhật ký được lưu trước, để việc dọn file bên dưới có hỏng cũng không kéo chúng theo.
         session.commit()
         pruned = prune_builds(session, now=now, retention=publication_retention, keep=keep_builds)
@@ -235,6 +263,8 @@ def main(argv: list[str] | None = None) -> None:
         work_root=Path(settings.work_dir),
         work_retention=dt.timedelta(days=settings.work_retention_days),
         kinds=kinds,
+        role=presence.role_of(kinds),
+        presence_seconds=30,
         schedule=(lambda session: enqueue_due_builds(session, dt.datetime.now(dt.UTC))) if general else None,
         housekeeping=_housekeeping(
             audit_retention=dt.timedelta(days=settings.audit_retention_days),

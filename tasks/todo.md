@@ -632,6 +632,19 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 - [x] T21.1 `specs/SPEC-parity.md`: ma trận khoa học (K1–K11), tự động và vận hành (T1–T8), viewer theo việc của người dùng Việt Nam (V1–V7, ưu tiên 1–7), chỉ số và ngưỡng của bộ đối chứng (chốt trước khi chạy), các dòng "không áp dụng" kèm lý do, lợi thế phải giữ
 - [x] T21.2 `docs/decisions/ADR-011-khoa-hoc-chay-bang-workflow-nextstrain.md`; ghi chú "sửa bởi / thay thế bởi ADR-011" ở ADR-003, ADR-004, ADR-005 (không xoá)
 
+## Phase 22: sao lưu, lịch mặc định, sức khoẻ worker
+
+Đặc tả: mục "Sao lưu, lịch mặc định, sức khoẻ worker (Phase 22)" của `specs/SPEC-operations.md`. Không thêm dependency hay image (service `backup` dùng `postgres:16` có sẵn); migration 0013.
+
+- [x] T22.1 Migration 0013: dataset trống lịch thành 24 giờ; dataset mới cũng 24 giờ. Kiểm chứng: `tests/test_migrations.py`, `tests/test_build_selection.py`
+- [x] T22.2 Bảng `worker_presence`; worker báo theo vai khi khởi động, khi rảnh và trong nhịp báo của job; `/api/health` thêm `workers`, `oldestQueuedSeconds`, vai được chờ (`VS_EXPECTED_WORKERS`); healthcheck compose cho `api`. Kiểm chứng: `tests/test_presence.py`, `tests/test_health.py`, `tests/test_worker.py`; thử thật bằng cách dừng `ingest`
+- [x] T22.3 Service `backup` và `deploy/backup/{backup.sh,restore.sh}`: dump và nén độc lập mỗi ngày, giữ 14 ngày, khôi phục chỉ vào `*_restore`, diễn tập, healthcheck. Kiểm chứng: `deploy/backup/test-backup.sh` (125 kiểm tra); diễn tập thật khớp 17 bảng
+- [x] T22.4 Reviewer độc lập hai pha, đọc lại hai lượt; sửa bảy phát hiện, mỗi cái có test. Kiểm chứng: mục review của đặc tả
+
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 792 passed, 17 skipped; trong image worker → 809 passed; `ruff` sạch; test shell → 125 kiểm tra, 0 hỏng. Frontend: `typecheck`, `lint` sạch; `deploy.spec.ts` qua nginx → 6 passed. Mutation check: 65 chỗ sửa thử, tất cả bị bắt.
+
+**Điều cần biết:** lúc chạy "hỏng trước" test từ chối của `restore.sh`, bản đầu (chặn theo danh sách cấm) đã ghi đè database phát triển; đã khôi phục bằng chính bản sao lưu của service và thủ tục trong README. Test từ chối giờ chạy với công cụ giả. Migration 0013 bật lịch cho cả dataset admin cố ý để trống; ngay sau khi lên, worker dựng lại DENV1 và lần đầu dựng DENV2–4.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

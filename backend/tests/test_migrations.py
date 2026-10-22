@@ -100,6 +100,44 @@ def test_a_cancelled_job_becomes_a_failed_one_when_the_schema_goes_back_to_where
         drop_database(name)
 
 
+def test_datasets_without_a_schedule_get_one_of_24_hours_and_the_others_keep_theirs():
+    name = f"{TEST_DATABASE}_schedule"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    try:
+        schema.upgrade(url, "0012")
+        with engine.begin() as connection:
+            for slug, hours in [("none", None), ("six", 6), ("day", 24), ("year", 8760)]:
+                connection.execute(
+                    text(
+                        "INSERT INTO dataset_def (slug, title, pathogen, lineage, max_samples, build_interval_hours) "
+                        "VALUES (:slug, 'x', 'dengue', 'denv1', 10, :hours)"
+                    ),
+                    {"slug": slug, "hours": hours},
+                )
+
+        schema.upgrade(url)
+
+        def hours() -> dict:
+            with engine.begin() as connection:
+                rows = connection.execute(text("SELECT slug, build_interval_hours FROM dataset_def")).all()
+            return dict(rows)
+
+        assert hours() == {"none": 24, "six": 6, "day": 24, "year": 8760}
+        assert "worker_presence" in table_names(url)
+
+        # Đi xuống không biết dòng nào vốn trống, nên không đặt lại gì; admin tắt lịch được như cũ.
+        schema.downgrade(url, "0012")
+        assert hours() == {"none": 24, "six": 6, "day": 24, "year": 8760}
+        assert "worker_presence" not in table_names(url)
+
+        schema.upgrade(url)
+        assert "worker_presence" in table_names(url)
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
 def test_models_match_the_migrated_schema(engine):
     # Nếu sửa model mà quên viết migration (hoặc ngược lại), danh sách khác biệt sẽ không rỗng.
     with engine.connect() as connection:

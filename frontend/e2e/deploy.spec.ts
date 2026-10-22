@@ -46,7 +46,10 @@ test("the API answers on the same origin and is not marked as cacheable", async 
   const response = await request.get("/api/health");
 
   expect(response.status()).toBe(200);
-  expect(await response.json()).toEqual({ status: "ok", db: "ok" });
+  const body = await response.json();
+  expect(body).toMatchObject({ status: "ok", db: "ok" });
+  // Stack đủ có hai worker: một cái nhận mọi việc, một cái chỉ kiểm tra mẫu vừa nộp.
+  expect(Object.keys(body.workers).sort()).toEqual(["all", "ingest_sample"]);
   expect(response.headers()["cache-control"]).toBeUndefined();
   expect(response.headers()["x-content-type-options"]).toBe("nosniff");
 });

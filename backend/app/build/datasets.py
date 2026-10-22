@@ -8,6 +8,8 @@ from app.pathogens import DENGUE
 
 # 2.000 là cỡ đã đo ở baseline P1 (771 giây khi dựng lại toàn bộ bằng pipeline của Nextstrain).
 DEFAULT_MAX_SAMPLES = 2000
+# Lịch chỉ dựng lại khi đầu vào đổi (ADR-010): 24 giờ là độ trễ tối đa để mẫu mới thành tip chính thức.
+DEFAULT_BUILD_INTERVAL_HOURS = 24
 
 
 def seed_datasets(session: Session) -> int:
@@ -19,6 +21,7 @@ def seed_datasets(session: Session) -> int:
             "pathogen": lineage.pathogen,
             "lineage": lineage.key,
             "max_samples": DEFAULT_MAX_SAMPLES,
+            "build_interval_hours": DEFAULT_BUILD_INTERVAL_HOURS,
         }
         for lineage in DENGUE.values()
     ]

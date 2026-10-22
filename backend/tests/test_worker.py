@@ -411,3 +411,147 @@ def test_what_a_handler_returns_after_its_job_was_cancelled_is_dropped(session, 
 
     session.expire_all()
     assert (job.status, job.result) == ("cancelled", None)
+
+
+# --- Dấu hiệu còn sống (Phase 22) ---
+
+
+def test_an_idle_worker_reports_that_it_is_alive_at_start_and_then_no_more_often_than_asked(
+    session, tmp_path, monkeypatch
+):
+    import threading
+
+    from app.jobs import worker as worker_module
+
+    reports = []
+    monkeypatch.setattr(worker_module.presence, "report", lambda _s, role, name: reports.append((role, name)))
+    stop = threading.Event()
+    worker = make_worker(session, tmp_path, {}, role="ingest_sample", presence_seconds=3600)
+
+    threading.Timer(0.2, stop.set).start()
+    worker.run_forever(poll_seconds=0.01, stop=stop)
+
+    assert reports == [("ingest_sample", "test-worker")]
+
+
+def test_an_idle_worker_keeps_reporting_while_it_waits(session, tmp_path, monkeypatch):
+    import threading
+
+    from app.jobs import worker as worker_module
+
+    reports = []
+    monkeypatch.setattr(worker_module.presence, "report", lambda _s, role, _name: reports.append(role))
+    stop = threading.Event()
+    worker = make_worker(session, tmp_path, {}, role="all", presence_seconds=0.05)
+
+    threading.Timer(0.3, stop.set).start()
+    worker.run_forever(poll_seconds=0.01, stop=stop)
+
+    assert len(reports) >= 3
+
+
+def test_a_worker_without_a_role_does_not_report(session, tmp_path, monkeypatch):
+    import threading
+
+    from app.jobs import worker as worker_module
+
+    reports = []
+    monkeypatch.setattr(worker_module.presence, "report", lambda *args: reports.append(args))
+    stop = threading.Event()
+    worker = make_worker(session, tmp_path, {})
+
+    threading.Timer(0.1, stop.set).start()
+    worker.run_forever(poll_seconds=0.01, stop=stop)
+
+    assert reports == []
+
+
+def test_a_worker_busy_with_a_long_job_is_still_seen_alive(committed, tmp_path):
+    from app.models import WorkerPresence
+
+    seen = []
+
+    def slow(_context: JobContext) -> None:
+        for _ in range(3):
+            time.sleep(0.3)
+            with committed() as observer:
+                seen.append(observer.scalar(select(WorkerPresence.seen_at).filter_by(role="all")))
+
+    with committed.begin() as session:
+        queue.enqueue(session, "slow")
+    # Nhịp của vòng lặp rất thưa: chỉ nhịp báo của job mới có thể làm mới dấu hiệu trong lúc job chạy.
+    worker = Worker(
+        committed,
+        {"slow": slow},
+        name="w",
+        work_root=tmp_path,
+        heartbeat_seconds=0.1,
+        role="all",
+        presence_seconds=3600,
+    )
+    try:
+        worker.run_one()
+    finally:
+        with committed.begin() as session:
+            session.execute(text("DELETE FROM worker_presence"))
+
+    assert seen[0] is not None
+    assert seen[0] < seen[-1]
+
+
+def test_a_worker_without_a_role_does_not_report_while_a_job_runs_either(committed, tmp_path):
+    from app.models import WorkerPresence
+
+    with committed.begin() as session:
+        queue.enqueue(session, "slow")
+    worker = Worker(
+        committed, {"slow": lambda _context: time.sleep(0.4)}, name="w", work_root=tmp_path, heartbeat_seconds=0.1
+    )
+
+    worker.run_one()
+
+    with committed() as observer:
+        assert observer.scalars(select(WorkerPresence)).all() == []
+
+
+def test_a_failure_to_report_does_not_stop_the_worker(session, tmp_path, monkeypatch):
+    import threading
+
+    from app.jobs import worker as worker_module
+
+    def broken(*_args) -> None:
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(worker_module.presence, "report", broken)
+    stop = threading.Event()
+    job = queue.enqueue(session, "once")
+    worker = make_worker(session, tmp_path, {"once": lambda _context: stop.set()}, role="all", presence_seconds=0)
+
+    give_up_after(5, stop)
+    worker.run_forever(poll_seconds=0.01, stop=stop)
+
+    session.expire_all()
+    assert job.status == "succeeded"
+
+
+@pytest.mark.parametrize(("argv", "role"), [([], "all"), (["--only", "ingest_sample"], "ingest_sample")])
+def test_main_gives_each_worker_the_role_of_the_kinds_it_takes(monkeypatch, argv, role):
+    from app.jobs import worker as worker_module
+
+    seen = {}
+
+    class FakeWorker:
+        def __init__(self, *_args, **options):
+            seen.update(role=options["role"], presence_seconds=options["presence_seconds"])
+
+        name = "fake"
+
+        def run_forever(self, **_options):
+            return None
+
+    monkeypatch.setattr(worker_module, "Worker", FakeWorker)
+    monkeypatch.setattr(worker_module.signal, "signal", lambda *_args: None)
+
+    worker_module.main(argv)
+
+    assert seen == {"role": role, "presence_seconds": 30}

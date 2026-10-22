@@ -1,5 +1,7 @@
 # Dữ liệu nạp vào và file build sinh ra: không đưa vào git
 /data/
+# Bản sao lưu (service `backup`): chứa toàn bộ database, không đưa vào git
+/backups/
 # Python
 __pycache__/
 *.pyc

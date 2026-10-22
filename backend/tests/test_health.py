@@ -1,13 +1,18 @@
 from sqlalchemy.exc import OperationalError
 
 from app.db import get_session
+from app.jobs import presence
 
 
-def test_health_reports_ok_when_database_answers(client):
+def test_health_reports_ok_when_database_answers_and_a_worker_was_seen(client, session):
+    presence.report(session, "all", "w1")
+    presence.report(session, "ingest_sample", "w2")
+
     response = client.get("/api/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "db": "ok"}
+    body = response.json()
+    assert (body["status"], body["db"]) == ("ok", "ok")
 
 
 def test_health_reports_degraded_when_database_is_unreachable(client):

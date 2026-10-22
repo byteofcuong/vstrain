@@ -228,8 +228,121 @@ Reviewer không chạy lệnh nào (chỉ đọc mã, patch và file bằng ch�
 - Chỉ chạy một worker chung. Hai worker chung cùng dọn và cùng publish là ngoài thiết kế này.
 - Việc dọn coi "thư mục của build không còn" là build đã mất file khi thư mục `builds/<slug>` có mặt. Nếu thư mục đó có mà phần chứa các build cũ nằm trên một ổ khác chưa được gắn, dòng của các build cũ đó vẫn bị xoá. Cấu hình hiện tại để cả `builds/` trên một volume nên không gặp trường hợp này.
 
+## Sao lưu, lịch mặc định, sức khoẻ worker (Phase 22)
+
+Trạng thái: **đã triển khai và đã qua review độc lập** (2026-10-23). Thuộc dòng T4, T7, T8 của `specs/SPEC-parity.md`.
+
+Ba lỗ hổng vận hành tới commit `003702a`: database và các bản dựng không có bản sao nào (mất volume `pgdata` là mất mọi mẫu nộp, tài khoản, nhật ký); dataset mặc định không có lịch, nên mẫu nộp nằm dạng tip tạm tới khi admin bấm "Dựng ngay"; và `/api/health` chỉ biết database, không biết worker đã chết hay hàng đợi đang nghẽn.
+
+### Sao lưu và khôi phục
+
+- Service compose `backup`, image `postgres:16` (đã có; không thêm image hay dependency). Script nằm ở `deploy/backup/`, gắn vào container chỉ đọc.
+- **Mỗi ngày một bản** (ngày UTC): `backups/db/vietstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và `backups/builds/builds-YYYYMMDD.tar.gz` (thư mục `data/builds`, gắn chỉ đọc). `backups/` nằm ở gốc repo, không vào git.
+- Service kiểm mỗi giờ và chỉ làm **phần còn thiếu** của hôm nay: thiếu bản dump thì dump, thiếu bản nén thì nén. Khởi động lại container không tạo bản thứ hai trong ngày, và một phần hỏng được thử lại sau một giờ. Lỗi được ghi ra log của container; service không thoát vì một lần hỏng.
+- **Database và bản dựng sao lưu độc lập** (sau review): bước nén hỏng không kéo bản dump tốt theo, và ngược lại. Database là phần không thay được.
+- **Không để lại bản dở:** ghi ra tệp tạm mang số tiến trình (một lần chạy tay không xoá tệp mà service đang ghi) rồi mới đổi tên; tệp tạm bỏ dở quá một ngày bị dọn. Bản dump phải đọc được bằng `pg_restore --list` mới được đổi tên; bản nén phải đọc được bằng `tar -tzf`.
+- **Giữ `VS_BACKUP_KEEP_DAYS` ngày** (mặc định 14, số nguyên ≥ 1; giá trị khác thì service báo lỗi và không xoá gì). Sau mỗi lần sao lưu thành công một loại, tệp cùng loại có ngày trong tên cũ hơn hôm nay quá số ngày đó bị xoá. Giới hạn an toàn:
+  - **tệp mới nhất của mỗi loại không bao giờ bị xoá**, kể cả khi đã quá hạn (sao lưu hỏng nhiều ngày liền không được xoá sạch các bản cũ);
+  - chỉ xoá tệp đúng mẫu tên `vietstrain-YYYYMMDD.dump`, `builds-YYYYMMDD.tar.gz`; tệp khác trong thư mục không bị đụng tới;
+  - ngày tính theo tên tệp, không theo thời điểm sửa (thời điểm sửa trên ổ Windows gắn vào container không đáng tin).
+- `sh deploy/backup/backup.sh once` (trong container `backup`) sao lưu ngay, bất kể hôm nay đã có bản hay chưa (ghi đè bản của hôm nay).
+- **Khôi phục:** `deploy/backup/restore.sh <tệp dump> [database đích]` khôi phục vào database đích, mặc định `vietstrain_restore` (xoá rồi tạo lại nếu đã có), rồi in số dòng của các bảng. **Chỉ nhận tên đích kết thúc bằng `_restore`** (danh sách cho phép, sau review; bản đầu dùng danh sách cấm và đã gây sự cố ghi ở mục review), không trùng database đang chạy (`$PGDATABASE`, không phân biệt hoa thường). Tệp dump được kiểm đọc được **trước** khi database đích bị xoá. Đưa bản khôi phục thành database chính là việc làm tay, có hướng dẫn trong README (dừng `api`, `worker`, `ingest`; đổi tên database).
+- **Diễn tập:** `sh deploy/backup/backup.sh drill` đếm số dòng của **mọi bảng** trong database đang chạy, dump ra tệp tạm, đếm lại, khôi phục vào `vietstrain_restore`, rồi kiểm: bảng không đổi giữa hai lần đếm thì bản khôi phục phải bằng đúng; bảng đổi trong lúc dump (một build đang ghi các bước của nó) thì phải nằm giữa hai lần đếm; danh sách bảng phải trùng; mọi bảng đều rỗng cũng là hỏng. Sau đó kiểm bản nén mới nhất đọc được và xoá `vietstrain_restore` (tên đổi được bằng `VS_DRILL_DB`; test dùng tên riêng).
+- **Healthcheck của service `backup`:** `backup.sh status` thoát mã 0 khi bản dump mới nhất là của hôm nay hoặc hôm qua; không thì `docker compose ps` báo `unhealthy` (sao lưu hỏng hay cấu hình sai không còn chỉ nằm trong log). Lệch thì thoát mã khác 0 và in bảng so sánh.
+
+### Lịch mặc định
+
+- Migration `0013`: mọi dataset có `build_interval_hours IS NULL` được đặt thành 24. Dataset đã có lịch khác giữ nguyên. Đi xuống không đặt lại `NULL` (không biết dòng nào vốn trống); admin tắt lịch được như cũ.
+- Dataset mới do `seed_datasets` tạo có lịch 24 giờ.
+- Lịch vẫn chỉ dựng khi đầu vào đổi (ADR-010), nên 24 giờ là trần độ trễ, không phải 24 giờ máy mỗi ngày.
+
+### Sức khoẻ worker
+
+- Bảng `worker_presence` (migration `0013`): một dòng cho mỗi **vai** của worker — `all` cho worker nhận mọi loại job, hoặc danh sách loại job đã sắp xếp, nối bằng dấu phẩy, cho worker có `--only` (ví dụ `ingest_sample`) — kèm tên tiến trình gần nhất và `seen_at` (giờ của database).
+- Worker cập nhật dòng của vai mình khi khởi động, trong vòng lặp nhiều nhất mỗi 30 giây, và ở mỗi nhịp báo của job đang chạy (15 giây). Một worker kẹt trong một công cụ chạy lâu vì thế vẫn được thấy là còn sống, đúng như job của nó.
+- Worker chung xoá dòng của vai im lặng quá 7 ngày, cùng nhịp với các việc dọn khác: một vai không còn được triển khai thôi bị tính sau 7 ngày.
+- `GET /api/health` (công khai, không lộ tên tiến trình):
+
+  ```json
+  {"status": "ok", "db": "ok",
+   "workers": {"all": {"status": "ok", "lastSeenSeconds": 12}, "ingest_sample": {"status": "ok", "lastSeenSeconds": 4}},
+   "oldestQueuedSeconds": null}
+  ```
+
+  - `workers.<vai>.status` là `silent` khi `lastSeenSeconds` > 300;
+  - `status` là `degraded` khi có vai `silent`, khi một **vai được chờ** không có dòng nào (`missing`: chưa từng báo, hoặc đã bị quên sau 7 ngày), hoặc khi không có vai nào. Vai được chờ đọc từ `VS_EXPECTED_WORKERS` (các vai cách nhau bởi dấu chấm phẩy; mặc định `all;ingest_sample`, đúng hai worker của file compose). Thêm sau review: không có nó, worker kiểm tra mẫu chết trước lần báo đầu tiên thì health vẫn `ok`;
+  - `oldestQueuedSeconds`: tuổi của job đang chờ lâu nhất, `null` khi không có job chờ. Chỉ để xem: một lần dựng cây dài làm job khác chờ lâu là bình thường, nên con số này không làm `status` thành `degraded`;
+  - HTTP 200 khi database trả lời, kể cả khi `degraded` vì worker: API vẫn phục vụ được. Database không trả lời thì 503, `{"status": "degraded", "db": "down"}` như cũ. Công cụ theo dõi phải đọc trường `status`, không chỉ mã HTTP.
+- Healthcheck compose cho `api`: gọi `/api/health` bằng Python có sẵn trong image, nhận mã 200.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Ngưỡng |
+|---|---|---|
+| H1 | Migration 0013: dataset trống lịch thành 24, dataset có lịch giữ nguyên; tạo `worker_presence`; lên, xuống, lên lại được | Có test |
+| H2 | Dataset mới tạo bởi `seed_datasets` có lịch 24 giờ | Có test |
+| H3 | Worker ghi `worker_presence` khi khởi động, khi rảnh (≤ 30 giây), và ở nhịp báo của job đang chạy; vai đúng với `--only` | Có test |
+| H4 | `/api/health`: `ok` khi mọi vai mới thấy; `degraded` khi một vai im quá 300 giây, khi một vai được chờ không có dòng, và khi chưa có vai nào; ranh giới 300 giây; `oldestQueuedSeconds` đúng và `null` khi không có job chờ; 503 khi database không trả lời | Có test |
+| H5 | Dòng vai im quá 7 ngày bị xoá ở việc dọn của worker chung; dòng mới hơn còn nguyên | Có test |
+| H6 | Chính sách giữ bản sao lưu: xoá tệp quá hạn; giữ tệp trong hạn; giữ tệp mới nhất của mỗi loại dù quá hạn; không đụng tệp tên lạ; `VS_BACKUP_KEEP_DAYS` không hợp lệ (0, âm, chữ, rỗng) thì không xoá gì và báo lỗi. Dump và nén độc lập; vòng lặp chỉ làm phần thiếu; `status` | Test bằng shell (`deploy/backup/test-backup.sh`) chạy trong container `backup` |
+| H7 | Sao lưu rồi khôi phục một database thử ra đúng số dòng; `restore.sh` từ chối mọi tên không kết thúc bằng `_restore` và database đang chạy, **mà không gọi lệnh xoá hay tạo nào** (kiểm bằng công cụ giả) | Cùng test shell, trên database thử riêng |
+| H8 | Diễn tập trên database phát triển: dump → khôi phục vào `vietstrain_restore` → số dòng mọi bảng khớp (theo quy tắc hai lần đếm) → `vietstrain_restore` bị xoá | Chạy thật; quy tắc đếm có test |
+| H9 | Service `backup` trên stack thật tạo đủ hai tệp của hôm nay; khởi động lại không tạo thêm | Chạy thật |
+| H10 | Healthcheck của `api` báo `healthy` trên stack thật | `docker inspect` |
+| H11 | Reviewer độc lập hai pha (sao lưu, xoá tệp, migration là việc sai thì đắt) | mục review |
+
+### Kết quả (2026-10-23)
+
+| # | Kết quả | Kiểm bằng |
+|---|---|---|
+| H1 | Đạt | `test_migrations.py`: dataset trống lịch, 6, 24, 8760 giờ trước migration ra 24, 6, 24, 8760; đi xuống giữ nguyên lịch và bỏ bảng; lên lại được. Database phát triển: `docker compose run --rm init` (0012 → 0013), bốn dataset thành 24 giờ |
+| H2 | Đạt | `test_build_selection.py` |
+| H3 | Đạt | `test_worker.py`: báo khi khởi động và không dày hơn chu kỳ; báo liên tục khi rảnh; job dài với chu kỳ vòng lặp 3.600 giây vẫn làm mới dấu hiệu qua nhịp báo của job; worker không vai thì không báo, kể cả khi chạy job; lỗi khi báo không làm dừng worker; `main()` đặt vai `all` và `ingest_sample`, chu kỳ 30 giây |
+| H4 | Đạt | `test_presence.py`, `test_health.py`: `ok`; vai im 301 giây thì `silent` và `degraded`, 295 giây thì `ok`; vai được chờ chưa từng báo hay đã bị quên thì `missing`; cấu hình vai được chờ; tuổi job chờ lâu nhất chỉ tính job đang chờ; không lộ tên tiến trình; 503 khi database không trả lời. Stack thật: dừng `ingest` thì sau 5 phút `ingest_sample: silent`, `degraded`, HTTP 200, container `api` vẫn `healthy`; bật lại thì về `ok`; worker chung đang chạy một build dài vẫn `lastSeenSeconds` 2–14 (`do-dac/results/bang-chung/evidence-p22-health-that.txt`) |
+| H5 | Đạt | `test_presence.py`: vai im hơn 7 ngày bị xoá, vai im 6 ngày còn |
+| H6 | Đạt | `deploy/backup/test-backup.sh`. Trên ổ Windows gắn vào container: tệp mồi quá hạn bị xoá, tệp lạ và bản mới nhất còn |
+| H7 | Đạt | Cùng test shell; các phép thử từ chối dùng `dropdb`, `createdb`, `pg_restore` giả và kiểm không có lời gọi nào |
+| H8 | Đạt | Diễn tập thật trong lúc một build đang chạy: 17 bảng khớp, 59.551 mẫu, bản dump 52 MB, bản nén đọc được (`evidence-p22-drill.txt`) |
+| H9 | Đạt | Lần sao lưu đầu: dump 52 MB, bản nén 616 KB; `docker compose restart backup` không tạo thêm tệp |
+| H10 | Đạt | `docker inspect`: `api` và `backup` đều `healthy` |
+| H11 | Đạt | Mục review ngay dưới |
+
+Lệnh và kết quả (Git Bash): `pytest` trong image api → 792 passed, 17 skipped; trong image worker → 809 passed; `ruff` sạch; test shell trong container `backup` → 125 kiểm tra, 0 hỏng. Frontend: `typecheck`, `lint` sạch; `deploy.spec.ts` qua nginx → 6 passed. Mutation check (`do-dac/scripts/mutation/mutants_p22.py`): 65 chỗ sửa thử (27 ở backend, 38 ở script sao lưu), tất cả bị bắt; 10 cái chỉ bị bắt sau khi thêm test còn thiếu.
+
+Về cách làm: test được viết trước mã. Backend: 21 test hỏng trên khung rỗng; script: 37 trên 74 kiểm tra hỏng trên script rỗng. Mỗi phát hiện của reviewer có test thấy hỏng trước khi sửa.
+
+### Review độc lập (2026-10-23)
+
+Reviewer viết 42 điều cần kiểm từ yêu cầu, rồi mới đọc patch và bằng chứng; sau đó đọc lại hai lượt bản sửa. Lượt đầu: 31 đạt, 6 đạt một phần, 1 không đạt, 4 không kết luận được.
+
+| Phát hiện | Xử lý |
+|---|---|
+| Nén thư mục bản dựng hỏng thì xoá luôn bản dump database tốt | Sửa: hai bước độc lập; vòng lặp chỉ làm phần còn thiếu |
+| "ok" giả: worker kiểm tra mẫu chết trước lần báo đầu tiên, hoặc im một tuần rồi bị quên | Sửa: vai được chờ (`VS_EXPECTED_WORKERS`) không có dòng thì `missing` |
+| Sao lưu hỏng hay cấu hình sai chỉ thấy trong log | Sửa: healthcheck của service `backup`, xét cả bản dump lẫn bản nén |
+| `restore.sh` chặn theo danh sách cấm: `vietstrain_old` (bản cũ sau thủ tục đổi tên) bị xoá được | Sửa: chỉ nhận tên kết thúc bằng `_restore` |
+| Chạy `once` bằng tay trong lúc service đang sao lưu: hai tiến trình đụng tệp tạm của nhau. Bản sửa đầu dùng số tiến trình, nhưng lượt đọc lại chỉ ra trong mỗi container `sh` đều là PID 1 | Sửa: tên tệp tạm ngẫu nhiên (`mktemp`) |
+| Lượt đọc lại: `drill` xoá database của nó ở cuối mà không kiểm tên (`VS_DRILL_DB=vietstrain` sẽ xoá database chính) | Sửa: kiểm tên bằng cùng lớp chặn với `restore.sh` (`restore.sh --check`) trước mọi việc |
+| Lượt đọc lại: dọn tệp tạm xoá mọi `*.tmp` cũ | Sửa: chỉ tệp tạm đúng mẫu tên của script |
+| Thiếu mutant cho vòng lặp, bước nén, healthcheck, 200 so với 503 | Sửa: thêm |
+| Diễn tập khôi phục bản vừa dump chứ không khôi phục bản đã lưu; chỉ so số dòng | Không đổi: đúng yêu cầu. Bản đã lưu được khôi phục thật trong sự cố dưới đây |
+| Dump trước, nén sau: một bản dựng publish giữa hai bước có trong bản nén mà không có trong dump | Không đổi; ghi ở "Điều cần biết" |
+
+**Sự cố trong lúc làm (2026-10-23).** Khi chạy "hỏng trước" các test từ chối mới trên `restore.sh` bản đầu (danh sách cấm), hai đích `vietstrain` và `vietstrain_old` được nhận, nên **database phát triển bị ghi đè bằng database thử** của test. Đây đúng là lỗ hổng của phát hiện thứ tư, và test đã kích nó trên database thật. Khôi phục bằng chính hệ thống sao lưu: bản dump của service lúc 23:17 UTC (trước sự cố; trạng thái trước migration 0013) → `restore.sh` vào `vietstrain_restore` → thủ tục đổi tên trong README → `up -d` (migration 0013 chạy lại). Mất: các dòng job và bước của những lần dựng theo lịch trong khoảng 23:17–23:30 UTC; không có dữ liệu người dùng (database phát triển không có tài khoản). Còn lại một bản publish không ai trỏ tới trong `dengue-denv1/b000031`, việc dọn định kỳ xoá nó sau 7 ngày. Các database rác do mutant của lớp chặn tạo ra lúc trước (bản sao database thử, kể cả hai bảng lọt vào database `postgres`) đã được xem rồi xoá. Phòng lặp lại: mọi phép thử từ chối chạy với công cụ giả chỉ ghi lời gọi; diễn tập trong test dùng tên riêng; sau mỗi lượt mutation, danh sách database được kiểm lại (chỉ còn `postgres`, `template0`, `template1`, `vietstrain`, `vietstrain_test`). Bản ghi: `do-dac/results/bang-chung/evidence-p22-su-co-khoi-phuc.txt`.
+
+Reviewer không chạy lệnh nào (chỉ đọc mã, patch và tệp bằng chứng).
+
+### Điều cần biết
+
+- **Migration 0013 đặt lịch 24 giờ cho mọi dataset trống lịch, kể cả dataset admin cố ý để trống** (migration không phân biệt được). Ngay sau `up -d` trên máy phát triển, worker xếp dựng lại DENV1 và lần đầu dựng DENV2–4; các job này chiếm worker chung hàng chục phút, trong lúc đó job khác (publish lại, gắn lại mẫu) phải chờ.
+- Healthcheck của `api` chỉ đòi mã 200, nên worker chết không làm container `api` bị coi là hỏng; xem trường `status` của `/api/health`. Với `VS_EXPECTED_WORKERS` rỗng, worker chưa từng báo không bị phát hiện; chạy stack chỉ với `worker` (không có `ingest`) thì health luôn `degraded` trừ khi đặt lại biến này.
+- Hai bản sao của cùng một vai dùng chung một dòng: một bản chết bị bản còn sống che.
+- Một worker kẹt bên trong một công cụ vẫn được thấy là còn sống (nhịp báo của job vẫn chạy), như job của nó.
+- Sao lưu: dump trước, nén sau; một bản dựng publish giữa hai bước có trong bản nén mà không có trong dump. `VS_BACKUP_KEEP_DAYS` sai thì service dừng sao lưu; healthcheck chuyển `unhealthy` khi bản mới nhất quá hôm qua. Bản sao lưu nằm trên cùng máy với database.
+- Sau khi khôi phục một bản dump cũ, sequence của `build` và `job` lùi về giá trị lúc dump: thư mục của build tạo sau thời điểm đó có thể bị một build mới cùng mã ghi tiếp vào (đã gặp ở sự cố trên, không gây lỗi).
+
 ## Quyết định cho các câu hỏi mở
 
 1. Lịch do worker chung tự xét, không thêm service hay công cụ lập lịch nào.
-2. Dataset mặc định không có lịch; admin bật cho từng dataset.
+2. Dataset mặc định có lịch 24 giờ (từ Phase 22; trước đó mặc định không có lịch). Admin đổi hoặc tắt cho từng dataset.
 3. Nhật ký hành động giữ 365 ngày.

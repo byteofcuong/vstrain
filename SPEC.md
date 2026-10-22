@@ -65,9 +65,14 @@ Xếp một job:    docker compose -f deploy/docker-compose.yml run --rm api pyt
 Xem một job:    docker compose -f deploy/docker-compose.yml run --rm api python -m app.cli job 1
 Log của worker: docker compose -f deploy/docker-compose.yml logs -f worker ingest
 Tạo tài khoản:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role submitter
+Sao lưu ngay:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh once
+Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh drill
+Test sao lưu:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/test-backup.sh
 ```
 
-Có hai worker: `worker` nhận mọi loại job; `ingest` chỉ nhận việc kiểm tra mẫu vừa nộp (`python -m app.jobs.worker --only ingest_sample`), để một mẫu nộp trong lúc `worker` đang dựng cây không phải chờ. `worker` còn tự xét lịch build của các dataset mỗi phút (ADR-010) và, lúc rảnh, dọn thư mục làm việc cũ, phiên đăng nhập hết hạn, nhật ký quá hạn (`VS_AUDIT_RETENTION_DAYS`, mặc định 365), bản publish đã bị thay thế và build cũ (`VS_PUBLICATION_RETENTION_DAYS`, mặc định 7; `VS_KEEP_BUILDS`, mặc định 5; xem `specs/SPEC-operations.md`). Chỉ chạy một worker chung.
+Có hai worker: `worker` nhận mọi loại job; `ingest` chỉ nhận việc kiểm tra mẫu vừa nộp (`python -m app.jobs.worker --only ingest_sample`), để một mẫu nộp trong lúc `worker` đang dựng cây không phải chờ. `worker` còn tự xét lịch build của các dataset mỗi phút (ADR-010) và, lúc rảnh, dọn thư mục làm việc cũ, phiên đăng nhập hết hạn, nhật ký quá hạn (`VS_AUDIT_RETENTION_DAYS`, mặc định 365), bản publish đã bị thay thế và build cũ (`VS_PUBLICATION_RETENTION_DAYS`, mặc định 7; `VS_KEEP_BUILDS`, mặc định 5; xem `specs/SPEC-operations.md`). Chỉ chạy một worker chung. Mỗi worker ghi dấu hiệu còn sống theo vai (`worker_presence`); `/api/health` báo `degraded` khi một vai im quá 5 phút hoặc một vai được chờ (`VS_EXPECTED_WORKERS`) vắng mặt.
+
+Service `backup` (image `postgres:16`) sao lưu database và thư mục bản dựng mỗi ngày vào `backups/`, giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); khôi phục chỉ vào database tên `*_restore`. Chi tiết: README, mục "Sao lưu và khôi phục", và `specs/SPEC-operations.md`.
 
 Bộ test đầy đủ chạy được ở cả hai image. Trong image `api` (Python 3.12) các test đánh dấu `tools` tự bỏ qua; trong image `worker` (Python 3.11, có Augur, Nextclade, IQ-TREE) chúng chạy thật.
 

@@ -48,6 +48,14 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    # Image không có curl; Python có sẵn. Chỉ đòi mã 200: worker chết làm `/api/health` báo "degraded" nhưng API
+    # vẫn phục vụ được, nên container API không bị coi là hỏng vì worker.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
   # Chạy job nền (gióng mẫu, dựng cây). Image riêng vì cần Augur, Nextclade, IQ-TREE.
   worker: &worker
@@ -71,6 +79,33 @@ services:
   ingest:
     <<: *worker
     command: ["python", "-m", "app.jobs.worker", "--only", "ingest_sample"]
+
+  # Sao lưu mỗi ngày một bản: database (`pg_dump -Fc`) và thư mục bản dựng, vào `backups/` ở gốc repo; giữ
+  # VS_BACKUP_KEEP_DAYS ngày. Khôi phục và diễn tập: README, mục "Sao lưu và khôi phục".
+  backup:
+    image: postgres:16
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: vietstrain
+      PGPASSWORD: vietstrain   # như service `db`: chỉ dùng cho máy phát triển
+      PGDATABASE: vietstrain
+      VS_BACKUP_KEEP_DAYS: ${VS_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup:/opt/vietstrain:ro
+      - ../backups:/backups
+      - ../data/builds:/srv/builds:ro
+    command: ["sh", "/opt/vietstrain/backup.sh", "loop"]
+    restart: on-failure
+    # "unhealthy" ở `docker compose ps` khi bản dump mới nhất cũ hơn hôm qua: sao lưu đang hỏng.
+    healthcheck:
+      test: ["CMD", "sh", "/opt/vietstrain/backup.sh", "status"]
+      interval: 15m
+      timeout: 30s
+      start_period: 30m
+      retries: 1
 
   # Cổng vào của bản triển khai (http://127.0.0.1:8080): frontend đã build, file publish, và /api chuyển sang `api`.
   # Frontend được build trên máy (`npm run build` trong frontend/) rồi mount vào; chưa build thì trang trả 404.

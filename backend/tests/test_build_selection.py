@@ -154,6 +154,13 @@ def test_default_datasets_are_created_once_and_later_edits_are_kept(session):
     assert (created_first, created_again) == (4, 0)
 
 
+def test_default_datasets_are_rebuilt_every_24_hours_when_their_inputs_change(session):
+    seed_datasets(session)
+
+    hours = set(session.scalars(select(DatasetDef.build_interval_hours)))
+    assert hours == {24}
+
+
 @pytest.mark.parametrize("slug", ["../secrets", "Dengue-DENV1", "dengue denv1", "dengue/denv1", "-dengue", ""])
 def test_a_dataset_slug_must_be_safe_to_use_as_a_folder_name(session, slug):
     session.add(DatasetDef(slug=slug, title="x", pathogen="dengue", lineage="denv1", max_samples=10))

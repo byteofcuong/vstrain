@@ -66,11 +66,11 @@ Ghi chú:
 | T1 | Nạp GenBank hằng ngày từ `data.nextstrain.org` | GitHub Actions chạy ingest mỗi ngày | must | P25 | test với máy chủ HTTP cục bộ; một lần tải thật | nạp làm tay | |
 | T2 | Accession bị rút thì ẩn; hơn 5% biến mất thì không ẩn và job hỏng | file mới thay file cũ | must | P25 | test ngưỡng 5% | không | |
 | T3 | Thiếu cột bắt buộc trong dữ liệu tải về thì job hỏng, lý do rõ | — | must | P25 | test thiếu cột | không | |
-| T4 | Mọi dataset mặc định dựng lại mỗi 24 giờ khi đầu vào đổi | lịch cố định của GitHub Actions | must | P22 | test migration; dataset mới có lịch 24 giờ | lịch mặc định trống | |
+| T4 | Mọi dataset mặc định dựng lại mỗi 24 giờ khi đầu vào đổi | lịch cố định của GitHub Actions | must | P22 | test migration; dataset mới có lịch 24 giờ | lịch mặc định trống || Đạt (P22): migration 0013, `seed_datasets`; xem `SPEC-operations.md` H1, H2 |
 | T5 | Dựng lại khi commit workflow, cấu hình mầm bệnh, overlay hay phiên bản công cụ đổi | dựng lại toàn bộ mỗi lần | must | P24 | test `inputs_hash` đổi theo từng thứ | hash chỉ gồm mẫu | |
 | T6 | Thời gian và bộ nhớ của từng rule hiện ở trang job | log của Snakemake | must | P24 | test đọc `benchmarks/` ra `JobStep` | có cho 6 bước tự viết | |
-| T7 | Sao lưu database và bản dựng hằng ngày, có diễn tập khôi phục | (dữ liệu nằm ở S3) | must | P22 | script dump → restore vào DB tạm → so số dòng | không | |
-| T8 | Biết worker còn sống và hàng đợi có nghẽn không | — | must | P22 | `/api/health` báo `degraded` khi worker im quá 5 phút | health chỉ kiểm DB | |
+| T7 | Sao lưu database và bản dựng hằng ngày, có diễn tập khôi phục | (dữ liệu nằm ở S3) | must | P22 | script dump → restore vào DB tạm → so số dòng | không || Đạt (P22): service `backup`, diễn tập thật khớp 17 bảng; đã dùng thật để cứu database phát triển (`SPEC-operations.md`, mục review) |
+| T8 | Biết worker còn sống và hàng đợi có nghẽn không | — | must | P22 | `/api/health` báo `degraded` khi worker im quá 5 phút | health chỉ kiểm DB || Đạt (P22): `/api/health` có `workers`, `oldestQueuedSeconds`; thử thật với worker bị dừng |
 
 ## Viewer theo việc
 
