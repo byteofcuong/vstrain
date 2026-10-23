@@ -1,15 +1,28 @@
 import { parseColumn, type Column, type ColumnFile, type TreeShape } from "../tree/columns";
 import { parseTree, type Tree, type TreeFile } from "../tree/parse";
 
-/** `manifest.json` của một bản publish (định dạng 1). */
+/** `manifest.json` của một bản publish (định dạng 2, `specs/SPEC-publish-v2.md`). */
 export interface Manifest {
   format: number;
-  dataset: { slug: string; title: string; pathogen: string; lineage: string | null };
+  dataset: { slug: string; title: string; pathogen: string; serotype: string; gene: string };
   build: { id: number; createdAt: string };
   counts: { nodes: number; tips: number };
-  /** `auspice` là cây gốc dạng Auspice v2, để tương thích; viewer không đọc nó. */
-  files: { tree: FileEntry; tips: FileEntry; auspice?: FileEntry };
+  /**
+   * `meta`, `mutations`, `entropy`, `frequencies` dành cho các chức năng của Phase 28, 29; `frequencies` vắng khi
+   * build không có tần suất. `auspice` là cây gốc của workflow, để tải về; viewer không đọc nó.
+   */
+  files: {
+    tree: FileEntry;
+    tips: FileEntry;
+    meta: FileEntry;
+    mutations: FileEntry;
+    entropy: FileEntry;
+    frequencies?: FileEntry;
+    auspice: FileEntry;
+  };
   columns: ColumnInfo[];
+  /** Coloring của workflow có kiểu lạ, không được publish. */
+  skippedColorings: string[];
   contentHash: string;
 }
 
@@ -22,9 +35,15 @@ export interface FileEntry {
 export interface ColumnInfo {
   key: string;
   scope: "tip" | "node";
+  /** `categorical`, `ordinal`, `boolean` (mã hoá từ điển) hoặc `continuous`, `temporal` (mảng số). */
   type: string;
+  /** `workflow`: coloring của Nextstrain; `webapp`: tỉnh, vùng Việt Nam, nhóm mẫu, lấy từ database lúc publish. */
+  source: "workflow" | "webapp";
   title: { vi: string; en: string };
-  valueCount: number;
+  /** Số giá trị khác nhau; `null` với cột số. */
+  valueCount: number | null;
+  /** Trait suy luận: có độ tin cậy và entropy theo node. */
+  hasConfidence: boolean;
   file: FileEntry;
 }
 
@@ -33,9 +52,16 @@ export interface TipInfo {
   displayName: string[];
   accession: (string | null)[];
   collectionDate: (string | null)[];
+  /** Ghi công của bản ghi GenBank; `null` với mẫu nộp. */
+  authors: (string | null)[];
+  institution: (string | null)[];
+  url: (string | null)[];
 }
 
-export const SUPPORTED_FORMAT = 1;
+export const SUPPORTED_FORMAT = 2;
+/** Cột mà viewer vẽ được lúc này; cột số (`continuous`, `temporal`) có ở Phase 28. */
+const DICTIONARY_TYPES = new Set(["categorical", "ordinal", "boolean"]);
+const TIP_FIELDS = ["displayName", "accession", "collectionDate", "authors", "institution", "url"] as const;
 
 export class DatasetLoadError extends Error {}
 
@@ -60,7 +86,7 @@ export async function loadManifest(get: FetchJson, manifestUrl: string): Promise
   if (manifest?.format !== SUPPORTED_FORMAT) {
     throw new DatasetLoadError(`Unsupported dataset format: ${String(manifest?.format)}`);
   }
-  return manifest;
+  return { ...manifest, columns: manifest.columns.filter((column) => DICTIONARY_TYPES.has(column.type)) };
 }
 
 /** Dựng cây từ nội dung `tree.json` và đối chiếu với số node, số tip ghi trong manifest. */
@@ -74,7 +100,7 @@ export function buildTree(file: unknown, manifest: Manifest): Tree {
 
 export async function loadTips(get: FetchJson, manifestUrl: string, manifest: Manifest): Promise<TipInfo> {
   const tips = (await get(fileUrl(manifestUrl, manifest.files.tips.path))) as TipInfo;
-  for (const key of ["displayName", "accession", "collectionDate"] as const) {
+  for (const key of TIP_FIELDS) {
     if (!Array.isArray(tips[key]) || tips[key].length !== manifest.counts.tips) {
       throw new DatasetLoadError(`Tip file: ${key} must have ${manifest.counts.tips} entries`);
     }

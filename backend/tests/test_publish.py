@@ -8,13 +8,17 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
+from app import cli
 from app.build.columnar import tree_arrays
-from app.build.publish import publish_build
+from app.build.publish import FORMAT_VERSION, publish_build
 from app.geo.seed import seed_geo
-from app.models import Build, BuildSample, DatasetDef, Sample
-from tests.support import add_sample, make_build, star_tree
+from app.models import Build, BuildSample, DatasetDef, Job, Sample
+from app.pathogens import get_pathogen
+from tests.publish_check import check_publication
+from tests.support import TOOL_VERSIONS, add_sample, make_build, rich_tree
 
 AWKWARD_NAME = 'Hà_Nội/01/2024 "mẫu" <b>'
+GENBANK_META = {"authors": "Nguyen et al.", "institution": "Viện Pasteur", "url": "https://www.ncbi.nlm.nih.gov/x"}
 
 
 @pytest.fixture
@@ -46,10 +50,23 @@ def samples(session, dataset) -> list[Sample]:
             region_code="vnr:north-central-and-central-coast",
             geo_status="province",
             host="Homo sapiens",
+            meta=GENBANK_META,
             **day,
         ),
-        add_sample(session, display_name="south", region_code="vnm:south", geo_status="region", **day),
-        add_sample(session, display_name="thai", country="Thailand", geo_status="foreign", host="Aedes aegypti", **day),
+        # Mẫu nộp: kể cả khi `meta` có các khoá này, chúng không bao giờ được publish như của GenBank.
+        add_sample(
+            session,
+            display_name="south",
+            source="submission",
+            accession=None,
+            region_code="vnm:south",
+            geo_status="region",
+            meta={"authors": "Người nộp", "institution": "Phòng thí nghiệm X", "url": "https://example.org"},
+            **day,
+        ),
+        add_sample(
+            session, display_name="thai", country="Thailand", geo_status="foreign", meta={"authors": "Somchai"}, **day
+        ),
     ]
 
 
@@ -60,69 +77,116 @@ def root(tmp_path) -> Path:
 
 @pytest.fixture
 def build(session, dataset, samples, root, tmp_path) -> Build:
-    return make_build(session, dataset, samples, root, tmp_path)
+    build = make_build(session, dataset, samples, root, tmp_path, rich=True)
+    build.finished_at = dt.datetime(2026, 10, 23, 5, 0, tzinfo=dt.UTC)
+    session.flush()
+    return build
 
 
 def read(folder: Path, name: str) -> dict:
     return json.loads((folder / name).read_text(encoding="utf-8"))
 
 
-def test_a_publication_holds_the_tree_the_tip_data_and_one_file_per_attribute(session, build, samples, root):
+def ids(samples: list[Sample]) -> list[str]:
+    return [sample.internal_id for sample in samples]
+
+
+def test_a_publication_holds_the_tree_the_tips_the_metadata_and_one_file_per_column(session, build, samples, root):
     folder = root / publish_build(session, build, root)
 
-    tree = read(folder, "tree.json")
-    tips = read(folder, "tips.json")
-    expected = tree_arrays(star_tree([sample.internal_id for sample in samples]))
     assert sorted(path.name for path in folder.iterdir()) == [
         "auspice.json",
         "col.clade.json",
         "col.country.json",
-        "col.host.json",
+        "col.coverage.json",
+        "col.major_lineage.json",
         "col.region.json",
         "col.role.json",
         "col.unit.json",
+        "col.vn_region.json",
+        "entropy.json",
+        "frequencies.json",
         "manifest.json",
+        "meta.json",
+        "mutations.json",
         "tips.json",
         "tree.json",
     ]
-    assert tree == {key: value for key, value in expected.items() if key != "clade"}
-    assert tips == {
-        "displayName": [AWKWARD_NAME, "south", "thai"],
-        "accession": [sample.accession for sample in samples],
-        "collectionDate": ["2019-03-15"] * 3,
-    }
+    assert read(folder, "tree.json") == tree_arrays(rich_tree(ids(samples)))
 
 
-def test_tip_attributes_come_from_the_database_as_dictionary_encoded_columns(session, build, root):
+def test_the_tip_file_has_the_acknowledgements_of_genbank_records_only(session, build, root):
     folder = root / publish_build(session, build, root)
 
-    assert read(folder, "col.country.json") == {
-        "key": "country",
-        "scope": "tip",
-        "values": ["Thailand", "Vietnam"],
-        "codes": [1, 1, 0],
-    }
+    tips = read(folder, "tips.json")
+    assert tips["displayName"] == [AWKWARD_NAME, "south", "thai"]
+    assert tips["collectionDate"] == ["2019-03-15"] * 3
+    assert tips["authors"] == ["Nguyen et al.", None, "Somchai"]
+    assert tips["institution"] == ["Viện Pasteur", None, None]
+    assert tips["url"] == ["https://www.ncbi.nlm.nih.gov/x", None, None]
+    published = b"".join(path.read_bytes() for path in folder.iterdir())
+    for private in ("Người nộp", "Phòng thí nghiệm X", "example.org"):
+        assert private.encode() not in published
+
+
+def test_the_webapp_columns_come_from_the_database(session, build, root):
+    folder = root / publish_build(session, build, root)
+
     assert read(folder, "col.unit.json") == {
         "key": "unit",
         "scope": "tip",
+        "type": "categorical",
         "values": ["vn63:khanh-hoa"],
         "labels": ["Khánh Hòa"],
         "codes": [0, -1, -1],
     }
-    assert read(folder, "col.region.json")["labels"] == ["Miền Nam", "Bắc Trung Bộ và Duyên hải miền Trung"]
+    assert read(folder, "col.vn_region.json")["labels"] == ["Miền Nam", "Bắc Trung Bộ và Duyên hải miền Trung"]
+    assert read(folder, "col.vn_region.json")["codes"] == [1, 0, -1]
     assert read(folder, "col.role.json")["codes"] == [1, 1, 0]
-    assert read(folder, "col.host.json")["codes"] == [1, -1, 0]
 
 
-def test_the_clade_column_covers_every_node_of_the_tree(session, build, root):
+def test_the_workflow_columns_carry_scope_colours_and_confidence(session, build, root):
     folder = root / publish_build(session, build, root)
 
-    assert read(folder, "col.clade.json") == {
-        "key": "clade",
-        "scope": "node",
-        "values": ["DENV1/I", "unassigned"],
-        "codes": [1, 0, 0, 0],
+    country = read(folder, "col.country.json")
+    assert (country["scope"], country["values"], country["colors"]) == (
+        "node",
+        ["Thailand", "Vietnam"],
+        {"Vietnam": "#aabbcc", "Thailand": "#112233"},
+    )
+    assert country["confidence"] == [0.7, 0.9, None, None, None]
+    assert read(folder, "col.coverage.json")["numbers"] == [0.95, 0.8, None]
+    # Vùng của workflow là châu lục, theo node; vùng Việt Nam nằm ở `vn_region`.
+    assert read(folder, "col.region.json")["values"] == ["Asia"]
+
+
+def test_mutations_frequencies_and_entropy_have_their_own_files(session, build, samples, root):
+    folder = root / publish_build(session, build, root)
+
+    assert read(folder, "mutations.json")["nodes"][0] == [1, {"nuc": ["A10G", "C20T"], "E": ["K5R"]}]
+    assert read(folder, "mutations.json")["rootSequence"]["E"] == "MKVLKRXTAG"
+    assert read(folder, "frequencies.json") == {
+        "pivots": [2018.0, 2019.0, 2020.0],
+        "tips": [[0.1235, 0.5, 0.0], [0.1235, 0.25, 0.0], [0.1235, 0.1667, 0.0]],
     }
+    assert [row[0] for row in read(folder, "entropy.json")["genes"]["nuc"]] == [10, 20, 40]
+
+
+def test_the_metadata_names_the_workflow_the_tools_and_when_the_tree_was_inferred(session, build, root):
+    folder = root / publish_build(session, build, root)
+
+    meta = read(folder, "meta.json")
+    assert meta["title"] == "Dengue virus 1"
+    assert meta["updated"] == "2026-10-20"
+    assert meta["maintainers"] == [{"name": "the Nextstrain team", "url": "https://nextstrain.org/team"}]
+    assert meta["dataProvenance"][0]["name"] == "GenBank"
+    assert (meta["description"], meta["warning"]) == ("Lời cảm ơn các phòng thí nghiệm.", "Cây thử")
+    assert meta["workflow"] == {"commit": get_pathogen("dengue").workflow.commit}
+    assert meta["toolVersions"] == TOOL_VERSIONS
+    assert meta["inferredAt"] == "2026-10-23T05:00:00+00:00"
+    assert meta["genomeAnnotations"]["E"] == {"start": 11, "end": 40, "strand": "+", "type": "CDS"}
+    assert meta["displayDefaults"] == {"color_by": "clade_membership", "tip_label": "strain"}
+    assert meta["filters"] == ["country", "region", "author"]
 
 
 def test_the_manifest_describes_the_dataset_and_every_file_with_its_size_and_hash(session, build, dataset, root):
@@ -130,21 +194,57 @@ def test_the_manifest_describes_the_dataset_and_every_file_with_its_size_and_has
 
     manifest = read(folder, "manifest.json")
     listed = {**manifest["files"], **{column["key"]: column["file"] for column in manifest["columns"]}}
-    assert manifest["format"] == 1
+    assert manifest["format"] == FORMAT_VERSION == 2
     assert manifest["dataset"] == {
         "slug": "dengue-denv1",
         "title": "DENV1 Việt Nam",
         "pathogen": "dengue",
-        "lineage": "denv1",
+        "serotype": "denv1",
+        "gene": "genome",
     }
-    assert manifest["counts"] == {"nodes": 4, "tips": 3}
+    assert manifest["counts"] == {"nodes": 5, "tips": 3}
     assert manifest["build"]["id"] == build.id
-    assert [column["key"] for column in manifest["columns"]] == ["clade", "country", "unit", "region", "host", "role"]
-    assert manifest["columns"][2]["title"] == {"vi": "Tỉnh, thành", "en": "Province"}
+    assert manifest["skippedColorings"] == ["weird"]
+    assert [column["key"] for column in manifest["columns"]] == [
+        "clade",
+        "country",
+        "region",
+        "major_lineage",
+        "coverage",
+        "unit",
+        "vn_region",
+        "role",
+    ]
+    by_key = {column["key"]: column for column in manifest["columns"]}
+    assert by_key["unit"]["title"] == {"vi": "Tỉnh, thành", "en": "Province"}
+    assert (by_key["country"]["source"], by_key["country"]["hasConfidence"]) == ("workflow", True)
+    assert (by_key["coverage"]["type"], by_key["role"]["source"]) == ("continuous", "webapp")
     assert {entry["path"] for entry in listed.values()} == {path.name for path in folder.iterdir()} - {"manifest.json"}
     for entry in listed.values():
         content = (folder / entry["path"]).read_bytes()
         assert (entry["bytes"], entry["sha256"]) == (len(content), hashlib.sha256(content).hexdigest())
+
+
+def test_the_published_auspice_file_is_the_workflow_output_byte_for_byte(session, build, dataset, root):
+    stored = root / f"dengue-denv1/b{build.id:06d}" / "auspice.json"
+
+    folder = root / publish_build(session, build, root)
+
+    assert (folder / "auspice.json").read_bytes() == stored.read_bytes()
+    assert (
+        read(folder, "manifest.json")["files"]["auspice"]["sha256"] == hashlib.sha256(stored.read_bytes()).hexdigest()
+    )
+
+
+def test_an_older_build_without_frequencies_or_tool_versions_still_publishes(session, dataset, samples, root, tmp_path):
+    build = make_build(session, dataset, samples, root, tmp_path)
+
+    folder = root / publish_build(session, build, root)
+
+    assert not (folder / "frequencies.json").exists()
+    assert "frequencies" not in read(folder, "manifest.json")["files"]
+    assert read(folder, "meta.json")["toolVersions"] == {}
+    assert read(folder, "mutations.json") == {"genes": [], "nodes": [], "rootSequence": {}}
 
 
 def test_the_folder_is_named_after_its_content_and_publishing_again_changes_nothing(session, build, root):
@@ -160,18 +260,19 @@ def test_the_folder_is_named_after_its_content_and_publishing_again_changes_noth
     assert not [path for path in folder.parent.iterdir() if path.name.startswith(".tmp")]
 
 
-def test_fixing_a_place_and_publishing_again_gives_a_new_folder_with_the_same_tree(session, build, samples, root):
-    before = publish_build(session, build, root)
+def test_fixing_a_place_and_publishing_again_changes_only_the_place_columns(session, build, samples, root):
+    before = root / publish_build(session, build, root)
     samples[1].admin_unit_code = "vn63:ho-chi-minh"
+    samples[1].region_code = "vnr:southeast"
     session.flush()
 
-    after = publish_build(session, build, root)
+    after = root / publish_build(session, build, root)
 
     session.expire_all()
-    assert after != before and build.path == after
-    assert (root / before / "tree.json").read_bytes() == (root / after / "tree.json").read_bytes()
-    assert read(root / before, "col.unit.json")["values"] == ["vn63:khanh-hoa"]
-    assert read(root / after, "col.unit.json")["values"] == ["vn63:ho-chi-minh", "vn63:khanh-hoa"]
+    assert after != before and build.path == after.relative_to(root).as_posix()
+    changed = {path.name for path in before.iterdir() if path.read_bytes() != (after / path.name).read_bytes()}
+    assert changed == {"col.unit.json", "col.vn_region.json", "manifest.json"}
+    assert read(after, "col.unit.json")["values"] == ["vn63:ho-chi-minh", "vn63:khanh-hoa"]
 
 
 def test_the_newest_published_build_becomes_current_and_the_previous_one_stays_available(
@@ -226,3 +327,50 @@ def test_publishing_removes_what_an_interrupted_publication_left_behind(session,
     # Thư mục tạm còn mới có thể đang được một job khác ghi, nên được để yên.
     assert not stale.exists() and fresh.is_dir()
     assert (root / path / "manifest.json").is_file()
+
+
+def test_the_republish_command_queues_one_publication_for_every_current_build(
+    session, dataset, samples, root, tmp_path
+):
+    old = make_build(session, dataset, samples, root, tmp_path)
+    current = make_build(session, dataset, samples, root, tmp_path)
+    publish_build(session, old, root)
+    publish_build(session, current, root)
+
+    queued = cli.enqueue_republish(session)
+
+    jobs = session.scalars(select(Job).where(Job.id.in_(queued))).all()
+    assert [(job.kind, job.params) for job in jobs] == [("publish_build", {"build_id": current.id})]
+
+
+def test_every_node_of_the_original_tree_can_be_rebuilt_from_the_publication(session, build, root):
+    folder = root / publish_build(session, build, root)
+
+    counts = check_publication(folder, root / f"dengue-denv1/b{build.id:06d}" / "tip-frequencies.json")
+
+    assert counts == {
+        "nodes": 5,
+        "mutations": 9,
+        "trait values": 5 + 5 + 5 + 3 + 3,
+        "frequency values": 9,
+        "entropy positions": 4,
+    }
+
+
+def test_a_tree_deeper_than_the_standard_json_parser_follows_is_published(session, dataset, root, tmp_path):
+    # Cây gần như một chuỗi: `json.loads` của Python 3.11 (image worker) đã dừng ở khoảng 500 tầng.
+    depth = 600
+    samples = [add_sample(session) for _ in range(depth + 1)]
+    # Viết bằng tay: `json.dumps` cũng đệ quy và cũng dừng ở độ sâu đó.
+    text = json.dumps({"name": samples[0].internal_id, "node_attrs": {"div": 0.0}})
+    for level, sample in enumerate(samples[1:], start=1):
+        tip = json.dumps({"name": sample.internal_id, "node_attrs": {"div": float(level)}})
+        text = f'{{"name": "NODE_{level:07d}", "node_attrs": {{"div": 0.0}}, "children": [{tip}, {text}]}}'
+    build = make_build(session, dataset, samples, root, tmp_path)
+    (root / f"dengue-denv1/b{build.id:06d}" / "auspice.json").write_text(
+        f'{{"version": "v2", "meta": {{}}, "tree": {text}}}', encoding="utf-8"
+    )
+
+    folder = root / publish_build(session, build, root)
+
+    assert read(folder, "manifest.json")["counts"] == {"nodes": 2 * depth + 1, "tips": depth + 1}

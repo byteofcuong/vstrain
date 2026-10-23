@@ -20,11 +20,20 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.build.columnar import encode_column, tree_arrays
+from app.build.columnar import (
+    coloring_columns,
+    encode_column,
+    entropy_table,
+    frequency_table,
+    mutation_table,
+    tree_arrays,
+)
+from app.build.deep_json import load_json
 from app.config import settings
 from app.models import AdminUnit, Build, BuildSample, DatasetDef, Sample
+from app.pathogens.registry import PATHOGENS
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 # Thư mục tạm cũ hơn mức này chắc chắn không còn job nào đang ghi: một lần publish mất chưa tới một giây.
 _STALE_TEMPORARY_SECONDS = 3600
 
@@ -34,16 +43,28 @@ class Attribute:
     key: str
     title_vi: str
     title_en: str
-    scope: str = "tip"  # 'tip': một giá trị cho mỗi tip; 'node': một giá trị cho mỗi node của cây
 
 
-CLADE = Attribute("clade", "Genotype", "Genotype", scope="node")
-TIP_ATTRIBUTES = (
-    Attribute("country", "Quốc gia", "Country"),
+# Cột của webapp, theo tip, lấy từ database lúc publish: sửa địa danh rồi publish lại là đủ, không dựng lại cây.
+WEBAPP_COLUMNS = (
     Attribute("unit", "Tỉnh, thành", "Province"),
-    Attribute("region", "Vùng", "Region"),
-    Attribute("host", "Vật chủ", "Host"),
+    Attribute("vn_region", "Vùng (Việt Nam)", "Region (Viet Nam)"),
     Attribute("role", "Nhóm mẫu", "Sample group"),
+)
+# Lời ghi công của bản ghi GenBank; mẫu nộp không bao giờ có các trường này trong bản publish.
+ACKNOWLEDGEMENTS = ("authors", "institution", "url")
+# File do `build_dataset` để lại cạnh cây trong thư mục build.
+FREQUENCIES_SOURCE = "tip-frequencies.json"
+VERSIONS_SOURCE = "versions.json"
+# File chung của một bản publish, theo thứ tự trong manifest; cột nằm ở danh sách riêng.
+_TOP_FILES = (
+    "tree.json",
+    "tips.json",
+    "meta.json",
+    "mutations.json",
+    "entropy.json",
+    "frequencies.json",
+    "auspice.json",
 )
 
 
@@ -76,13 +97,13 @@ def _tip_rows(session: Session, build: Build, tip_ids: list[str]) -> list[Any]:
     rows = session.execute(
         select(
             Sample.internal_id,
+            Sample.source,
             Sample.display_name,
             Sample.accession,
             Sample.collection_date_raw,
-            Sample.country,
             Sample.admin_unit_code,
             Sample.region_code,
-            Sample.host,
+            Sample.meta,
             BuildSample.role,
         )
         .join(BuildSample, BuildSample.sample_id == Sample.id)
@@ -95,27 +116,62 @@ def _tip_rows(session: Session, build: Build, tip_ids: list[str]) -> list[Any]:
     return [by_id[tip] for tip in tip_ids]
 
 
-def _files(session: Session, dataset: DatasetDef, build: Build, auspice_bytes: bytes) -> dict[str, bytes]:
-    arrays = tree_arrays(json.loads(auspice_bytes))
-    clades = arrays.pop("clade")
+def _acknowledgement(tip: Any, field: str) -> str | None:
+    return (tip.meta.get(field) or None) if tip.source == "genbank" else None
+
+
+def _optional_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def _meta(auspice: dict[str, Any], dataset: DatasetDef, build: Build, versions: dict[str, str]) -> dict[str, Any]:
+    meta = auspice.get("meta", {})
+    pathogen = PATHOGENS.get(dataset.pathogen)
+    return {
+        "title": meta.get("title"),
+        "updated": meta.get("updated"),
+        "maintainers": meta.get("maintainers", []),
+        "dataProvenance": meta.get("data_provenance", []),
+        "description": meta.get("description"),
+        "warning": meta.get("warning"),
+        "workflow": {"commit": pathogen.workflow.commit if pathogen else None},
+        "toolVersions": versions,
+        # Lúc cây (và mọi thuộc tính suy luận) được tính; không dùng giờ publish, để publish lại cho cùng nội dung.
+        "inferredAt": build.finished_at.isoformat() if build.finished_at else None,
+        "genomeAnnotations": meta.get("genome_annotations", {}),
+        "displayDefaults": meta.get("display_defaults", {}),
+        "filters": meta.get("filters", []),
+    }
+
+
+def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) -> dict[str, bytes]:
+    auspice_bytes = (folder / "auspice.json").read_bytes()
+    auspice = load_json(auspice_bytes)  # cây có thể sâu hơn giới hạn của `json.loads`
+    arrays = tree_arrays(auspice)
     tips = _tip_rows(session, build, [arrays["name"][index] for index in arrays["tipNode"]])
     unit_names = dict(session.execute(select(AdminUnit.code, AdminUnit.name_vi)).all())
 
-    values = {
-        "country": [tip.country for tip in tips],
+    workflow_columns, skipped = coloring_columns(auspice)
+    # Mỗi cột: (mô tả trong manifest, nội dung file).
+    columns: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for column in workflow_columns:
+        content = {key: value for key, value in column.items() if key != "title"}
+        title = {"vi": column["title"], "en": column["title"]}
+        columns.append(({**content, "source": "workflow", "title": title}, content))
+    webapp_values = {
         "unit": [tip.admin_unit_code for tip in tips],
-        "region": [tip.region_code for tip in tips],
-        "host": [tip.host for tip in tips],
+        "vn_region": [tip.region_code for tip in tips],
         "role": [tip.role for tip in tips],
     }
-    columns: dict[str, dict[str, Any]] = {CLADE.key: {"key": CLADE.key, "scope": CLADE.scope, **encode_column(clades)}}
-    for attribute in TIP_ATTRIBUTES:
-        encoded = encode_column(values[attribute.key])
-        column: dict[str, Any] = {"key": attribute.key, "scope": attribute.scope, "values": encoded["values"]}
-        if attribute.key in ("unit", "region"):
+    for attribute in WEBAPP_COLUMNS:
+        encoded = encode_column(webapp_values[attribute.key])
+        content = {"key": attribute.key, "scope": "tip", "type": "categorical", "values": encoded["values"]}
+        if attribute.key in ("unit", "vn_region"):
             # Giá trị là mã đơn vị; nhãn là tên để hiển thị.
-            column["labels"] = [unit_names[code] for code in encoded["values"]]
-        columns[attribute.key] = {**column, "codes": encoded["codes"]}
+            content["labels"] = [unit_names[code] for code in encoded["values"]]
+        content["codes"] = encoded["codes"]
+        title = {"vi": attribute.title_vi, "en": attribute.title_en}
+        columns.append(({**content, "source": "webapp", "title": title}, content))
 
     files = {
         "tree.json": _dump(arrays),
@@ -124,11 +180,18 @@ def _files(session: Session, dataset: DatasetDef, build: Build, auspice_bytes: b
                 "displayName": [tip.display_name for tip in tips],
                 "accession": [tip.accession for tip in tips],
                 "collectionDate": [tip.collection_date_raw for tip in tips],
+                **{field: [_acknowledgement(tip, field) for tip in tips] for field in ACKNOWLEDGEMENTS},
             }
         ),
+        "meta.json": _dump(_meta(auspice, dataset, build, _optional_json(folder / VERSIONS_SOURCE) or {})),
+        "mutations.json": _dump(mutation_table(auspice)),
+        "entropy.json": _dump(entropy_table(auspice)),
         "auspice.json": auspice_bytes,
     }
-    files.update({f"col.{key}.json": _dump(column) for key, column in columns.items()})
+    frequencies = _optional_json(folder / FREQUENCIES_SOURCE)
+    if frequencies is not None:
+        files["frequencies.json"] = _dump(frequency_table(auspice, frequencies))
+    files.update({f"col.{content['key']}.json": _dump(content) for _, content in columns})
 
     manifest = {
         "format": FORMAT_VERSION,
@@ -136,24 +199,26 @@ def _files(session: Session, dataset: DatasetDef, build: Build, auspice_bytes: b
             "slug": dataset.slug,
             "title": dataset.title,
             "pathogen": dataset.pathogen,
-            "lineage": dataset.lineage,
+            "serotype": dataset.serotype,
+            "gene": dataset.gene,
         },
         "build": {"id": build.id, "createdAt": build.created_at.isoformat()},
         "counts": {"nodes": arrays["nodeCount"], "tips": arrays["tipCount"]},
-        "files": {
-            name.removesuffix(".json"): _entry(name, files[name]) for name in ("tree.json", "tips.json", "auspice.json")
-        },
+        "files": {name.removesuffix(".json"): _entry(name, files[name]) for name in _TOP_FILES if name in files},
         "columns": [
             {
-                "key": attribute.key,
-                "scope": attribute.scope,
-                "type": "categorical",
-                "title": {"vi": attribute.title_vi, "en": attribute.title_en},
-                "valueCount": len(columns[attribute.key]["values"]),
-                "file": _entry(f"col.{attribute.key}.json", files[f"col.{attribute.key}.json"]),
+                "key": described["key"],
+                "scope": described["scope"],
+                "type": described["type"],
+                "source": described["source"],
+                "title": described["title"],
+                "valueCount": len(described["values"]) if "values" in described else None,
+                "hasConfidence": "confidence" in described,
+                "file": _entry(f"col.{described['key']}.json", files[f"col.{described['key']}.json"]),
             }
-            for attribute in (CLADE, *TIP_ATTRIBUTES)
+            for described, _ in columns
         ],
+        "skippedColorings": skipped,
     }
     # Hash tính trên manifest chưa có hash; manifest liệt kê hash của mọi file khác, nên nó đại diện cho tất cả.
     manifest["contentHash"] = hashlib.sha256(_dump(manifest)).hexdigest()
@@ -198,7 +263,7 @@ def publish_build(session: Session, build: Build, root: Path | None = None) -> s
     root = root or builds_root()
     dataset = session.get(DatasetDef, build.dataset_id)
     folder = build_folder(dataset, build)
-    files = _files(session, dataset, build, (root / folder / "auspice.json").read_bytes())
+    files = _files(session, dataset, build, root / folder)
     content_hash = json.loads(files["manifest.json"])["contentHash"]
     path = f"{folder}/p-{content_hash[:12]}"
     _write_folder(root / path, files)

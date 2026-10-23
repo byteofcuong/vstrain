@@ -19,7 +19,7 @@ from app.db import SessionLocal
 from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.jobs.schedule import BUILD_JOB, BuildAlreadyWaiting, request_build
-from app.models import Job, JobStep
+from app.models import Build, Job, JobStep
 from app.samples.importer import import_genbank
 from app.samples.report import geo_report
 
@@ -75,6 +75,18 @@ def run_enqueue(args: argparse.Namespace) -> None:
             print(job.id)
     except (LookupError, ValueError, BuildAlreadyWaiting, NotBuildable) as refused:
         raise SystemExit(str(refused)) from None
+
+
+def enqueue_republish(session: Session) -> list[int]:
+    """Xếp một job publish lại cho build hiện hành của mỗi dataset (ví dụ sau khi đổi định dạng publish)."""
+    current = session.scalars(select(Build.id).where(Build.is_current).order_by(Build.id)).all()
+    return [queue.enqueue(session, "publish_build", {"build_id": build_id}).id for build_id in current]
+
+
+def run_republish(args: argparse.Namespace) -> None:
+    with SessionLocal.begin() as session:
+        for job_id in enqueue_republish(session):
+            print(job_id)
 
 
 def run_job(args: argparse.Namespace) -> None:
@@ -146,6 +158,10 @@ def main(argv: list[str] | None = None) -> None:
     enqueue.add_argument("--params", default="{}", help="tham số của job, dạng JSON")
     enqueue.add_argument("--priority", type=int, default=0)
     enqueue.set_defaults(run=run_enqueue)
+
+    commands.add_parser(
+        "republish", help="publish lại build hiện hành của mọi dataset (sau khi đổi định dạng publish), in mã các job"
+    ).set_defaults(run=run_republish)
 
     job = commands.add_parser("job", help="xem một job và các bước của nó (JSON)")
     job.add_argument("id", type=int)

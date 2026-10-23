@@ -3,8 +3,9 @@ import type { APIRequestContext, Page } from "@playwright/test";
 /** Dataset mà các test đầu-cuối mở: build DENV1 thật. */
 export const SLUG = "dengue-denv1";
 
-/** `col.<key>.json` của bản publish: cột mã hoá từ điển. */
+/** `col.<key>.json` của bản publish: cột mã hoá từ điển; cột theo node có một mã cho mỗi node. */
 export interface ColumnFile {
+  scope: "tip" | "node";
   values: string[];
   labels?: string[];
   codes: number[];

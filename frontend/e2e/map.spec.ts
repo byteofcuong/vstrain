@@ -38,21 +38,18 @@ async function published(request: APIRequestContext): Promise<Published> {
   const file = await publishedFiles(request);
   const tree = await file<{ tipNode: number[] }>("tree.json");
   const cells = (column: ColumnFile, codes: number[]) => codes.map((code) => (code < 0 ? null : column.values[code]));
+  // Cột theo node (genotype, nước suy luận): mã của tip nằm ở node của nó.
   const ofTips = async (key: string) => {
     const column = await file<ColumnFile>(`col.${key}.json`);
-    return cells(column, column.codes);
+    return cells(column, column.scope === "node" ? tree.tipNode.map((node) => column.codes[node]) : column.codes);
   };
-  const clade = await file<ColumnFile>("col.clade.json");
   return {
     tipCount: tree.tipNode.length,
     unit: await ofTips("unit"),
-    region: await ofTips("region"),
+    // Vùng Việt Nam của webapp; `region` của workflow là châu lục.
+    region: await ofTips("vn_region"),
     country: await ofTips("country"),
-    // Genotype là cột theo node: mã của tip nằm ở node của nó.
-    clade: cells(
-      clade,
-      tree.tipNode.map((node) => clade.codes[node]),
-    ),
+    clade: await ofTips("clade"),
   };
 }
 
@@ -439,7 +436,7 @@ test("the map waits for its place columns, and never shows a level it then leave
   // Cột vùng về chậm hơn mọi thứ khác: hình học và cây đã xong từ lâu.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/col.region.json", async (route) => {
+  await page.route("**/col.vn_region.json", async (route) => {
     await held;
     await route.continue();
   });
@@ -464,7 +461,7 @@ test("the map waits for its place columns, and never shows a level it then leave
 test("a place column that fails to load is reported on the map and can be loaded again", async ({ page, request }) => {
   const data = await published(request);
   let failures = 0;
-  await page.route("**/col.region.json", async (route) => {
+  await page.route("**/col.vn_region.json", async (route) => {
     // Lần tải đầu bị cắt giữa chừng; các lần sau đi bình thường.
     if (failures === 0) {
       failures++;
@@ -521,7 +518,9 @@ test("a dataset without place columns has no map and no switch for it", async ({
   await page.route("**/manifest.json", async (route) => {
     const response = await route.fetch();
     const manifest = await response.json();
-    manifest.columns = manifest.columns.filter((column: { key: string }) => !["unit", "region"].includes(column.key));
+    manifest.columns = manifest.columns.filter(
+      (column: { key: string }) => !["unit", "vn_region"].includes(column.key),
+    );
     await route.fulfill({ response, json: manifest });
   });
   let mapRequests = 0;

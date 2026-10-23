@@ -17,7 +17,7 @@ interface Published {
   tips: { displayName: string[]; accession: (string | null)[]; collectionDate: (string | null)[] };
   /** Cột genotype, mỗi node một mã. */
   clade: ColumnFile;
-  /** Cột quốc gia, mỗi tip một mã. */
+  /** Cột quốc gia của workflow: theo node (nước suy luận ở node trong), mã của tip nằm ở node của nó. */
   country: ColumnFile;
 }
 
@@ -203,7 +203,7 @@ test("selecting a legend value filters the tree and the counts agree with the co
   const data = await published(request);
   const total = data.manifest.counts.tips;
   const vietnam = data.country.values.indexOf("Vietnam");
-  const expected = data.country.codes.filter((code) => code === vietnam).length;
+  const expected = data.tree.tipNode.filter((node) => data.country.codes[node] === vietnam).length;
   expect(expected).toBeGreaterThan(0);
   await openTree(page);
 
@@ -216,7 +216,7 @@ test("selecting a legend value filters the tree and the counts agree with the co
 
   // Bộ lọc còn nguyên khi đổi cột tô màu, và bỏ được bằng một nút.
   await page.getByLabel("Tô màu theo").selectOption("clade");
-  await expect(page.getByText("Quốc gia: Vietnam")).toBeVisible();
+  await expect(page.getByText("Country: Vietnam")).toBeVisible();
   await page.getByRole("button", { name: "Bỏ lọc", exact: true }).click();
   await expect(page.getByText(`Đang hiện ${vi(total)} trong ${vi(total)} mẫu`)).toBeVisible();
 });

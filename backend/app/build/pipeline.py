@@ -12,8 +12,9 @@ from typing import Any
 
 from sqlalchemy import delete, func, or_, select
 
+from app.build.deep_json import load_json
 from app.build.inputs import start_build, write_inputs
-from app.build.publish import publish_build, store_tree
+from app.build.publish import FREQUENCIES_SOURCE, VERSIONS_SOURCE, publish_build, store_tree
 from app.build.selection import require_buildable
 from app.build.workflow import (
     WORKFLOW_TIMEOUT,
@@ -23,6 +24,7 @@ from app.build.workflow import (
     targets,
 )
 from app.config import settings
+from app.jobs import tools
 from app.jobs.steps import JobContext
 from app.models import Build, BuildSample, DatasetDef, Sample
 
@@ -117,7 +119,7 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
     tree_target, frequencies_target = targets(dataset)
     with context.step("publish") as step:
         auspice_path = phylogenetic / tree_target
-        tips = tip_names(json.loads(auspice_path.read_text(encoding="utf-8")))
+        tips = tip_names(load_json(auspice_path.read_bytes()))
         # Workflow có thể bỏ mẫu (lọc, không cắt được gen, lệch đồng hồ): build chỉ giữ mẫu thật sự có trong cây.
         members = dict(
             session.execute(
@@ -141,7 +143,9 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         session.flush()
         # Thư mục làm việc của job là đồ dùng một lần; cây và tần suất được chép sang chỗ bền vững rồi mới publish.
         stored = store_tree(dataset, build, auspice_path)
-        shutil.copyfile(phylogenetic / frequencies_target, stored.parent / "tip-frequencies.json")
+        shutil.copyfile(phylogenetic / frequencies_target, stored.parent / FREQUENCIES_SOURCE)
+        versions = tools.tool_versions(context.work_dir)
+        (stored.parent / VERSIONS_SOURCE).write_text(json.dumps(versions), encoding="utf-8")
         path = publish_build(session, build)
         step.metrics.update({"tips": len(tips), "dropped": len(dropped)})
 

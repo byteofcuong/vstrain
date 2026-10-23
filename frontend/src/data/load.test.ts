@@ -22,29 +22,42 @@ const BASE = "/builds/dengue-denv1/b000001/p-0123456789ab/";
 function manifest(): Manifest {
   const entry = (path: string) => ({ path, bytes: 1, sha256: "0".repeat(64) });
   return {
-    format: 1,
-    dataset: { slug: "dengue-denv1", title: "DENV1", pathogen: "dengue", lineage: "denv1" },
+    format: 2,
+    dataset: { slug: "dengue-denv1", title: "DENV1", pathogen: "dengue", serotype: "denv1", gene: "genome" },
     build: { id: 1, createdAt: "2026-10-12T08:31:44+00:00" },
     counts: { nodes: 8, tips: 5 },
-    files: { tree: entry("tree.json"), tips: entry("tips.json"), auspice: entry("auspice.json") },
+    files: {
+      tree: entry("tree.json"),
+      tips: entry("tips.json"),
+      meta: entry("meta.json"),
+      mutations: entry("mutations.json"),
+      entropy: entry("entropy.json"),
+      frequencies: entry("frequencies.json"),
+      auspice: entry("auspice.json"),
+    },
     columns: [
       {
         key: "clade",
         scope: "node",
         type: "categorical",
+        source: "workflow",
         title: { vi: "Genotype", en: "Genotype" },
         valueCount: 2,
+        hasConfidence: false,
         file: entry("col.clade.json"),
       },
       {
         key: "country",
         scope: "tip",
         type: "categorical",
-        title: { vi: "Quốc gia", en: "Country" },
+        source: "workflow",
+        title: { vi: "Country", en: "Country" },
         valueCount: 2,
+        hasConfidence: false,
         file: entry("col.country.json"),
       },
     ],
+    skippedColorings: [],
     contentHash: "0".repeat(64),
   };
 }
@@ -85,10 +98,22 @@ describe("fileUrl", () => {
 });
 
 describe("loading a published dataset", () => {
-  it("rejects a manifest of a format it does not know", async () => {
-    const { get } = server({ [MANIFEST_URL]: { ...manifest(), format: 2 } });
+  it("rejects a manifest of a format it does not know, including the first format", async () => {
+    for (const format of [1, 3]) {
+      const { get } = server({ [MANIFEST_URL]: { ...manifest(), format } });
 
-    await expect(loadManifest(get, MANIFEST_URL)).rejects.toThrow("Unsupported dataset format: 2");
+      await expect(loadManifest(get, MANIFEST_URL)).rejects.toThrow(`Unsupported dataset format: ${format}`);
+    }
+  });
+
+  it("offers only the columns the viewer can draw yet: dictionary encoded ones", async () => {
+    const withNumbers = manifest();
+    withNumbers.columns.push({ ...withNumbers.columns[1], key: "coverage", type: "continuous", valueCount: null });
+    const { get } = server({ [MANIFEST_URL]: withNumbers });
+
+    const loaded = await loadManifest(get, MANIFEST_URL);
+
+    expect(loaded.columns.map((column) => column.key)).toEqual(["clade", "country"]);
   });
 
   it("rejects something that is not a manifest at all", async () => {
@@ -110,12 +135,17 @@ describe("loading a published dataset", () => {
       displayName: ["a", "b", "c", "d", "e"],
       accession: [null, "X1", null, null, null],
       collectionDate: ["2019-XX-XX", null, null, null, null],
+      authors: [null, "Nguyen et al.", null, null, null],
+      institution: [null, null, null, null, null],
+      url: [null, "https://www.ncbi.nlm.nih.gov/nuccore/X1", null, null, null],
     };
     const good = server({ [`${BASE}tips.json`]: tips });
     const short = server({ [`${BASE}tips.json`]: { ...tips, accession: ["X1"] } });
 
     await expect(loadTips(good.get, MANIFEST_URL, manifest())).resolves.toEqual(tips);
     await expect(loadTips(short.get, MANIFEST_URL, manifest())).rejects.toThrow("accession must have 5 entries");
+    const noAuthors = server({ [`${BASE}tips.json`]: { ...tips, authors: undefined } });
+    await expect(loadTips(noAuthors.get, MANIFEST_URL, manifest())).rejects.toThrow("authors must have 5 entries");
   });
 
   it("loads a column from the file the manifest names for it", async () => {
@@ -205,6 +235,9 @@ describe("searchTips", () => {
     displayName: ["DENV-1/VN/BID-V3982/2008", "Hà_Nội/01/2024", "Brun2014", "ThD1_0442_80", "hà_nội/02/2024"],
     accession: ["GU131755", null, "KR919820", "AY732474", "gu131999"],
     collectionDate: [null, null, null, null, null],
+    authors: [null, null, null, null, null],
+    institution: [null, null, null, null, null],
+    url: [null, null, null, null, null],
   };
 
   it("matches the name or the accession, ignoring case", () => {

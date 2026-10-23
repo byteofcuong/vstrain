@@ -97,6 +97,29 @@ def _tail(log_path: Path) -> str:
         return handle.read().decode("utf-8", errors="replace").replace("\x00", "")
 
 
+# Lệnh in phiên bản của các công cụ trong image worker.
+VERSION_COMMANDS = {
+    "augur": ["augur", "--version"],
+    "nextclade": ["nextclade", "--version"],
+    "iqtree": ["iqtree", "--version"],
+    "snakemake": ["snakemake", "--version"],
+}
+
+
+def tool_versions(work_dir: Path) -> dict[str, str | None]:
+    """Phiên bản của từng công cụ (dòng đầu công cụ in ra); công cụ không chạy được thì `None`."""
+    versions: dict[str, str | None] = {}
+    for tool, command in VERSION_COMMANDS.items():
+        try:
+            result = run_tool(command, cwd=work_dir, log_path=work_dir / f"version-{tool}.log", timeout=60)
+        except ToolError:
+            versions[tool] = None
+            continue
+        lines = result.log_tail.strip().splitlines()
+        versions[tool] = lines[0] if lines else None
+    return versions
+
+
 def run_tool(
     argv: Sequence[str | Path],
     *,

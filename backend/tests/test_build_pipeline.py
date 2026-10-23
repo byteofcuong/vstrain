@@ -19,6 +19,7 @@ from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleAl
 from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
 from app.submissions.placement import tree_reference
+from tests.publish_check import check_publication
 from tests.support import add_sample, make_build
 from tests.test_build_selection import add_genome, add_sequence, add_submitted
 
@@ -90,6 +91,9 @@ def fake_snakemake(monkeypatch, *, drop: set[str] = frozenset(), seen: list | No
         max_output_bytes=None,
     ):
         argv = [str(argument) for argument in argv]
+        if argv[1:] == ["--version"]:
+            log_path.write_text(f"{argv[0]} 1.0\n", encoding="utf-8")
+            return tools.ToolResult(tuple(argv), 0, 0.1, 0.1, 1.0, log_path, f"{argv[0]} 1.0\n")
         if seen is not None:
             seen.append({"argv": argv, "cwd": cwd, "timeout": timeout, "allowed": allowed, "env": dict(env or {})})
         tree_target, frequencies_target = argv[1], argv[2]
@@ -102,7 +106,8 @@ def fake_snakemake(monkeypatch, *, drop: set[str] = frozenset(), seen: list | No
             tree["children"].append({"name": name, "node_attrs": {"div": 0.01, "num_date": {"value": 2019.5}}})
         (cwd / tree_target).parent.mkdir(parents=True, exist_ok=True)
         (cwd / tree_target).write_text(json.dumps({"version": "v2", "meta": {}, "tree": tree}), encoding="utf-8")
-        (cwd / frequencies_target).write_text(json.dumps({"pivots": [2019.0]}), encoding="utf-8")
+        frequencies = {"pivots": [2019.0], **{name: {"frequencies": [1 / len(kept)]} for name in kept}}
+        (cwd / frequencies_target).write_text(json.dumps(frequencies), encoding="utf-8")
         for name in ("denv1/genome/filter", "denv1/genome/refine"):
             (cwd / "benchmarks" / f"{name}.txt").parent.mkdir(parents=True, exist_ok=True)
             (cwd / "benchmarks" / f"{name}.txt").write_text(BENCHMARK + "2.5\t0:00:02\t50.0\t1\t1\t1\t0\t0\t0\t2.0\n")
@@ -166,7 +171,11 @@ def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(
     # worker như URL database.
     assert call["env"] == {"AUGUR_RECURSION_LIMIT": "100000", "MAFFT_BINARIES": "/usr/local/libexec"}
     folder = tmp_path / "data" / "builds" / "dengue-denv1" / f"b{build.id:06d}"
-    assert json.loads((folder / "tip-frequencies.json").read_text()) == {"pivots": [2019.0]}
+    assert json.loads((folder / "tip-frequencies.json").read_text())["pivots"] == [2019.0]
+    # Phiên bản các công cụ của image, để bản publish ghi lại cây được dựng bằng gì.
+    assert json.loads((folder / "versions.json").read_text()) == {
+        tool: f"{tool} 1.0" for tool in ("augur", "nextclade", "iqtree", "snakemake")
+    }
     assert tip_names(json.loads((folder / "auspice.json").read_text())) == {sample.internal_id for sample in samples}
     assert (build.is_current, build.sample_count, result["path"]) == (True, 2, build.path)
     assert (result["selected"], result["tips"], result["dropped"]) == (2, 2, [])
@@ -331,6 +340,9 @@ def test_a_small_dataset_is_built_by_the_vendored_workflow(session, tmp_path, mo
     assert auspice["tree"]["node_attrs"]["country"]["confidence"]
     assert auspice["tree"]["node_attrs"]["clade_membership"]["value"]
     assert set(json.loads((folder / "tip-frequencies.json").read_text())) >= tips
+    # Bản publish định dạng 2 dựng lại được từng node của cây thật.
+    checked = check_publication(tmp_path / "data" / "builds" / build.path, folder / "tip-frequencies.json")
+    assert min(checked["nodes"], checked["mutations"], checked["trait values"], checked["entropy positions"]) > 0
     assert build.is_current and result["path"] == build.path
 
     # Công cụ không thấy tên hiển thị hay tiêu đề dataset, và không lệnh nào bị chèn.
@@ -416,6 +428,8 @@ def test_an_e_gene_tree_is_built_by_the_vendored_workflow_with_a_submitted_sampl
     auspice = json.loads((folder / "auspice.json").read_text())
     tips = tip_names(auspice)
     assert submitted.internal_id in tips and result["submitted_dropped"] == []
+    checked = check_publication(tmp_path / "data" / "builds" / build.path, folder / "tip-frequencies.json")
+    assert min(checked["nodes"], checked["mutations"], checked["frequency values"]) > 0
     assert len(tips) > 20 and (folder / "tip-frequencies.json").is_file()
     # Ngày "2019-03-15/2019-04-20": Augur đặt tip trong khoảng đó.
     pending = [auspice["tree"]]

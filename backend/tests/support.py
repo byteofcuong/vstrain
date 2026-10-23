@@ -78,7 +78,134 @@ def star_tree(tips: list[str]) -> dict:
     }
 
 
-def make_build(session, dataset: DatasetDef, samples: list[Sample], root: Path, tmp_path: Path) -> Build:
+def _trait(value: str, confidence: dict[str, float] | None = None, entropy: float | None = None) -> dict:
+    trait: dict[str, Any] = {"value": value}
+    if confidence is not None:
+        trait["confidence"] = confidence
+    if entropy is not None:
+        trait["entropy"] = entropy
+    return trait
+
+
+def rich_tree(tips: list[str]) -> dict:
+    """Cây ba tip mang đủ thứ mà workflow xuất: coloring kèm thang màu, trait suy luận có độ tin cậy, đột biến
+    (cả hồi biến và đột biến có N, X mà Auspice bỏ qua), nhãn nhánh, chuỗi gốc, chú thích gen.
+
+        root ─┬─ N1 ─┬─ tips[0]   (G10A: hồi biến của A10G trên N1)
+              │      └─ tips[1]   (N30A bị bỏ qua; C40T)
+              └─ tips[2]          (C20G; aa K5Q, X7L bị bỏ qua)
+    """
+    a, b, c = tips
+
+    def attrs(div, date, country, conf, clade, **extra):
+        return {
+            "div": div,
+            "num_date": {"value": date, "confidence": [date - 0.5, date + 0.25]},
+            "country": _trait(country, conf, 0.5 if conf else None),
+            "region": _trait("Asia", {"Asia": 1.0} if conf else None, 0.0 if conf else None),
+            "clade_membership": {"value": clade},
+            **{key: {"value": value} for key, value in extra.items()},
+        }
+
+    tip_extra = {"serotype_genbank": "denv1"}
+    return {
+        "version": "v2",
+        "meta": {
+            "title": "Dengue virus 1",
+            "updated": "2026-10-20",
+            "maintainers": [{"name": "the Nextstrain team", "url": "https://nextstrain.org/team"}],
+            "data_provenance": [{"name": "GenBank", "url": "https://www.ncbi.nlm.nih.gov/genbank/"}],
+            "description": "Lời cảm ơn các phòng thí nghiệm.",
+            "warning": "Cây thử",
+            "display_defaults": {"color_by": "clade_membership", "tip_label": "strain"},
+            "filters": ["country", "region", "author"],
+            "genome_annotations": {
+                "nuc": {"start": 1, "end": 60, "strand": "+"},
+                "E": {"start": 11, "end": 40, "strand": "+", "type": "CDS"},
+            },
+            "colorings": [
+                {"key": "gt", "title": "Genotype", "type": "categorical"},
+                {"key": "num_date", "title": "Date", "type": "continuous"},
+                {"key": "clade_membership", "title": "Genotype (Nextstrain)", "type": "categorical"},
+                {
+                    "key": "country",
+                    "title": "Country",
+                    "type": "categorical",
+                    "scale": [["Vietnam", "#AABBCC"], ["Thailand", "#112233"], ["Laos", "red"]],
+                },
+                {"key": "region", "title": "Region", "type": "categorical", "scale": [["Asia", "#447CCD"]]},
+                {"key": "major_lineage", "title": "Major lineage", "type": "categorical"},
+                {"key": "coverage", "title": "Coverage", "type": "continuous"},
+                {"key": "weird", "title": "Weird", "type": "mystery"},
+            ],
+        },
+        "tree": {
+            "name": "NODE_0000000",
+            "node_attrs": attrs(0.0, 2010.0, "Vietnam", {"Vietnam": 0.7, "Thailand": 0.3}, "unassigned"),
+            "children": [
+                {
+                    "name": "NODE_0000001",
+                    "node_attrs": attrs(0.01, 2015.0, "Vietnam", {"Vietnam": 0.9, "Thailand": 0.1}, "DENV1/I"),
+                    "branch_attrs": {
+                        "mutations": {"nuc": ["A10G", "C20T"], "E": ["K5R"]},
+                        "labels": {"clade": "DENV1/I", "aa": "E: K5R"},
+                    },
+                    "children": [
+                        {
+                            "name": a,
+                            "node_attrs": attrs(
+                                0.02, 2019.2, "Vietnam", None, "DENV1/I", major_lineage="1I", coverage=0.95, **tip_extra
+                            ),
+                            "branch_attrs": {"mutations": {"nuc": ["G10A"]}},
+                        },
+                        {
+                            "name": b,
+                            "node_attrs": attrs(
+                                0.025,
+                                2019.6,
+                                "Vietnam",
+                                None,
+                                "DENV1/I",
+                                major_lineage="1II",
+                                coverage=0.8,
+                                **tip_extra,
+                            ),
+                            "branch_attrs": {"mutations": {"nuc": ["N30A", "C40T"]}},
+                        },
+                    ],
+                },
+                {
+                    "name": c,
+                    "node_attrs": attrs(0.03, 2018.0, "Thailand", None, "unassigned", major_lineage="1I", **tip_extra),
+                    "branch_attrs": {"mutations": {"nuc": ["C20G"], "E": ["K5Q", "X7L"]}, "labels": {"aa": "E: K5Q"}},
+                },
+            ],
+        },
+        "root_sequence": {"nuc": "A" * 10 + "C" * 50, "E": "MKVLKRXTAG"},
+    }
+
+
+def tip_frequencies(tips: list[str]) -> dict:
+    return {
+        "generated_by": {"program": "augur"},
+        "pivots": [2018.0, 2019.0, 2020.0],
+        **{tip: {"frequencies": [0.123456, 0.5 / (index + 1), 0.0]} for index, tip in enumerate(tips)},
+    }
+
+
+TOOL_VERSIONS = {
+    "augur": "augur 34.0.0",
+    "nextclade": "nextclade 3.24.0",
+    "iqtree": "IQ-TREE 2.4.0",
+    "snakemake": "9.11.0",
+}
+
+
+def make_build(
+    session, dataset: DatasetDef, samples: list[Sample], root: Path, tmp_path: Path, *, rich: bool = False
+) -> Build:
+    """Một build đã dựng xong. `rich`: cây ba tip của `rich_tree`, kèm tần suất tip và phiên bản công cụ như
+    `build_dataset` để lại; không thì cây hình sao, không có hai file đó (như một build cũ)."""
     build = Build(dataset_id=dataset.id, sample_count=len(samples))
     session.add(build)
     session.flush()
@@ -86,7 +213,11 @@ def make_build(session, dataset: DatasetDef, samples: list[Sample], root: Path, 
         role = "home" if sample.country == "Vietnam" else "context"
         session.add(BuildSample(build_id=build.id, sample_id=sample.id, role=role))
     session.flush()
+    names = [sample.internal_id for sample in samples]
     source = tmp_path / f"auspice-{build.id}.json"
-    source.write_text(json.dumps(star_tree([sample.internal_id for sample in samples])), encoding="utf-8")
-    store_tree(dataset, build, source, root)
+    source.write_text(json.dumps(rich_tree(names) if rich else star_tree(names)), encoding="utf-8")
+    stored = store_tree(dataset, build, source, root)
+    if rich:
+        (stored.parent / "tip-frequencies.json").write_text(json.dumps(tip_frequencies(names)), encoding="utf-8")
+        (stored.parent / "versions.json").write_text(json.dumps(TOOL_VERSIONS), encoding="utf-8")
     return build

@@ -30,7 +30,7 @@ const PLACEMENTS_TIMEOUT = 3000;
 const PREFERRED_COLOR = "clade";
 
 /** Các cột mà bản đồ đọc: mã tỉnh, mã vùng hoặc miền, và quốc gia (để biết mẫu nào của Việt Nam). */
-const MAP_COLUMNS = ["unit", "region", "country"];
+const MAP_COLUMNS = ["unit", "vn_region", "country"];
 
 function Message({ children, onRetry }: { children: React.ReactNode; onRetry?: () => void }) {
   const t = useT();
@@ -78,7 +78,7 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
 
   // Bản đồ chỉ có nghĩa với dataset có cột địa bàn. Bộ lọc theo địa bàn chỉ đặt được từ bản đồ đã tải xong, nên
   // hình học và các cột của nó luôn đã có sẵn khi bộ lọc đó tồn tại, kể cả sau khi bảng bản đồ bị ẩn đi.
-  const hasGeo = manifest?.columns.some((column) => column.key === "unit" || column.key === "region") ?? false;
+  const hasGeo = manifest?.columns.some((column) => column.key === "unit" || column.key === "vn_region") ?? false;
   const mapOpen = mapWanted && hasGeo;
   // Hình học chỉ bắt đầu tải khi cây đã về: bản đồ không tranh mạng và main thread với khung hình đầu của cây.
   const map = useMapData(mapOpen && tree !== null);
@@ -95,7 +95,7 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   const colorColumn = colorKey ? (columns.get(colorKey) ?? null) : null;
   const coloring = useMemo(() => (colorColumn ? colorize(colorColumn) : null), [colorColumn]);
   const unitColumn = columns.get("unit") ?? null;
-  const regionColumn = columns.get("region") ?? null;
+  const regionColumn = columns.get("vn_region") ?? null;
   // Bản đồ đọc mẫu nằm ở đâu từ các cột này. Thiếu một cột thì mọi con số của nó đều sai, nên nó chờ đủ cột.
   const mapKeys = MAP_COLUMNS.filter((key) => manifest?.columns.some((column) => column.key === key));
   const failedMapKeys = mapKeys.filter((key) => columnErrors.has(key));
