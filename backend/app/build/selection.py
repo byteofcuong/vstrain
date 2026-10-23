@@ -6,20 +6,25 @@ mới chỉ làm đổi nhiều nhất một lựa chọn cũ. Nhờ vậy cây 
 """
 
 import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import Float, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import DatasetDef, Sample, SampleAlignment, SampleStatus
-from app.pathogens import Lineage
+from app.build.workflow import overlay
+from app.models import DatasetDef, Sample, SampleAlignment, SampleSequence, SampleStatus
+from app.pathogens import Pathogen
 from app.pathogens.registry import GENOME, PATHOGENS
+
+ALL_SEROTYPES = "all"  # đích của workflow gộp mọi serotype
+_NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 
 
 class NotBuildable(RuntimeError):
-    """Đường dựng cây hiện có không dựng được dataset này (cây gen E, cây gộp các serotype)."""
+    """Workflow không có đích cho dataset này (mầm bệnh không có cấu hình, serotype hay gen lạ)."""
 
 
 @dataclass(frozen=True)
@@ -49,41 +54,66 @@ def _round_robin(groups: dict[Hashable, list[int]], budget: int, salt: str) -> l
     return taken
 
 
-def tree_lineage(dataset: DatasetDef) -> Lineage | None:
-    """Reference mà đường dựng cây hiện có gióng mẫu theo, hoặc `None` nếu nó không dựng được dataset này.
-
-    Đường hiện có gióng từng mẫu theo reference genome của một serotype, nên chỉ dựng được cây genome của một
-    serotype. Cây gen E và cây gộp các serotype chờ đường dựng cây bằng workflow của Nextstrain (ADR-011).
-    """
-    pathogen = PATHOGENS.get(dataset.pathogen)  # dataset của mầm bệnh không có cấu hình: không dựng được
-    if pathogen is None or dataset.gene != GENOME:
+def _pathogen_of(dataset: DatasetDef) -> Pathogen | None:
+    pathogen = PATHOGENS.get(dataset.pathogen)
+    if pathogen is None:
         return None
-    return pathogen.lineages.get(dataset.serotype)
+    workflow = pathogen.workflow
+    return pathogen if dataset.serotype in workflow.serotypes and dataset.gene in workflow.genes else None
 
 
-def require_tree_lineage(dataset: DatasetDef) -> Lineage:
-    lineage = tree_lineage(dataset)
-    if lineage is None:
+def buildable(dataset: DatasetDef) -> bool:
+    """Workflow của mầm bệnh có đích cho dataset này (`serotype` × `gene`)."""
+    return _pathogen_of(dataset) is not None
+
+
+def require_buildable(dataset: DatasetDef) -> Pathogen:
+    pathogen = _pathogen_of(dataset)
+    if pathogen is None:
         raise NotBuildable(
-            f"Dataset {dataset.slug} ({dataset.serotype}, {dataset.gene}) cannot be built by the current build path"
+            f"Dataset {dataset.slug} ({dataset.pathogen}, {dataset.serotype}, {dataset.gene}) cannot be built: "
+            "the workflow has no such target"
         )
-    return lineage
+    return pathogen
+
+
+def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
+    """Điều kiện để một mẫu được chọn; đọc ở `specs/SPEC-build-workflow.md`, mục "Chọn mẫu"."""
+    meta = Sample.meta
+    submitted = Sample.source == "submission"
+    conditions = [
+        Sample.pathogen == dataset.pathogen,
+        Sample.status == SampleStatus.ACCEPTED.value,
+        Sample.date_min.is_not(None),  # cây theo thời gian cần ít nhất năm lấy mẫu
+        SampleSequence.acgt_count >= dataset.min_length,
+        # Workflow loại mẫu không có nước, không có vùng, hay là mẫu nuôi cấy (`--exclude-where`).
+        func.coalesce(Sample.country, "") != "",
+        or_(submitted, func.coalesce(meta["region"].astext, "") != ""),
+        func.lower(func.coalesce(meta["is_lab_host"].astext, "")) != "true",
+        or_(Sample.accession.is_(None), Sample.accession.not_in(sorted(pathogen.excluded_accessions))),
+        # Mẫu nộp đã qua kiểm tra luôn có kết quả gióng: đó là chỗ serotype của nó được xác định.
+        or_(~submitted, SampleAlignment.sample_id.is_not(None)),
+    ]
+    if dataset.serotype != ALL_SEROTYPES:
+        serotype = case((submitted, SampleAlignment.lineage), else_=meta[pathogen.workflow.lineage_column].astext)
+        conditions.append(serotype == dataset.serotype)
+    if dataset.gene != GENOME:
+        # Cột độ phủ của ingest (ví dụ `E_coverage`) là chuỗi; giá trị không phải số coi như không có độ phủ.
+        key = f"{dataset.gene}_coverage"
+        text = meta[key].astext
+        coverage = case((text.op("~")(_NUMBER), cast(text, Float)), else_=None)
+        conditions.append(or_(~meta.has_key(key), coverage >= pathogen.min_gene_coverage))
+    return conditions
 
 
 def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
-    """Mẫu cho một lần build; `NotBuildable` nếu đường dựng cây hiện có không dựng được dataset."""
-    lineage = require_tree_lineage(dataset)
+    """Mẫu cho một lần build; `NotBuildable` nếu workflow không có đích cho dataset."""
+    pathogen = require_buildable(dataset)
     candidates = session.execute(
         select(Sample.id, Sample.country, Sample.date_min, Sample.admin_unit_code, Sample.region_code)
-        .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
-        .where(
-            Sample.pathogen == dataset.pathogen,
-            Sample.status == SampleStatus.ACCEPTED.value,
-            SampleAlignment.lineage == lineage.key,
-            SampleAlignment.status == "aligned",
-            SampleAlignment.valid_nt >= lineage.min_valid_nt,
-            Sample.date_min.is_not(None),  # cây theo thời gian cần ít nhất năm lấy mẫu
-        )
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
+        .outerjoin(SampleAlignment, and_(SampleAlignment.sample_id == Sample.id, SampleAlignment.status == "aligned"))
+        .where(*_eligible(dataset, pathogen))
     ).all()
 
     home: dict[Hashable, list[int]] = defaultdict(list)
@@ -102,20 +132,24 @@ def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
     ]
 
 
-def inputs_hash(session: Session, choices: Sequence[Choice]) -> str:
-    """Hash của những gì một cây được dựng từ: mẫu nào được chọn, ngày lấy mẫu và chuỗi của từng mẫu.
+def inputs_hash(session: Session, dataset: DatasetDef, choices: Sequence[Choice]) -> str:
+    """Hash của những gì một cây được dựng từ: mẫu được chọn, vai trò, ngày, chuỗi gốc, và workflow cùng cấu hình.
 
     Hai lần chọn cho cùng hash thì dựng lại cũng ra cùng cây, nên lịch build bỏ qua. Địa danh và tên hiển thị không
-    nằm trong hash: chúng chỉ đổi các cột thuộc tính của bản publish, không đổi cây.
+    nằm trong hash: chúng chỉ đổi các cột thuộc tính của bản publish, không đổi cây. Hash tính trên mẫu **được
+    chọn**, không trên tip của cây, nên mẫu mà workflow loại không làm lịch dựng lại mãi.
     """
+    pathogen = require_buildable(dataset)
     roles = {choice.sample_id: choice.role for choice in choices}
     rows = session.execute(
-        select(Sample.id, Sample.date_min, Sample.date_max, SampleAlignment.sequence_sha256)
-        .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
+        select(Sample.id, Sample.date_min, Sample.date_max, SampleSequence.sha256)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .where(Sample.id.in_(roles))
         .order_by(Sample.id)
     )
     digest = hashlib.sha256()
+    settings = json.dumps(overlay(dataset), sort_keys=True)
+    digest.update(f"{pathogen.workflow.commit}|{pathogen.config_sha256}|{settings}\n".encode())
     for sample_id, date_min, date_max, sequence in rows:
         digest.update(f"{sample_id}|{roles[sample_id]}|{date_min}|{date_max}|{sequence}\n".encode())
     return digest.hexdigest()

@@ -1,6 +1,7 @@
 import pytest
 
-from app.submissions.placement import Placement, node_names, read_placement
+from app.pathogens import get_pathogen
+from app.submissions.placement import Placement, node_names, read_placement, tree_reference
 
 
 def node(name: str, div: float, *children: dict) -> dict:
@@ -117,3 +118,30 @@ def test_a_very_deep_tree_is_read_without_recursion():
     cursor["children"].append(node("S0000009", 2.5))
 
     assert read_placement(base, names, "S0000009").parent_node == "N19999"
+
+
+# --- Reference cho Nextclade khi gắn tạm ---
+
+DENV1 = get_pathogen("dengue").lineages["denv1"]
+
+
+def test_a_tree_with_an_inferred_root_is_placed_against_that_root(tmp_path):
+    # Workflow của Nextstrain suy ra gốc cây (không cố định gốc bằng reference), và đột biến trên nhánh tính so với
+    # gốc đó. Nextclade phải nhận đúng chuỗi gốc ấy, không thì nó báo đột biến mâu thuẫn và không gắn được.
+    root = "ACGTN" * 4
+    with_root = tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": root, "E": "MRCIG"}}
+
+    reference = tree_reference(with_root, DENV1, tmp_path)
+
+    assert reference == tmp_path / "root.fasta"
+    assert reference.read_text(encoding="ascii") == f">root\n{root}\n"
+
+
+def test_a_tree_without_a_root_sequence_is_placed_against_the_reference_of_the_lineage(tmp_path):
+    assert tree_reference(BASE, DENV1, tmp_path) == DENV1.reference_fasta
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_root_sequence_that_is_not_nucleotides_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="root sequence"):
+        tree_reference(tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "ACGT\n>x; touch pwned"}}, DENV1, tmp_path)

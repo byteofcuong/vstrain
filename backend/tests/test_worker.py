@@ -189,7 +189,7 @@ def test_a_job_with_an_unknown_parameter_is_rejected(session, tmp_path):
 
     jobs = [
         queue.enqueue(session, "build_dataset", {"dataset": "dengue-denv1", "tree_builder_args": "; touch pwned"}),
-        queue.enqueue(session, "align_pending", {"lineage": "denv1", "nextclade_args": "--x"}),
+        queue.enqueue(session, "place_pending", {"dataset": "dengue-denv1", "nextclade_args": "--x"}),
         queue.enqueue(session, "publish_build", {"build_id": 1, "root": "/etc"}),
         queue.enqueue(session, "tool_versions", {"tool": "sh"}),
     ]

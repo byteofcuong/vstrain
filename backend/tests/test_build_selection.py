@@ -1,5 +1,6 @@
 import dataclasses
 import datetime as dt
+import hashlib
 from collections import Counter
 
 import pytest
@@ -7,24 +8,47 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.build.datasets import seed_datasets
-from app.build.selection import NotBuildable, select_samples, tree_lineage
-from app.models import Build, DatasetDef, Sample, SampleAlignment
+from app.build.selection import NotBuildable, buildable, select_samples
+from app.models import Build, DatasetDef, Sample, SampleAlignment, SampleSequence
 from app.pathogens import get_pathogen
 from tests.support import add_sample
 
 
+def add_sequence(session, sample: Sample, sequence: str) -> None:
+    session.add(
+        SampleSequence(
+            sample_id=sample.id,
+            sequence=sequence,
+            length=len(sequence),
+            sha256=hashlib.sha256(sequence.encode()).hexdigest(),
+        )
+    )
+    session.flush()
+
+
 def add_genome(
-    session, country: str, year: int | None, *, lineage="denv1", valid_nt=10_500, status="aligned"
+    session, country: str, year: int | None, *, serotype: str | None = "denv1", acgt=10_500, meta=None, **fields
 ) -> Sample:
+    """Một bản ghi GenBank như ingest của Nextstrain để lại: serotype, vùng, độ phủ từng gen trong `meta`."""
     dates = {"date_min": dt.date(year, 1, 1), "date_max": dt.date(year, 12, 31)} if year else {}
-    sample = add_sample(session, country=country, **dates)
+    values = {"region": "Asia", "E_coverage": "1.0"} | ({"serotype_genbank": serotype} if serotype else {})
+    sample = add_sample(session, country=country, meta=values | (meta or {}), **(dates | fields))
+    add_sequence(session, sample, "A" * acgt)
+    return sample
+
+
+def add_submitted(session, year: int = 2024, *, lineage="denv1", status="aligned", acgt=10_500) -> Sample:
+    """Một mẫu nộp đã qua kiểm tra: serotype là lineage tìm ra lúc gióng, không có `meta` của ingest."""
+    day = {"date_min": dt.date(year, 5, 1), "date_max": dt.date(year, 5, 1)}
+    sample = add_sample(session, source="submission", accession=None, country="Vietnam", **day)
+    add_sequence(session, sample, "C" * acgt)
     session.add(
         SampleAlignment(
             sample_id=sample.id,
             lineage=lineage,
             status=status,
             aligned_sequence="ACGT" if status == "aligned" else None,
-            valid_nt=valid_nt if status == "aligned" else None,
+            valid_nt=acgt if status == "aligned" else None,
             sequence_sha256="0" * 64,
             tool="nextclade 3.24.0",
         )
@@ -95,15 +119,73 @@ def test_one_new_sample_changes_at_most_one_previous_choice(session):
     assert len(before - after) <= 1
 
 
-def test_only_dated_well_covered_aligned_genomes_of_the_lineage_are_eligible(session):
+def test_only_dated_long_enough_genomes_of_the_serotype_that_the_workflow_keeps_are_eligible(session):
     good = add_genome(session, "Thailand", 2019)
+    edge = add_genome(session, "Thailand", 2019, acgt=5_000)
     add_genome(session, "Thailand", None)
-    add_genome(session, "Thailand", 2019, valid_nt=9_999)
-    add_genome(session, "Thailand", 2019, status="failed")
-    add_genome(session, "Thailand", 2019, lineage="denv2")
+    add_genome(session, "Thailand", 2019, acgt=4_999)
+    add_genome(session, "Thailand", 2019, serotype="denv2")
+    add_genome(session, "Thailand", 2019, serotype=None)
+    add_genome(session, "Thailand", 2019, meta={"is_lab_host": "true"})
+    # Workflow loại mẫu không có nước hay vùng (`--exclude-where country=? region=?`).
+    add_genome(session, "Thailand", 2019, meta={"region": ""})
+    no_region = add_genome(session, "Thailand", 2019)
+    no_region.meta = {key: value for key, value in no_region.meta.items() if key != "region"}
+    add_genome(session, None, 2019)
+    # Không có chuỗi thì không có gì để dựng.
     add_sample(session, country="Thailand", date_min=dt.date(2019, 1, 1), date_max=dt.date(2019, 1, 1))
+    session.flush()
 
-    assert picked(session, make_dataset(session)) == {good.id: "context"}
+    assert picked(session, make_dataset(session)) == {good.id: "context", edge.id: "context"}
+
+
+def test_the_letters_counted_are_a_c_g_and_t_in_either_case(session):
+    sample = add_sample(session, country="Thailand", date_min=dt.date(2019, 1, 1), date_max=dt.date(2019, 1, 1))
+    add_sequence(session, sample, "acgtACGTNNNN----RYKMSWBDHV")
+
+    assert session.scalar(select(SampleSequence.acgt_count).where(SampleSequence.sample_id == sample.id)) == 8
+
+
+def test_genomes_on_the_exclude_lists_of_the_workflow_and_of_this_system_are_never_chosen(session):
+    kept = add_genome(session, "Thailand", 2019)
+    excluded = get_pathogen("dengue").excluded_accessions
+    # Một accession thật trong `exclude.txt` của workflow (bản trùng của mẫu khác).
+    listed = add_genome(session, "Thailand", 2019, accession=sorted(excluded)[0])
+
+    assert listed.accession in excluded
+    assert picked(session, make_dataset(session)) == {kept.id: "context"}
+
+
+def test_a_submitted_sample_counts_with_the_serotype_found_when_it_was_checked(session):
+    denv1 = add_submitted(session)
+    add_submitted(session, lineage="denv2")
+    add_submitted(session, status="failed")
+    add_submitted(session, acgt=4_000)
+
+    assert picked(session, make_dataset(session)) == {denv1.id: "home"}
+
+
+def test_a_tree_of_all_serotypes_takes_every_serotype_and_samples_without_one(session):
+    chosen = [
+        add_genome(session, "Thailand", 2019, serotype=serotype) for serotype in ("denv1", "denv2", "denv4", None)
+    ]
+    submitted = add_submitted(session, lineage="denv3")
+    dataset = make_dataset(session, slug="dengue-all", serotype="all", lineage=None)
+
+    assert set(picked(session, dataset)) == {sample.id for sample in chosen} | {submitted.id}
+
+
+def test_a_gene_tree_needs_enough_letters_and_good_coverage_of_the_gene(session):
+    good = add_genome(session, "Thailand", 2019, acgt=1_500, meta={"E_coverage": "0.95"})
+    edge = add_genome(session, "Thailand", 2019, acgt=1_000, meta={"E_coverage": "0.9"})
+    add_genome(session, "Thailand", 2019, acgt=999, meta={"E_coverage": "1.0"})
+    add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": "0.89"})
+    add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": ""})
+    # Mẫu nộp không có cột độ phủ: chỉ xét số chữ; workflow tự loại nếu không cắt được gen.
+    submitted = add_submitted(session, acgt=10_500)
+    dataset = make_dataset(session, slug="dengue-denv1-e", gene="E", lineage=None, min_length=1000)
+
+    assert set(picked(session, dataset)) == {good.id, edge.id, submitted.id}
 
 
 def test_home_samples_leave_room_for_the_minimum_share_of_context(session):
@@ -232,25 +314,25 @@ def test_only_accepted_samples_are_chosen(session, status):
     assert set(picked(session, make_dataset(session))) == {kept.id}
 
 
-# --- Dataset mà đường dựng cây hiện có chưa dựng được ---
+# --- Dataset mà workflow không có đích ---
 
 
 @pytest.mark.parametrize(
-    ("serotype", "gene", "lineage"), [("denv1", "E", None), ("all", "genome", None), ("all", "E", None)]
+    ("pathogen", "serotype", "gene"),
+    [("zika", "all", "genome"), ("dengue", "denv5", "genome"), ("dengue", "denv1", "NS1")],
 )
-def test_choosing_samples_for_a_tree_the_current_build_path_cannot_make_is_refused(session, serotype, gene, lineage):
+def test_choosing_samples_for_a_tree_the_workflow_cannot_make_is_refused(session, pathogen, serotype, gene):
     add_genome(session, "Vietnam", 2019)
-    dataset = make_dataset(session, slug="other", serotype=serotype, gene=gene, lineage=lineage, min_length=1000)
+    dataset = make_dataset(session, slug="other", pathogen=pathogen, serotype=serotype, gene=gene, lineage=None)
 
-    assert tree_lineage(dataset) is None
+    assert not buildable(dataset)
     with pytest.raises(NotBuildable, match="other"):
         select_samples(session, dataset)
 
 
-def test_the_lineage_of_a_genome_tree_comes_from_its_serotype(session):
-    wanted = add_genome(session, "Vietnam", 2019, lineage="denv2")
-    add_genome(session, "Vietnam", 2019, lineage="denv1")
-    dataset = make_dataset(session, slug="dengue-denv2", serotype="denv2", lineage="denv2")
+@pytest.mark.parametrize(("serotype", "gene"), [("denv1", "genome"), ("denv4", "E"), ("all", "genome"), ("all", "E")])
+def test_every_target_of_the_workflow_can_be_built(session, serotype, gene):
+    lineage = serotype if (gene, serotype) != ("genome", "all") and gene == "genome" else None
+    dataset = make_dataset(session, slug="x", serotype=serotype, gene=gene, lineage=lineage)
 
-    assert tree_lineage(dataset) is get_pathogen("dengue").lineages["denv2"]
-    assert picked(session, dataset) == {wanted.id: "home"}
+    assert buildable(dataset)

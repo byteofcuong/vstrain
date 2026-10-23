@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, select
 
 from app.accounts import passwords
 from app.accounts import service as accounts
+from app.build.selection import select_samples
 from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue
@@ -176,10 +177,12 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
     # Genome sẽ được nộp không nằm trong dữ liệu có sẵn, nên cây đầu tiên không có nó.
     sequence = genome(VIETNAM_DENV1)
     session.execute(delete(Sample).where(Sample.accession == VIETNAM_DENV1))
-    run_job(session, tmp_path / "align", "align_pending", {"lineage": "denv1"})
-    eligible = session.scalar(
-        select(func.count()).select_from(SampleAlignment).where(SampleAlignment.valid_nt >= 10_000)
+    probe = DatasetDef(
+        slug="probe", title="x", pathogen="dengue", serotype="denv1", gene="genome", min_length=5000, max_samples=10_000
     )
+    session.add(probe)
+    session.flush()
+    eligible = len(select_samples(session, probe))
     dataset = DatasetDef(
         slug="dengue-denv1",
         title="DENV1 Việt Nam",

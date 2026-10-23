@@ -174,6 +174,11 @@ export function MySamplesPage() {
                       {t("viewOnTree", { title: where.title })}
                     </a>
                   ))}
+                  {item.droppedFrom.map((dataset) => (
+                    <small key={`dropped-${dataset}`} className="dropped">
+                      {t("droppedFromTree", { dataset })}
+                    </small>
+                  ))}
                   {/* Chỉ ở danh sách của chính mình: mẫu của người khác thì admin xem được nhưng không sửa hộ. */}
                   {!everyone && canCorrect(item) && <a href={`#/mine/${item.internalId}/edit`}>{t("correctSample")}</a>}
                   {admin && (item.status === "accepted" || item.status === "hidden") && (

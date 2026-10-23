@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import dataclasses
 import datetime as dt
 import threading
 import time
@@ -10,11 +11,13 @@ import pytest
 from sqlalchemy import select, text
 
 from app import cli
+from app.build import workflow
 from app.build.inputs import start_build
 from app.build.selection import Choice, NotBuildable, inputs_hash, select_samples
 from app.jobs import queue, schedule
 from app.jobs.schedule import BuildAlreadyWaiting, enqueue_due_builds, request_build
-from app.models import Build, DatasetDef, Job, SampleAlignment
+from app.models import Build, DatasetDef, Job, SampleSequence
+from app.pathogens import get_pathogen, registry
 from tests.test_build_selection import add_genome, make_dataset
 
 NOW = dt.datetime(2026, 10, 13, 12, 0, tzinfo=dt.UTC)
@@ -33,7 +36,7 @@ def build_jobs(session) -> list[Job]:
 
 
 def current_hash(session, dataset: DatasetDef) -> str:
-    return inputs_hash(session, select_samples(session, dataset))
+    return inputs_hash(session, dataset, select_samples(session, dataset))
 
 
 def past_build(
@@ -68,16 +71,21 @@ def test_the_inputs_hash_follows_which_samples_are_chosen_their_dates_and_their_
     dataset = make_dataset(session)
     first, second = add_genome(session, "Vietnam", 2019), add_genome(session, "Vietnam", 2020)
     choices = select_samples(session, dataset)
-    before = inputs_hash(session, choices)
+    before = inputs_hash(session, dataset, choices)
 
     # Thứ tự chọn không làm đổi hash; cùng dữ liệu cho cùng hash.
-    assert inputs_hash(session, list(reversed(choices))) == before
+    assert inputs_hash(session, dataset, list(reversed(choices))) == before
     assert len(before) == 64
+
+    # Tên hiển thị và địa danh không làm cây khác đi: publish lại là đủ.
+    first.display_name, first.division_raw, first.admin_unit_code = "Tên mới", "Hà Nội", None
+    session.flush()
+    assert current_hash(session, dataset) == before
 
     first.date_max = dt.date(2019, 6, 30)
     session.flush()
     after_date = current_hash(session, dataset)
-    session.get(SampleAlignment, second.id).sequence_sha256 = "1" * 64
+    session.get(SampleSequence, second.id).sha256 = "1" * 64
     session.flush()
     after_sequence = current_hash(session, dataset)
     add_genome(session, "Vietnam", 2021)
@@ -86,14 +94,36 @@ def test_the_inputs_hash_follows_which_samples_are_chosen_their_dates_and_their_
     assert len({before, after_date, after_sequence, after_sample}) == 4
 
 
+@pytest.mark.parametrize("change", ["commit", "config", "overlay"])
+def test_the_inputs_hash_follows_the_workflow_its_config_and_the_overlay(session, monkeypatch, change):
+    dataset = make_dataset(session)
+    add_genome(session, "Vietnam", 2019)
+    before = current_hash(session, dataset)
+    dengue = get_pathogen("dengue")
+    if change == "commit":
+        changed = dataclasses.replace(dengue, workflow=dataclasses.replace(dengue.workflow, commit="0" * 40))
+        monkeypatch.setitem(registry.PATHOGENS, "dengue", changed)
+    elif change == "config":
+        monkeypatch.setitem(registry.PATHOGENS, "dengue", dataclasses.replace(dengue, config_sha256="0" * 64))
+    else:
+        monkeypatch.setattr(workflow, "SUBSAMPLE_MAX_SEQUENCES", "99999")
+
+    assert current_hash(session, dataset) != before
+
+
 def test_two_samples_that_look_alike_still_give_different_hashes(session):
     # Trong một ổ dịch, nhiều mẫu có cùng ngày lấy mẫu và cùng chuỗi. Thay mẫu này bằng mẫu kia vẫn là một cây khác:
     # tip mang mã khác, và tỉnh của nó có thể khác.
     one, other = add_genome(session, "Vietnam", 2019), add_genome(session, "Vietnam", 2019)
 
-    assert inputs_hash(session, [Choice(one.id, "home")]) != inputs_hash(session, [Choice(other.id, "home")])
+    dataset = make_dataset(session)
+
+    def hashed(sample, role):
+        return inputs_hash(session, dataset, [Choice(sample.id, role)])
+
+    assert hashed(one, "home") != hashed(other, "home")
     # Vai trò của mẫu trong build cũng là đầu vào.
-    assert inputs_hash(session, [Choice(one.id, "home")]) != inputs_hash(session, [Choice(one.id, "context")])
+    assert hashed(one, "home") != hashed(one, "context")
 
 
 def test_a_build_records_the_hash_of_what_it_was_built_from(session):
@@ -129,17 +159,29 @@ def test_a_dataset_without_a_schedule_is_never_built_on_its_own(session):
     assert build_jobs(session) == []
 
 
-def test_a_tree_the_current_build_path_cannot_make_is_left_out_of_the_schedule_without_stopping_it(session):
-    # Cây gen E và cây gộp bốn serotype chỉ dựng được bằng workflow; lịch bỏ qua chúng và vẫn xét các dataset khác.
+def test_every_target_of_the_workflow_is_on_the_schedule(session):
+    # Từ Phase 24 cây gen E và cây gộp các serotype cũng được dựng (bằng workflow của Nextstrain).
     for slug, serotype, gene in [("dengue-all", "all", "genome"), ("dengue-denv1-e", "denv1", "E")]:
         scheduled(session, slug=slug, serotype=serotype, gene=gene, lineage=None, min_length=1000)
-    genome = scheduled(session, slug="dengue-denv1")
+    scheduled(session, slug="dengue-denv1")
     add_genome(session, "Vietnam", 2019)
 
-    queued = enqueue_due_builds(session, NOW)
+    enqueue_due_builds(session, NOW)
 
-    (job,) = build_jobs(session)
-    assert (queued, job.params) == ([job.id], {"dataset": genome.slug})
+    assert sorted(job.params["dataset"] for job in build_jobs(session)) == [
+        "dengue-all",
+        "dengue-denv1",
+        "dengue-denv1-e",
+    ]
+
+
+def test_a_build_that_just_ran_is_not_queued_again_when_its_inputs_are_the_same(session):
+    # Hash tính trên mẫu được chọn, không trên tip của cây: mẫu bị workflow loại không làm lịch dựng lại mãi.
+    dataset = scheduled(session, hours=1)
+    add_genome(session, "Vietnam", 2019)
+    past_build(session, dataset, started=hours_ago(2), inputs=current_hash(session, dataset))
+
+    assert enqueue_due_builds(session, NOW) == []
 
 
 def test_a_dataset_of_a_pathogen_without_a_config_is_left_out_of_the_schedule_without_stopping_it(session):
@@ -159,11 +201,11 @@ def test_a_dataset_of_a_pathogen_without_a_config_is_left_out_of_the_schedule_wi
 
 def test_the_enqueue_command_refuses_a_tree_that_cannot_be_built_with_a_message(session, monkeypatch):
     # Sau review: lệnh dòng lệnh in một dòng lý do (như với dataset không có), không in traceback.
-    scheduled(session, hours=None, slug="dengue-denv1-e", serotype="denv1", gene="E", lineage=None)
+    scheduled(session, hours=None, slug="zika-all", pathogen="zika", serotype="all", lineage=None)
     monkeypatch.setattr(cli, "SessionLocal", SimpleNamespace(begin=lambda: contextlib.nullcontext(session)))
-    args = argparse.Namespace(kind="build_dataset", params='{"dataset": "dengue-denv1-e"}', priority=0)
+    args = argparse.Namespace(kind="build_dataset", params='{"dataset": "zika-all"}', priority=0)
 
-    with pytest.raises(SystemExit, match="dengue-denv1-e .* cannot be built"):
+    with pytest.raises(SystemExit, match="zika-all .* cannot be built"):
         cli.run_enqueue(args)
     assert build_jobs(session) == []
 
@@ -214,7 +256,7 @@ def test_a_build_that_is_waiting_or_running_is_not_doubled(session, status):
     dataset = scheduled(session)
     other = scheduled(session, slug="dengue-denv2", serotype="denv2", lineage="denv2")
     add_genome(session, "Vietnam", 2019)
-    add_genome(session, "Vietnam", 2019, lineage="denv2")
+    add_genome(session, "Vietnam", 2019, serotype="denv2")
     waiting = queue.enqueue(session, "build_dataset", {"dataset": dataset.slug})
     # Job đã chờ từ lâu (hàng đợi nghẽn): hạn đã qua, nên chỉ còn việc nó chưa xong là thứ cản lần build mới.
     waiting.status, waiting.created_at = status, hours_ago(240)
@@ -292,11 +334,11 @@ def test_a_build_asked_for_by_hand_ignores_the_schedule_but_not_a_build_already_
     assert len([job for job in build_jobs(session) if job.status == "queued"]) == 1
 
 
-def test_a_tree_the_current_build_path_cannot_make_cannot_be_asked_for_by_hand(session):
-    dataset = scheduled(session, hours=None, slug="dengue-denv1-e", serotype="denv1", gene="E", lineage=None)
+def test_a_tree_the_workflow_cannot_make_cannot_be_asked_for_by_hand(session):
+    dataset = scheduled(session, hours=None, slug="dengue-denv1-ns1", serotype="denv1", gene="NS1", lineage=None)
     add_genome(session, "Vietnam", 2019)
 
-    with pytest.raises(NotBuildable, match="dengue-denv1-e"):
+    with pytest.raises(NotBuildable, match="dengue-denv1-ns1"):
         request_build(session, dataset.slug)
     with pytest.raises(NotBuildable):
         cli.enqueue_job(session, "build_dataset", {"dataset": dataset.slug}, priority=0)

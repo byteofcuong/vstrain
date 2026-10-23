@@ -5,6 +5,7 @@ trường, thay vì hỏng ở request hay job đầu tiên cần tới nó. C�
 request.
 """
 
+import hashlib
 import re
 import tomllib
 from dataclasses import dataclass
@@ -56,17 +57,24 @@ class _Workflow(_Strict):
     path: str
     commit: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
     output_pattern: str
+    frequencies_pattern: str
+    exclude: str
     lineage_column: Name
     serotypes: list[Name] = Field(min_length=1)
     genes: list[Name] = Field(min_length=1)
 
-    @field_validator("output_pattern")
+    @field_validator("output_pattern", "frequencies_pattern")
     @classmethod
     def _fields(cls, pattern: str) -> str:
         used = {name for _, name, _, _ in Formatter().parse(pattern) if name is not None}
         if used != _OUTPUT_FIELDS:
             raise ValueError("must use exactly {serotype} and {gene}")
         return pattern
+
+
+class _Selection(_Strict):
+    extra_exclude: str
+    min_gene_coverage: float = Field(gt=0, le=1)
 
 
 class _Alignment(_Strict):
@@ -101,6 +109,7 @@ class _Pathogen(_Strict):
     name_en: Title
     source: _Source
     workflow: _Workflow
+    selection: _Selection
     alignment: _Alignment
     lineages: list[_Lineage] = Field(min_length=1)
     datasets: list[_Dataset] = Field(min_length=1)
@@ -139,7 +148,8 @@ class Source:
 class Workflow:
     path: Path  # thư mục `phylogenetic/` của workflow đã chép vào repo
     commit: str
-    output_pattern: str
+    output_pattern: str  # đích cây của workflow, theo `{serotype}` và `{gene}`
+    frequencies_pattern: str  # đích tần suất tip
     lineage_column: str
     serotypes: tuple[str, ...]
     genes: tuple[str, ...]
@@ -170,6 +180,10 @@ class Pathogen:
     workflow: Workflow
     lineages: dict[str, Lineage]  # reference để gióng **mẫu nộp**, theo khoá
     datasets: tuple[DatasetSpec, ...]
+    # Accession không bao giờ được chọn vào cây: danh sách của workflow cộng danh sách của hệ thống này.
+    excluded_accessions: frozenset[str]
+    min_gene_coverage: float  # độ phủ gen tối thiểu (`<gen>_coverage`) cho cây một gen
+    config_sha256: str  # của file `pathogen.toml`: đổi cấu hình là đổi đầu vào của mọi cây
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -193,7 +207,17 @@ def _file(base: Path, relative: str, field: str) -> Path:
     return path
 
 
-def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
+def _accessions(path: Path) -> set[str]:
+    """Accession trong một danh sách loại: mỗi dòng "<accession> [# chú thích]"; dòng trống và chú thích bị bỏ."""
+    accessions = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        accession = line.split("#", 1)[0].strip()
+        if accession:
+            accessions.add(accession)
+    return accessions
+
+
+def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> Pathogen:
     if raw.id != directory.name:
         raise PathogenConfigError(f"id: {raw.id!r} must be the name of its folder, {directory.name!r}")
     workflow_dir = _inside(repo_root, raw.workflow.path, "workflow.path")
@@ -212,10 +236,11 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             min_valid_nt=item.min_valid_nt,
             max_divergence=item.max_divergence,
             nextclade_alignment_args=arguments,
-            clades=directory / "clades_genotypes.tsv",
         )
         for item in raw.lineages
     }
+    excluded = _accessions(_file(workflow_dir, raw.workflow.exclude, "workflow.exclude"))
+    excluded |= _accessions(_file(directory, raw.selection.extra_exclude, "selection.extra_exclude"))
     return Pathogen(
         id=raw.id,
         name_vi=raw.name_vi,
@@ -226,12 +251,16 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             path=workflow_dir,
             commit=raw.workflow.commit,
             output_pattern=raw.workflow.output_pattern,
+            frequencies_pattern=raw.workflow.frequencies_pattern,
             lineage_column=raw.workflow.lineage_column,
             serotypes=tuple(raw.workflow.serotypes),
             genes=tuple(raw.workflow.genes),
         ),
         lineages=lineages,
         datasets=tuple(DatasetSpec(**dataset.model_dump()) for dataset in raw.datasets),
+        excluded_accessions=frozenset(excluded),
+        min_gene_coverage=raw.selection.min_gene_coverage,
+        config_sha256=hashlib.sha256(config).hexdigest(),
     )
 
 
@@ -244,10 +273,10 @@ def _describe(error: ValidationError) -> str:
 def load_pathogen(path: Path, *, repo_root: Path = REPO_ROOT) -> Pathogen:
     """Đọc và kiểm một file cấu hình; `PathogenConfigError` nêu file và trường khi có gì sai."""
     try:
-        with path.open("rb") as handle:
-            raw = _Pathogen.model_validate(tomllib.load(handle))
-        return _build(raw, path.parent, repo_root)
-    except tomllib.TOMLDecodeError as error:
+        config = path.read_bytes()
+        raw = _Pathogen.model_validate(tomllib.loads(config.decode("utf-8")))
+        return _build(raw, path.parent, repo_root, config)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise PathogenConfigError(f"{path}: not valid TOML: {error}") from None
     except ValidationError as error:
         raise PathogenConfigError(f"{path}: {_describe(error)}") from None

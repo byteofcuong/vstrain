@@ -1,28 +1,44 @@
-"""Job dựng cây cho một dataset.
+"""Job dựng cây cho một dataset: chạy workflow của Nextstrain đã chép vào repo (ADR-011).
 
-Các bước giống pipeline đã đo ở P1 (tree, refine, ancestral, translate, export) trừ ba điểm:
-- không có bước gióng hàng: alignment được ghép từ chuỗi đã gióng sẵn của từng mẫu (ADR-005);
-- IQ-TREE được gọi thẳng với đúng các đối số mà `augur tree` dùng, vì `augur tree` ghép lệnh cho shell (ADR-003);
-- công cụ chỉ thấy mã nội bộ và ngày; mọi thuộc tính khác của mẫu được ghép vào lúc publish.
+Các bước của job: `select` (chọn mẫu, ghi build), `prepare` (chép và kiểm workflow, viết đầu vào), `workflow`
+(Snakemake chạy mọi rule), mỗi rule một bước con đọc từ benchmark của nó, rồi `publish`. Công cụ chỉ thấy mã nội
+bộ; thuộc tính của mẫu được ghép vào lúc publish.
 """
 
 import json
-from pathlib import Path
+import os
+import shutil
 from typing import Any
 
 from sqlalchemy import delete, func, select
 
 from app.build.inputs import start_build, write_inputs
 from app.build.publish import publish_build, store_tree
-from app.build.selection import require_tree_lineage
+from app.build.selection import require_buildable
+from app.build.workflow import (
+    WORKFLOW_TIMEOUT,
+    prepare_workflow,
+    read_benchmarks,
+    snakemake_command,
+    targets,
+)
 from app.config import settings
 from app.jobs.steps import JobContext
 from app.models import Build, BuildSample, DatasetDef, Sample
-from app.pathogens import Lineage
 
 # Cây lớn làm Bio.Phylo vượt giới hạn đệ quy mặc định của Python (như ở phép đo P1).
 _AUGUR_ENV = {"AUGUR_RECURSION_LIMIT": "100000"}
-_HOUR = 3600
+# Biến môi trường của image mà công cụ trong workflow cần, được chuyển nguyên từ worker. Chỉ những biến có tên ở đây:
+# công cụ không thừa hưởng môi trường của worker, nơi có URL và mật khẩu database (`app/jobs/tools.py`).
+# MAFFT (`augur align`) tìm các chương trình con của nó qua `MAFFT_BINARIES`.
+_IMAGE_ENV = ("MAFFT_BINARIES",)
+
+
+def _workflow_env() -> dict[str, str]:
+    return _AUGUR_ENV | {name: os.environ[name] for name in _IMAGE_ENV if name in os.environ}
+
+
+DROPPED_FROM = "dropped_from"  # khoá trong `sample.meta`: các dataset mà lần dựng gần nhất không giữ mẫu nộp này
 
 
 def tip_names(auspice: dict[str, Any]) -> set[str]:
@@ -39,114 +55,25 @@ def tip_names(auspice: dict[str, Any]) -> set[str]:
     return names
 
 
-def tree_command(lineage: Lineage) -> list[str]:
-    """Lệnh IQ-TREE dựng cây từ `aligned.fasta` trong thư mục làm việc, ghi ra `tree.treefile`."""
-    return [
-        "iqtree",
-        "--threads-max",  # IQ-TREE không nhận dạng `--threads-max=8`
-        str(settings.tool_threads),
-        "-s",
-        "aligned.fasta",
-        "-m",
-        "GTR",
-        # Các đối số mặc định của `augur tree` cho IQ-TREE (augur/tree.py, DEFAULT_ARGS).
-        "--ninit",
-        "2",
-        "-n",
-        "2",
-        "--epsilon",
-        "0.05",
-        "-T",
-        "AUTO",
-        # `augur tree` để IQ-TREE tự bốc seed; ở đây seed cố định để một build lặp lại được.
-        "--seed",
-        str(lineage.tree_seed),
-        "--redo",
-        "--prefix",
-        "tree",
-    ]
+def _note_submitted(session, slug: str, members: dict[str, int], tips: set[str]) -> list[str]:
+    """Ghi vào `meta` của mẫu nộp dataset nào đã không giữ nó; mẫu vào cây thì xoá ghi chú của dataset đó.
 
-
-def run_tree_steps(context: JobContext, lineage: Lineage) -> Path:
-    """Từ `aligned.fasta`, `metadata.tsv`, `clades.tsv` trong thư mục làm việc tới `auspice.json`."""
-    context.run_tool("tree", tree_command(lineage), timeout=4 * _HOUR)
-    context.run_tool(
-        "refine",
-        [
-            "augur",
-            "refine",
-            "--tree=tree.treefile",
-            "--alignment=aligned.fasta",
-            "--metadata=metadata.tsv",
-            "--metadata-id-columns=strain",
-            "--output-tree=refined.nwk",
-            "--output-node-data=branch_lengths.json",
-            *lineage.refine_args,
-        ],
-        timeout=6 * _HOUR,
-        env=_AUGUR_ENV,
+    Trả về mã nội bộ của các mẫu nộp bị bỏ. Các khoá khác của `meta` giữ nguyên.
+    """
+    dropped = []
+    submitted = session.scalars(
+        select(Sample).where(Sample.id.in_(members.values()), Sample.source == "submission").with_for_update()
     )
-    context.run_tool(
-        "ancestral",
-        [
-            "augur",
-            "ancestral",
-            "--tree=refined.nwk",
-            "--alignment=aligned.fasta",
-            # Gốc cây được so với reference, để cây dùng được làm cây nền cho Nextclade khi đặt mẫu mới.
-            f"--root-sequence={lineage.reference_genbank}",
-            "--output-node-data=nt_muts.json",
-            "--inference=joint",
-        ],
-        timeout=2 * _HOUR,
-        env=_AUGUR_ENV,
-    )
-    context.run_tool(
-        "translate",
-        [
-            "augur",
-            "translate",
-            "--tree=refined.nwk",
-            "--ancestral-sequences=nt_muts.json",
-            f"--reference-sequence={lineage.reference_genbank}",
-            "--output-node-data=aa_muts.json",
-        ],
-        timeout=_HOUR,
-        env=_AUGUR_ENV,
-    )
-    context.run_tool(
-        "clades",
-        [
-            "augur",
-            "clades",
-            "--tree=refined.nwk",
-            "--mutations",
-            "nt_muts.json",
-            "aa_muts.json",
-            "--clades=clades.tsv",
-            "--output-node-data=clades.json",
-        ],
-        timeout=_HOUR,
-        env=_AUGUR_ENV,
-    )
-    context.run_tool(
-        "export",
-        [
-            "augur",
-            "export",
-            "v2",
-            "--tree=refined.nwk",
-            "--node-data",
-            "branch_lengths.json",
-            "nt_muts.json",
-            "aa_muts.json",
-            "clades.json",
-            "--output=auspice.json",
-        ],
-        timeout=_HOUR,
-        env=_AUGUR_ENV,
-    )
-    return context.work_dir / "auspice.json"
+    for sample in submitted:
+        slugs = set(sample.meta.get(DROPPED_FROM, []))
+        if sample.internal_id in tips:
+            slugs.discard(slug)
+        else:
+            slugs.add(slug)
+            dropped.append(sample.internal_id)
+        meta = {key: value for key, value in sample.meta.items() if key != DROPPED_FROM}
+        sample.meta = meta | ({DROPPED_FROM: sorted(slugs)} if slugs else {})
+    return sorted(dropped)
 
 
 def build_dataset(context: JobContext) -> dict[str, Any]:
@@ -158,20 +85,31 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
     if dataset is None:
         raise LookupError(f"No dataset with slug {slug!r}")
     # Trước bước đầu tiên: một job đã nằm sẵn trong hàng đợi cũng không để lại build hay bước dở nào.
-    lineage = require_tree_lineage(dataset)
+    pathogen = require_buildable(dataset)
 
-    with context.step("select") as step:
+    with context.step("select"):
         build = start_build(session, dataset, context.job.id)
         build_id = build.id
         session.commit()
     with context.step("prepare") as step:
-        step.metrics["samples"] = selected = write_inputs(session, build_id, lineage, context.work_dir)
+        phylogenetic = prepare_workflow(pathogen.workflow.path.parent, context.work_dir, dataset)
+        step.metrics["samples"] = selected = write_inputs(session, build_id, dataset, phylogenetic / "data")
 
-    auspice_path = run_tree_steps(context, lineage)
+    context.run_tool(
+        "workflow",
+        snakemake_command(dataset, threads=settings.tool_threads),
+        timeout=WORKFLOW_TIMEOUT,
+        env=_workflow_env(),
+        cwd=phylogenetic,
+    )
+    for name, metrics in read_benchmarks(phylogenetic / "benchmarks"):
+        context.record_step(name, metrics)
 
+    tree_target, frequencies_target = targets(dataset)
     with context.step("publish") as step:
+        auspice_path = phylogenetic / tree_target
         tips = tip_names(json.loads(auspice_path.read_text(encoding="utf-8")))
-        # `augur refine --clock-filter-iqd` loại mẫu lệch đồng hồ phân tử; build chỉ giữ mẫu thật sự có trong cây.
+        # Workflow có thể bỏ mẫu (lọc, không cắt được gen, lệch đồng hồ): build chỉ giữ mẫu thật sự có trong cây.
         members = dict(
             session.execute(
                 select(Sample.internal_id, Sample.id)
@@ -180,6 +118,7 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
             ).all()
         )
         dropped = sorted(set(members) - tips)
+        submitted_dropped = _note_submitted(session, dataset.slug, members, tips)
         if dropped:
             session.execute(
                 delete(BuildSample).where(
@@ -191,12 +130,20 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         build.sample_count = len(tips)
         build.finished_at = func.now()
         session.flush()
-        # Thư mục làm việc của job là đồ dùng một lần; cây được chép sang chỗ bền vững rồi mới publish.
-        store_tree(dataset, build, auspice_path)
+        # Thư mục làm việc của job là đồ dùng một lần; cây và tần suất được chép sang chỗ bền vững rồi mới publish.
+        stored = store_tree(dataset, build, auspice_path)
+        shutil.copyfile(phylogenetic / frequencies_target, stored.parent / "tip-frequencies.json")
         path = publish_build(session, build)
         step.metrics.update({"tips": len(tips), "dropped": len(dropped)})
 
-    return {"build_id": build_id, "selected": selected, "tips": len(tips), "dropped": list(dropped), "path": path}
+    return {
+        "build_id": build_id,
+        "selected": selected,
+        "tips": len(tips),
+        "dropped": dropped,
+        "submitted_dropped": submitted_dropped,
+        "path": path,
+    }
 
 
 def republish_build(context: JobContext) -> dict[str, Any]:

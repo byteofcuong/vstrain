@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 from pathlib import Path
 
@@ -17,6 +18,9 @@ def config(tmp_path) -> Path:
     for workflow in (tmp_path / "vendor" / "nextstrain-dengue" / "phylogenetic", tmp_path / "elsewhere"):
         workflow.mkdir(parents=True)
         (workflow / "Snakefile").write_text("rule all:\n", encoding="utf-8")
+    defaults = tmp_path / "vendor" / "nextstrain-dengue" / "phylogenetic" / "defaults"
+    defaults.mkdir()
+    (defaults / "exclude.txt").write_text("# Format: <accession>\nJF260983 # sylvatic\n", encoding="utf-8")
     return tmp_path / "pathogens" / "dengue" / "pathogen.toml"
 
 
@@ -78,12 +82,35 @@ def test_the_dengue_config_points_at_the_vendored_workflow_and_the_ingested_genb
     assert dengue.workflow.path == PATHOGENS_DIR.parents[2] / "vendor" / "nextstrain-dengue" / "phylogenetic"
     assert dengue.workflow.commit == "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"
     assert dengue.workflow.output_pattern == "auspice/dengue_{serotype}_{gene}.json"
+    assert dengue.workflow.frequencies_pattern == "auspice/dengue_{serotype}_{gene}_tip-frequencies.json"
     assert dengue.workflow.lineage_column == "serotype_genbank"
     assert dengue.workflow.serotypes == ("all", "denv1", "denv2", "denv3", "denv4")
     assert dengue.workflow.genes == ("genome", "E")
     assert dengue.source.metadata_url == "https://data.nextstrain.org/files/workflows/dengue/metadata_all.tsv.zst"
     assert dengue.source.sequences_url == "https://data.nextstrain.org/files/workflows/dengue/sequences_all.fasta.zst"
     assert {"accession", "date", "country", "serotype_genbank"} <= set(dengue.source.required_columns)
+    assert dengue.min_gene_coverage == 0.9
+    assert dengue.config_sha256 == hashlib.sha256((DENGUE_DIR / "pathogen.toml").read_bytes()).hexdigest()
+
+
+def test_the_exclude_lists_of_the_workflow_and_of_this_system_are_read_as_accessions():
+    excluded = get_pathogen("dengue").excluded_accessions
+
+    # `exclude.txt` của workflow: "<accession> # <chú thích>"; dòng chú thích và dòng trống bị bỏ.
+    assert {"JF260983", "HE795086", "GU131762"} <= excluded
+    assert not any(" " in accession or "#" in accession for accession in excluded)
+    assert len(excluded) > 900
+
+
+def test_comments_blank_lines_and_spaces_in_an_exclude_list_are_ignored(config):
+    (config.parent / "exclude_vn.txt").write_text(
+        "# Danh sách loại của hệ thống này\n\n  OQ000001  \nOQ000002 # bản trùng\n\t\n", encoding="utf-8"
+    )
+
+    excluded = load(config).excluded_accessions
+
+    assert {"OQ000001", "OQ000002"} <= excluded
+    assert "" not in excluded
 
 
 @pytest.mark.parametrize(("pathogen", "key"), [("zika", "denv1"), ("dengue", "denv5"), ("dengue", "all")])
@@ -144,6 +171,11 @@ BROKEN = [
     ('"auspice/dengue_{serotype}_{gene}.json"', '"auspice/dengue_{serotype}.json"', "output_pattern"),
     ('"auspice/dengue_{serotype}_{gene}.json"', '"auspice/{x}_{serotype}_{gene}.json"', "output_pattern"),
     ('genes = ["genome", "E"]', "genes = []", "genes"),
+    ('"auspice/dengue_{serotype}_{gene}_tip-frequencies.json"', '"auspice/{serotype}.json"', "frequencies_pattern"),
+    ('exclude = "defaults/exclude.txt"', 'exclude = "defaults/missing.txt"', "workflow.exclude"),
+    ('exclude = "defaults/exclude.txt"', 'exclude = "../../../outside.txt"', "workflow.exclude"),
+    ('extra_exclude = "exclude_vn.txt"', 'extra_exclude = "missing.txt"', "selection.extra_exclude"),
+    ("min_gene_coverage = 0.9", "min_gene_coverage = 1.5", "min_gene_coverage"),
     ('key = "denv1"', 'key = "denv5"', "denv5"),
     ('key = "denv1"', 'key = "denv2"', "denv2"),
     (DENV1_FASTA, 'reference_fasta = "denv1/missing.fasta"', "reference_fasta"),

@@ -212,6 +212,49 @@ def test_datasets_name_the_serotype_and_gene_they_build_and_only_a_genome_tree_o
         drop_database(name)
 
 
+def test_every_sequence_gets_a_count_of_its_a_c_g_and_t_letters_and_keeps_it_up_to_date():
+    name = f"{TEST_DATABASE}_acgt"
+    url = recreate_database(name)
+    engine = create_engine(url)
+
+    def counts() -> dict:
+        with engine.begin() as connection:
+            return dict(connection.execute(text("SELECT sample_id, acgt_count FROM sample_sequence")).all())
+
+    try:
+        schema.upgrade(url, "0014")
+        with engine.begin() as connection:
+            sample_id = connection.execute(
+                text(
+                    "INSERT INTO sample (display_name, pathogen, source, geo_status) "
+                    "VALUES ('x', 'dengue', 'genbank', 'missing') RETURNING id"
+                )
+            ).scalar_one()
+            connection.execute(
+                text("INSERT INTO sample_sequence (sample_id, sequence, length, sha256) VALUES (:id, :seq, 26, 'h')"),
+                {"id": sample_id, "seq": "acgtACGTNNNN----RYKMSWBDHV"},
+            )
+
+        schema.upgrade(url)
+        assert counts() == {sample_id: 8}
+
+        # Cột do database tính: chuỗi đổi thì số đếm đổi theo, không ai phải nhớ cập nhật nó.
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE sample_sequence SET sequence = 'AAAA'"))
+        assert counts() == {sample_id: 4}
+
+        schema.downgrade(url, "0014")
+        with engine.begin() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("sample_sequence")}
+        assert "acgt_count" not in columns
+
+        schema.upgrade(url)
+        assert counts() == {sample_id: 4}
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
 def test_models_match_the_migrated_schema(engine):
     # Nếu sửa model mà quên viết migration (hoặc ngược lại), danh sách khác biệt sẽ không rỗng.
     with engine.connect() as connection:

@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-ALLOWED_TOOLS = frozenset({"augur", "nextclade", "iqtree"})
+ALLOWED_TOOLS = frozenset({"augur", "nextclade", "iqtree", "snakemake"})
 
 _SEARCH_PATH = "/usr/local/bin:/usr/bin:/bin"
 _LOG_TAIL_BYTES = 4000

@@ -16,6 +16,7 @@ export interface TempPlace {
 
 export function createEmptyDataset(): TempDataset;
 export function createSmallDataset(): TempDataset;
+export function createUnbuildableDataset(): TempDataset;
 export function treeToolsRunning(): boolean;
 export function stepsOf(jobId: number): { name: string; status: string }[];
 export function removeDataset(dataset: TempDataset): number;

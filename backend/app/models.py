@@ -148,6 +148,11 @@ class SampleSequence(Base):
     length: Mapped[int] = mapped_column(Integer)
     # Để biết chuỗi có đổi không mà không phải so cả chuỗi, và để tìm mẫu có chuỗi giống hệt lúc nộp.
     sha256: Mapped[str] = mapped_column(String(64), index=True)
+    # Số A, C, G, T (cả chữ thường): độ dài mà `augur filter --min-length` xét. Database tự tính, nên mọi đường ghi
+    # chuỗi (nạp GenBank, nộp mẫu, sửa tay) đều cho cùng một số.
+    acgt_count: Mapped[int] = mapped_column(
+        Integer, Computed("length(regexp_replace(sequence, '[^ACGTacgt]', '', 'g'))", persisted=True)
+    )
 
 
 class SampleAlignment(Base):

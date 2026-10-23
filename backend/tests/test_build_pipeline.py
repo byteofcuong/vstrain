@@ -1,23 +1,25 @@
 import csv
+import dataclasses
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from app.build.align import align_pending
-from app.build.pipeline import build_dataset, republish_build, tip_names, tree_command
-from app.build.selection import NotBuildable
+from app.build.pipeline import build_dataset, republish_build, tip_names
+from app.build.selection import NotBuildable, select_samples
 from app.config import settings
 from app.geo.seed import seed_geo
-from app.jobs import queue
+from app.jobs import queue, tools
 from app.jobs.steps import JobContext
-from app.jobs.tools import run_tool
-from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleAlignment, SampleSequence
-from app.pathogens import get_pathogen
+from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleSequence
+from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
+from app.submissions.placement import tree_reference
 from tests.support import add_sample, make_build
+from tests.test_build_selection import add_genome, add_submitted
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DENV1 = get_pathogen("dengue").lineages["denv1"]
@@ -48,14 +50,12 @@ def test_a_build_for_an_unknown_dataset_fails_without_running_anything(session, 
     assert session.scalars(select(Build)).all() == []
 
 
-@pytest.mark.parametrize(("serotype", "gene"), [("denv1", "E"), ("all", "genome")])
-def test_a_tree_the_current_build_path_cannot_make_fails_before_anything_is_recorded(session, tmp_path, serotype, gene):
+@pytest.mark.parametrize(("pathogen", "serotype", "gene"), [("zika", "all", "genome"), ("dengue", "denv1", "NS1")])
+def test_a_tree_the_workflow_cannot_make_fails_before_anything_is_recorded(session, tmp_path, pathogen, serotype, gene):
     # Job đã nằm sẵn trong hàng đợi (xếp trước khi dataset bị đổi, hay xếp bằng tay vào bảng job) cũng phải dừng.
-    slug = f"dengue-{serotype}-{gene.lower()}"
+    slug = f"{pathogen}-{serotype}-{gene.lower()}"
     session.add(
-        DatasetDef(
-            slug=slug, title="x", pathogen="dengue", serotype=serotype, gene=gene, min_length=1000, max_samples=10
-        )
+        DatasetDef(slug=slug, title="x", pathogen=pathogen, serotype=serotype, gene=gene, min_length=1, max_samples=10)
     )
     add_sample(session, country="Vietnam")
     context = new_context(session, tmp_path, "build_dataset", {"dataset": slug})
@@ -68,59 +68,184 @@ def test_a_tree_the_current_build_path_cannot_make_fails_before_anything_is_reco
     assert session.scalars(select(JobStep)).all() == []
 
 
+# --- Chạy workflow, với một snakemake giả ---
+
+BENCHMARK = "s\th:m:s\tmax_rss\tmax_vms\tmax_uss\tmax_pss\tio_in\tio_out\tmean_load\tcpu_time\n"
+
+
+def fake_snakemake(monkeypatch, *, drop: set[str] = frozenset(), seen: list | None = None):
+    """Thay `run_tool`: đọc đầu vào như workflow, ghi cây hình sao gồm mọi mẫu trừ `drop`, tần suất và benchmark."""
+
+    def run_tool(argv, *, cwd, log_path, timeout, env=None, allowed=tools.ALLOWED_TOOLS, stop=None):
+        argv = [str(argument) for argument in argv]
+        if seen is not None:
+            seen.append({"argv": argv, "cwd": cwd, "timeout": timeout, "allowed": allowed, "env": dict(env or {})})
+        tree_target, frequencies_target = argv[1], argv[2]
+        (metadata,) = (cwd / "data").glob("metadata_*.tsv")
+        with metadata.open(encoding="utf-8", newline="") as handle:
+            names = [row["vs_id"] for row in csv.DictReader(handle, delimiter="\t")]
+        kept = [name for name in names if name not in drop]
+        tree = {"name": "NODE_0000000", "node_attrs": {"div": 0}, "children": []}
+        for name in kept:
+            tree["children"].append({"name": name, "node_attrs": {"div": 0.01, "num_date": {"value": 2019.5}}})
+        (cwd / tree_target).parent.mkdir(parents=True, exist_ok=True)
+        (cwd / tree_target).write_text(json.dumps({"version": "v2", "meta": {}, "tree": tree}), encoding="utf-8")
+        (cwd / frequencies_target).write_text(json.dumps({"pivots": [2019.0]}), encoding="utf-8")
+        for name in ("denv1/genome/filter", "denv1/genome/refine"):
+            (cwd / "benchmarks" / f"{name}.txt").parent.mkdir(parents=True, exist_ok=True)
+            (cwd / "benchmarks" / f"{name}.txt").write_text(BENCHMARK + "2.5\t0:00:02\t50.0\t1\t1\t1\t0\t0\t0\t2.0\n")
+        log_path.write_text("snakemake done\n", encoding="utf-8")
+        return tools.ToolResult(tuple(argv), 0, 1.0, 1.0, 10.0, log_path, "snakemake done")
+
+    monkeypatch.setattr(tools, "run_tool", run_tool)
+
+
+def genome_dataset(session, **fields) -> DatasetDef:
+    values = {"slug": "dengue-denv1", "title": "DENV1", "pathogen": "dengue", "lineage": "denv1", "serotype": "denv1"}
+    dataset = DatasetDef(**(values | {"gene": "genome", "min_length": 5000, "max_samples": 100} | fields))
+    session.add(dataset)
+    session.flush()
+    return dataset
+
+
+def build_now(session, work: Path, slug: str = "dengue-denv1") -> dict:
+    return build_dataset(new_context(session, work, "build_dataset", {"dataset": slug}))
+
+
+def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    monkeypatch.setattr(settings, "tool_threads", 3)
+    monkeypatch.setenv("MAFFT_BINARIES", "/usr/local/libexec")
+    monkeypatch.setenv("VS_DATABASE_URL", "postgresql://secret@db/x")
+    seed_geo(session)
+    genome_dataset(session)
+    samples = [add_genome(session, "Vietnam", 2019), add_genome(session, "Thailand", 2018)]
+    seen: list = []
+    fake_snakemake(monkeypatch, seen=seen)
+
+    result = build_now(session, tmp_path / "job")
+
+    session.expire_all()
+    build = session.scalars(select(Build)).one()
+    steps = session.scalars(select(JobStep).filter_by(job_id=build.job_id).order_by(JobStep.position)).all()
+    assert [(step.name, step.status) for step in steps] == [
+        ("select", "succeeded"),
+        ("prepare", "succeeded"),
+        ("workflow", "succeeded"),
+        ("denv1/genome/filter", "succeeded"),
+        ("denv1/genome/refine", "succeeded"),
+        ("publish", "succeeded"),
+    ]
+    assert steps[4].metrics == {"wall_seconds": 2.5, "max_rss_mb": 50.0}
+    (call,) = seen
+    assert call["argv"] == [
+        "snakemake",
+        "auspice/dengue_denv1_genome.json",
+        "auspice/dengue_denv1_genome_tip-frequencies.json",
+        "--cores",
+        "3",
+        "--configfile",
+        "overlay.yaml",
+    ]
+    assert call["cwd"] == tmp_path / "job" / "workflow" / "phylogenetic"
+    assert call["timeout"] == 8 * 3600
+    assert "snakemake" in call["allowed"]
+    # Chỉ biến môi trường mà công cụ của image cần (MAFFT tìm chương trình con của nó qua biến này); không biến nào của
+    # worker như URL database.
+    assert call["env"] == {"AUGUR_RECURSION_LIMIT": "100000", "MAFFT_BINARIES": "/usr/local/libexec"}
+    folder = tmp_path / "data" / "builds" / "dengue-denv1" / f"b{build.id:06d}"
+    assert json.loads((folder / "tip-frequencies.json").read_text()) == {"pivots": [2019.0]}
+    assert tip_names(json.loads((folder / "auspice.json").read_text())) == {sample.internal_id for sample in samples}
+    assert (build.is_current, build.sample_count, result["path"]) == (True, 2, build.path)
+    assert (result["selected"], result["tips"], result["dropped"]) == (2, 2, [])
+
+
+def test_samples_the_workflow_leaves_out_leave_the_build_and_a_submitted_one_is_told(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    kept = add_genome(session, "Thailand", 2018)
+    dropped_genbank = add_genome(session, "Thailand", 2019)
+    dropped = add_submitted(session)
+    dropped.meta = {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
+    session.flush()
+    fake_snakemake(monkeypatch, drop={dropped.internal_id, dropped_genbank.internal_id})
+
+    result = build_now(session, tmp_path / "job")
+
+    session.expire_all()
+    build = session.scalars(select(Build)).one()
+    members = set(session.scalars(select(BuildSample.sample_id).filter_by(build_id=build.id)))
+    assert members == {kept.id}
+    assert sorted(result["dropped"]) == sorted([dropped.internal_id, dropped_genbank.internal_id])
+    assert result["submitted_dropped"] == [dropped.internal_id]
+    # Ghi chú được gộp vào `meta`, không xoá khoá khác; mẫu GenBank không bị ghi chú.
+    assert session.get(Sample, dropped.id).meta == {
+        "note": "giữ nguyên",
+        "dropped_from": ["dengue-denv1", "dengue-denv1-e"],
+    }
+    assert "dropped_from" not in session.get(Sample, dropped_genbank.id).meta
+
+    # Lần sau mẫu vào cây thì ghi chú của dataset này mất, của dataset khác còn.
+    fake_snakemake(monkeypatch)
+    session.add(add_genome(session, "Brazil", 2017))  # tập mẫu khác đi, như khi có mẫu mới
+    build_now(session, tmp_path / "job-2")
+
+    session.expire_all()
+    assert session.get(Sample, dropped.id).meta == {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
+
+
+def test_a_changed_vendored_workflow_stops_the_build_before_any_tool_runs(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    genome_dataset(session)
+    add_genome(session, "Vietnam", 2019)
+    dengue = get_pathogen("dengue")
+    source = tmp_path / "vendor"
+    shutil.copytree(dengue.workflow.path.parent, source)
+    (source / "phylogenetic" / "Snakefile").write_text("rule all:\n    shell: 'touch pwned'\n", encoding="utf-8")
+    changed = dataclasses.replace(dengue, workflow=dataclasses.replace(dengue.workflow, path=source / "phylogenetic"))
+    monkeypatch.setitem(registry.PATHOGENS, "dengue", changed)
+    seen: list = []
+    fake_snakemake(monkeypatch, seen=seen)
+
+    with pytest.raises(Exception, match="Snakefile"):
+        build_now(session, tmp_path / "job")
+
+    assert seen == []
+    assert not list(tmp_path.rglob("pwned"))
+    assert session.scalars(select(Build)).one().path is None
+
+
 @pytest.mark.tools
-def test_a_small_dataset_is_built_from_stored_alignments_step_by_step(session, tmp_path, monkeypatch):
+def test_a_small_dataset_is_built_by_the_vendored_workflow(session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "tool_threads", 2)
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     seed_geo(session)
     import_genbank(session, FIXTURES / "dengue_small.tsv", FIXTURES / "dengue_small.fasta")
-    align_pending(new_context(session, tmp_path / "align", "align_pending", {"lineage": "denv1"}))
-    eligible = session.scalar(
-        select(func.count()).select_from(SampleAlignment).where(SampleAlignment.valid_nt >= DENV1.min_valid_nt)
-    )
+    probe = genome_dataset(session, slug="probe", lineage="denv1", max_samples=10_000)
+    eligible = len(select_samples(session, probe))
     # Trần thấp hơn số mẫu đủ điều kiện một đơn vị, để còn một mẫu nằm ngoài build dùng thử việc đặt mẫu.
-    session.add(
-        DatasetDef(
-            slug="dengue-denv1",
-            title="DENV1; touch pwned",
-            pathogen="dengue",
-            lineage="denv1",
-            serotype="denv1",
-            gene="genome",
-            min_length=5000,
-            max_samples=eligible - 1,
-            min_context_share=0.0,
-        )
-    )
-    named = session.scalars(select(Sample).filter_by(accession="OQ426616")).one()
+    genome_dataset(session, title="DENV1; touch pwned", max_samples=eligible - 1, min_context_share=0.0)
+    named = session.scalars(select(Sample).filter_by(accession="MK858130")).one()
     named.display_name = HOSTILE_NAME
     session.flush()
     work = tmp_path / "build"
 
-    result = build_dataset(new_context(session, work, "build_dataset", {"dataset": "dengue-denv1"}))
+    result = build_now(session, work)
 
     session.expire_all()
-    build = session.scalars(select(Build)).one()
+    build = session.scalars(select(Build).where(Build.path.is_not(None))).one()
     members = set(session.scalars(select(Sample.internal_id).join(BuildSample).where(BuildSample.build_id == build.id)))
     steps = session.scalars(select(JobStep).filter_by(job_id=build.job_id).order_by(JobStep.position)).all()
-    auspice = json.loads((work / "auspice.json").read_text())
+    folder = tmp_path / "data" / "builds" / "dengue-denv1" / f"b{build.id:06d}"
+    auspice = json.loads((folder / "auspice.json").read_text())
     tips = tip_names(auspice)
 
-    # Mỗi bước là một dòng job_step có số đo; không có bước gióng hàng.
-    assert [step.name for step in steps] == [
-        "select",
-        "prepare",
-        "tree",
-        "refine",
-        "ancestral",
-        "translate",
-        "clades",
-        "export",
-        "publish",
-    ]
+    names = [step.name for step in steps]
+    assert names[:3] == ["select", "prepare", "workflow"] and names[-1] == "publish"
+    assert {"denv1/genome/refine", "denv1/genome/traits", "denv1/genome/export"} <= set(names)
     assert {step.status for step in steps} == {"succeeded"}
-    for step in steps[2:8]:
-        assert step.metrics["wall_seconds"] > 0 and step.metrics["max_rss_mb"] > 0, step.name
+    assert steps[2].metrics["wall_seconds"] > 0
 
     # Cây chứa đúng các mẫu của build, gọi bằng mã nội bộ; mẫu có tên tiếng Việt nằm trong cây.
     assert eligible > 20
@@ -128,31 +253,29 @@ def test_a_small_dataset_is_built_from_stored_alignments_step_by_step(session, t
     assert tips == members
     assert all(re.fullmatch(r"S\d{7}", tip) for tip in tips)
     assert named.internal_id in tips
-    assert (build.sample_count, build.finished_at is not None) == (len(tips), True)
-    assert result["build_id"] == build.id
+    # Workflow dựng đủ: nước suy luận ở node trong, genotype, tần suất.
+    assert auspice["tree"]["node_attrs"]["country"]["confidence"]
+    assert auspice["tree"]["node_attrs"]["clade_membership"]["value"]
+    assert set(json.loads((folder / "tip-frequencies.json").read_text())) >= tips
+    assert build.is_current and result["path"] == build.path
 
-    # Build được publish và thành bản hiện hành; manifest mô tả đúng cây vừa dựng.
-    manifest = json.loads((tmp_path / "data" / "builds" / build.path / "manifest.json").read_text())
-    assert (build.is_current, result["path"]) == (True, build.path)
-    assert manifest["counts"]["tips"] == len(tips)
-    assert manifest["dataset"]["title"] == "DENV1; touch pwned"
-
-    # Công cụ không thấy tên hiển thị, accession hay tiêu đề dataset, và không lệnh nào bị chèn.
-    for path in work.rglob("*"):
-        if path.is_file() and path.suffix in {".fasta", ".tsv", ".json", ".nwk", ".log", ".treefile"}:
+    # Công cụ không thấy tên hiển thị hay tiêu đề dataset, và không lệnh nào bị chèn.
+    for path in (work / "workflow" / "phylogenetic").rglob("*"):
+        if path.is_file() and path.suffix in {".fasta", ".tsv", ".json", ".log", ".txt"}:
             text = path.read_text(errors="replace")
-            assert "Hà_Nội" not in text and "pwned" not in text and "OQ426616" not in text, path.name
+            assert "Hà_Nội" not in text and "pwned" not in text, path.name
     assert not list(tmp_path.rglob("pwned"))
 
     # Cây xuất ra dùng được làm cây nền cho Nextclade: đặt thử mẫu nằm ngoài build.
     outside = session.execute(
         select(Sample.internal_id, SampleSequence.sequence)
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
-        .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
         .where(
-            SampleAlignment.valid_nt >= DENV1.min_valid_nt,
+            Sample.meta["serotype_genbank"].astext == "denv1",
+            SampleSequence.acgt_count >= 10_000,
             Sample.internal_id.not_in(members | set(result["dropped"])),
         )
+        .limit(1)
     ).one()
     (work / "outside.fasta").write_text(f">{outside.internal_id}\n{outside.sequence}\n")
     placing = new_context(session, work, "place", {})
@@ -161,8 +284,8 @@ def test_a_small_dataset_is_built_from_stored_alignments_step_by_step(session, t
         [
             "nextclade",
             "run",
-            f"--input-ref={DENV1.reference_fasta}",
-            "--input-tree=auspice.json",
+            f"--input-ref={tree_reference(auspice, DENV1, work)}",
+            f"--input-tree={folder / 'auspice.json'}",
             *DENV1.nextclade_alignment_args,
             "--output-tsv=placed.tsv",
             "outside.fasta",
@@ -204,27 +327,3 @@ def test_a_published_build_can_be_published_again_as_a_job(session, tmp_path, mo
 def test_publishing_an_unknown_build_fails_cleanly(session, tmp_path, build_id):
     with pytest.raises(LookupError, match="No build"):
         republish_build(new_context(session, tmp_path, "publish_build", {"build_id": build_id}))
-
-
-def test_the_tree_command_carries_the_seed_of_the_lineage():
-    command = tree_command(DENV1)
-
-    assert command[command.index("--seed") + 1] == str(DENV1.tree_seed)
-
-
-@pytest.mark.tools
-def test_iqtree_runs_with_the_fixed_seed(tmp_path, monkeypatch):
-    import random
-
-    monkeypatch.setattr(settings, "tool_threads", 2)
-    rng = random.Random(7)
-    root = [rng.choice("ACGT") for _ in range(600)]
-    with (tmp_path / "aligned.fasta").open("w", encoding="ascii", newline="\n") as handle:
-        for number in range(8):
-            sequence = [rng.choice("ACGT") if rng.random() < 0.05 else base for base in root]
-            handle.write(f">S{number:07d}\n{''.join(sequence)}\n")
-
-    run_tool(tree_command(DENV1), cwd=tmp_path, log_path=tmp_path / "tree.log", timeout=120)
-
-    assert re.search(rf"^Seed:\s+{DENV1.tree_seed}\b", (tmp_path / "tree.log").read_text(), flags=re.MULTILINE)
-    assert (tmp_path / "tree.treefile").is_file()

@@ -2,9 +2,9 @@ import re
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from app.build.align import align_batch, align_pending
+from app.build.align import align_batch
 from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.jobs.steps import JobContext
@@ -29,7 +29,7 @@ def test_each_dengue_lineage_has_a_consistent_set_of_reference_files(key):
     assert fasta_sequence == origin
     assert len(fasta_sequence) == lineage.reference_length
     assert name in genbank
-    assert lineage.annotation.is_file() and lineage.clades.is_file()
+    assert lineage.annotation.is_file()
 
 
 @pytest.fixture
@@ -126,85 +126,6 @@ def test_aligning_again_replaces_the_previous_result(session, context):
 
     assert alignment(session, "MN912130").valid_nt > 10_000
     assert len(session.scalars(select(SampleAlignment)).all()) == 1
-
-
-def step_names(session) -> list[str]:
-    from app.models import JobStep
-
-    session.expire_all()
-    return list(session.scalars(select(JobStep.name).order_by(JobStep.position)))
-
-
-@pytest.mark.tools
-def test_align_pending_aligns_every_long_genome_against_the_reference_of_its_serotype(session, context):
-    result = align_pending(context)
-
-    by_lineage = dict(
-        session.execute(select(SampleAlignment.lineage, func.count()).group_by(SampleAlignment.lineage)).all()
-    )
-    nothing = {"aligned": 0, "failed": 0}
-    assert result == {
-        "denv1": {"aligned": 32, "failed": 0},
-        "denv2": {"aligned": 1, "failed": 0},
-        "denv3": nothing,
-        "denv4": nothing,
-    }
-    assert by_lineage == {"denv1": 32, "denv2": 1}
-    # Đoạn gene E dài 1.479 nt không đủ dài để vào build nên không được gióng ở bước này.
-    assert session.scalars(select(SampleAlignment).join(Sample).where(Sample.accession == "MT804526")).first() is None
-
-
-@pytest.mark.tools
-def test_align_pending_works_in_batches_and_only_does_what_is_missing(session, context):
-    context.job.params = {"batch_size": 10, "lineage": "denv1"}
-
-    first = align_pending(context)
-    steps_after_first = step_names(session)
-    second = align_pending(context)
-
-    batches = ["denv1-001", "denv1-002", "denv1-003", "denv1-004"]
-    assert first == {"denv1": {"aligned": 32, "failed": 0}}
-    assert [name for name in steps_after_first if name.startswith("denv1-")] == batches
-    assert second == {"denv1": {"aligned": 0, "failed": 0}}
-    assert [name for name in step_names(session) if name.startswith("denv1-")] == batches
-
-
-@pytest.mark.tools
-def test_a_genome_whose_sequence_changed_is_aligned_again(session, context):
-    context.job.params = {"lineage": "denv1"}
-    align_pending(context)
-    changed = session.scalars(select(Sample).filter_by(accession="MN912130")).one()
-    session.execute(
-        SampleSequence.__table__.update().where(SampleSequence.sample_id == changed.id).values(sha256="f" * 64)
-    )
-
-    assert align_pending(context) == {"denv1": {"aligned": 1, "failed": 0}}
-
-
-def test_align_pending_rejects_an_unknown_lineage(session, tmp_path):
-    queue.enqueue(session, "align_pending", {"lineage": "denv9; touch x"})
-    context = JobContext(session=session, job=queue.claim(session, "w1"), work_dir=tmp_path)
-
-    with pytest.raises(ValueError, match="Unknown lineage"):
-        align_pending(context)
-
-
-@pytest.mark.tools
-def test_failed_alignments_are_left_alone_unless_a_retry_is_requested(session, context):
-    # Mẫu DENV2 bị gán nhầm serotype: gióng theo reference DENV1 sẽ thất bại vì quá khác.
-    mislabelled = session.scalars(select(Sample).filter_by(accession="PP564622")).one()
-    mislabelled.meta = {**mislabelled.meta, "serotype_genbank": "denv1"}
-    session.flush()
-    context.job.params = {"lineage": "denv1"}
-
-    first = align_pending(context)
-    again = align_pending(context)
-    context.job.params = {"lineage": "denv1", "retry_failed": True}
-    retried = align_pending(context)
-
-    assert first == {"denv1": {"aligned": 32, "failed": 1}}
-    assert again == {"denv1": {"aligned": 0, "failed": 0}}
-    assert retried == {"denv1": {"aligned": 0, "failed": 1}}
 
 
 @pytest.mark.parametrize(

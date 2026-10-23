@@ -2,7 +2,6 @@
 
 from typing import Any
 
-from app.build.align import align_pending
 from app.build.pipeline import build_dataset, republish_build
 from app.jobs import queue
 from app.jobs.steps import Handler, JobContext
@@ -38,7 +37,6 @@ def build_then_place(context: JobContext) -> dict[str, Any]:
 
 
 HANDLERS: dict[str, Handler] = {
-    "align_pending": align_pending,
     "build_dataset": build_then_place,
     "ingest_sample": ingest_sample,
     "place_pending": place_pending,

@@ -95,16 +95,37 @@ class JobContext:
         row.log_tail = log_tail.replace("\x00", "")[-_LOG_TAIL_CHARS:] if log_tail else None
         self.session.commit()
 
+    def record_step(self, name: str, metrics: Mapping[str, Any]) -> None:
+        """Ghi một bước đã xong mà một công cụ báo lại (ví dụ một rule của workflow), với số đo của nó."""
+        self._steps += 1
+        self.session.add(
+            JobStep(
+                job_id=self.job.id,
+                position=self._steps,
+                name=name[:60],
+                status="succeeded",
+                finished_at=func.now(),
+                metrics=dict(metrics),
+            )
+        )
+        self.session.commit()
+
     def run_tool(
-        self, name: str, argv: Sequence[str | Path], *, timeout: float, env: Mapping[str, str] | None = None
+        self,
+        name: str,
+        argv: Sequence[str | Path],
+        *,
+        timeout: float,
+        env: Mapping[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> tools.ToolResult:
-        """Chạy một công cụ ngoài như một bước; log nằm trong thư mục làm việc của job."""
+        """Chạy một công cụ ngoài như một bước; log nằm trong thư mục làm việc của job, `cwd` mặc định là thư mục đó."""
         with self.step(name) as step:
             log_path = self.work_dir / f"{self._steps:02d}-{name}.log"
             try:
                 result = tools.run_tool(
                     argv,
-                    cwd=self.work_dir,
+                    cwd=cwd or self.work_dir,
                     log_path=log_path,
                     timeout=timeout,
                     env=env,

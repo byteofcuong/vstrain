@@ -267,7 +267,7 @@ def _build_waiting() -> ApiError:
 
 
 def _not_buildable() -> ApiError:
-    return ApiError(409, "DATASET_NOT_BUILDABLE", "This tree cannot be built yet by the current build path")
+    return ApiError(409, "DATASET_NOT_BUILDABLE", "The workflow has no target for this dataset")
 
 
 def _dataset_not_found(slug: str) -> ApiError:

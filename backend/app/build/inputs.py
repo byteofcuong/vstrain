@@ -1,42 +1,80 @@
-"""Chuẩn bị một lần build: ghi lại mẫu được chọn và viết các file đầu vào cho công cụ.
+"""Chuẩn bị một lần build: ghi lại mẫu được chọn và viết đầu vào cho workflow, theo schema ingest của Nextstrain.
 
-File đầu vào chỉ chứa thứ do hệ thống sinh ra: mã nội bộ, ngày ở dạng chuẩn, chuỗi đã gióng. Tên hiển thị,
-địa danh và ngày nguyên văn của người nộp không bao giờ được ghi vào đây (ADR-003).
+Tên mẫu là mã nội bộ. Tên hiển thị, địa danh gốc và ngày nguyên văn của người nộp không bao giờ được ghi vào đây
+(ADR-003): workflow không cần chúng, và bản publish lấy chúng từ database. Giá trị chỉ đi vào file, không bao giờ
+vào lệnh (ADR-011).
 """
 
+import calendar
 import csv
 import datetime as dt
+import re
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.build.selection import inputs_hash, select_samples
-from app.models import Build, BuildSample, DatasetDef, Sample, SampleAlignment
-from app.pathogens import Lineage
+from app.build.selection import inputs_hash, require_buildable, select_samples
+from app.models import Build, BuildSample, DatasetDef, Sample, SampleAlignment, SampleSequence
+
+# Cột của file metadata, theo schema ingest của Nextstrain; `vs_id` là `strain_id_field` của overlay.
+METADATA_COLUMNS = (
+    "vs_id",
+    "strain",
+    "accession",
+    "date",
+    "region",
+    "country",
+    "host",
+    "is_lab_host",
+    "serotype_genbank",
+    "genotype_nextclade",
+    "major_lineage",
+    "minor_lineage",
+    "authors",
+    "institution",
+    "url",
+    "host_type",
+    "host_genus",
+)
+# Cột lấy nguyên từ `meta` của bản ghi GenBank (đã qua ingest của Nextstrain).
+_FROM_META = (
+    "region",
+    "is_lab_host",
+    "serotype_genbank",
+    "genotype_nextclade",
+    "major_lineage",
+    "minor_lineage",
+    "authors",
+    "institution",
+    "url",
+    "host_type",
+    "host_genus",
+)
+# Vùng của mẫu nộp: mọi mẫu nộp là mẫu trong nước.
+SUBMITTED_REGION = "Asia"
+_CONTROL = re.compile(r"[\t\r\n]")
 
 
 def augur_date(date_min: dt.date, date_max: dt.date) -> str:
-    """Khoảng ngày viết theo dạng Augur hiểu: "2019-03-15", "2019-03-XX" hoặc "2019-XX-XX"."""
+    """Khoảng ngày viết theo dạng Augur hiểu: một ngày, trọn tháng ("2019-03-XX"), trọn năm ("2019-XX-XX"), hoặc
+    "đầu/cuối" cho khoảng khác (Augur 34 đọc được, kể cả khoảng vắt qua hai năm)."""
     if date_min == date_max:
         return date_min.isoformat()
-    if (date_min.year, date_min.month) == (date_max.year, date_max.month):
+    last_day = calendar.monthrange(date_max.year, date_max.month)[1]
+    whole_month = date_min.day == 1 and date_max.day == last_day
+    if whole_month and (date_min.year, date_min.month) == (date_max.year, date_max.month):
         return f"{date_min.year:04d}-{date_min.month:02d}-XX"
-    if date_min.year == date_max.year:
+    same_year = date_min.year == date_max.year
+    if same_year and (date_min.month, date_min.day, date_max.month, date_max.day) == (1, 1, 12, 31):
         return f"{date_min.year:04d}-XX-XX"
-    return "XXXX-XX-XX"  # khoảng vắt qua hai năm: dạng này không diễn tả được, coi như không biết ngày
+    return f"{date_min.isoformat()}/{date_max.isoformat()}"
 
 
-def clade_definitions(lineage: Lineage) -> str:
-    """Định nghĩa clade của riêng lineage này.
-
-    File gốc chứa clade của cả bốn serotype. Lọc ra để một node của cây DENV1 không thể bị gán nhầm một clade
-    DENV2 chỉ vì tình cờ mang đúng mấy axit amin trong định nghĩa.
-    """
-    lines = lineage.clades.read_text(encoding="utf-8").splitlines()
-    kept = [line for line in lines[1:] if line.startswith(lineage.clade_prefix)]
-    return "\n".join([lines[0], *kept]) + "\n"
+def _cell(value: object) -> str:
+    """Giá trị một ô: tab và xuống dòng thành dấu cách, để một giá trị không làm lệch cột hay thêm dòng."""
+    return "" if value is None else _CONTROL.sub(" ", str(value))
 
 
 def start_build(session: Session, dataset: DatasetDef, job_id: int) -> Build:
@@ -44,7 +82,7 @@ def start_build(session: Session, dataset: DatasetDef, job_id: int) -> Build:
     choices = select_samples(session, dataset)
     if not choices:
         raise ValueError(f"No eligible samples for dataset {dataset.slug}")
-    build = Build(dataset_id=dataset.id, job_id=job_id, inputs_hash=inputs_hash(session, choices))
+    build = Build(dataset_id=dataset.id, job_id=job_id, inputs_hash=inputs_hash(session, dataset, choices))
     session.add(build)
     session.flush()
     # Truyền danh sách dòng riêng để SQLAlchemy tự chia lô: một câu lệnh chỉ nhận tối đa 65.535 tham số.
@@ -56,30 +94,58 @@ def start_build(session: Session, dataset: DatasetDef, job_id: int) -> Build:
     return build
 
 
-def write_inputs(session: Session, build_id: int, lineage: Lineage, folder: Path) -> int:
-    """Viết `aligned.fasta`, `metadata.tsv` và `clades.tsv` vào `folder`; trả về số mẫu.
+def write_inputs(session: Session, build_id: int, dataset: DatasetDef, folder: Path) -> int:
+    """Viết `metadata_<serotype>.tsv`, `sequences_<serotype>.fasta` và hai danh sách rỗng vào `folder`.
 
-    Alignment được ghép từ chuỗi đã gióng sẵn của từng mẫu, nên build không có bước gióng hàng.
+    Trả về số mẫu. Chuỗi là chuỗi gốc: workflow tự gióng.
     """
-    samples = session.execute(
-        select(Sample.internal_id, Sample.date_min, Sample.date_max, SampleAlignment.aligned_sequence)
+    pathogen = require_buildable(dataset)
+    rows = session.execute(
+        select(
+            Sample.internal_id,
+            Sample.source,
+            Sample.accession,
+            Sample.date_min,
+            Sample.date_max,
+            Sample.country,
+            Sample.host,
+            Sample.meta,
+            SampleAlignment.lineage,
+            SampleSequence.sequence,
+        )
         .join(BuildSample, BuildSample.sample_id == Sample.id)
-        .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
+        .outerjoin(SampleAlignment, SampleAlignment.sample_id == Sample.id)
         .where(BuildSample.build_id == build_id)
         .order_by(Sample.id)
     )
     count = 0
     with (
-        (folder / "aligned.fasta").open("w", encoding="ascii", newline="\n") as fasta,
-        (folder / "metadata.tsv").open("w", encoding="ascii", newline="") as table,
+        (folder / f"metadata_{dataset.serotype}.tsv").open("w", encoding="utf-8", newline="") as table,
+        (folder / f"sequences_{dataset.serotype}.fasta").open("w", encoding="ascii", newline="\n") as fasta,
     ):
+        # Ô có dấu nháy kép được đặt trong nháy (mặc định của `csv`); Augur đọc TSV theo cùng quy ước.
         metadata = csv.writer(table, delimiter="\t", lineterminator="\n")
-        metadata.writerow(["strain", "date"])
-        for internal_id, date_min, date_max, aligned in samples:
-            # Chỗ không có dữ liệu thành N, như `augur align --fill-gaps`: nếu để dấu gạch, TreeTime coi nó
-            # là một trạng thái thứ năm và suy ra các "đột biến mất đoạn" giả ở hai đầu genome.
-            fasta.write(f">{internal_id}\n{aligned.replace('-', 'N')}\n")
-            metadata.writerow([internal_id, augur_date(date_min, date_max)])
+        metadata.writerow(METADATA_COLUMNS)
+        for row in rows:
+            values = dict.fromkeys(METADATA_COLUMNS, "")
+            values.update(
+                vs_id=row.internal_id,
+                strain=row.internal_id,
+                date=augur_date(row.date_min, row.date_max),
+                country=row.country,
+            )
+            if row.source == "submission":
+                # Chỉ thứ hệ thống tự xác định; mọi thứ người nộp gõ (tên, nơi lấy mẫu, vật chủ) ở lại database.
+                values.update(region=SUBMITTED_REGION, serotype_genbank=row.lineage)
+            else:
+                values.update({column: row.meta.get(column) for column in _FROM_META}, accession=row.accession)
+                values["host"] = row.host
+                values[pathogen.workflow.lineage_column] = row.meta.get(pathogen.workflow.lineage_column)
+            metadata.writerow([_cell(values[column]) for column in METADATA_COLUMNS])
+            fasta.write(f">{row.internal_id}\n{row.sequence}\n")
             count += 1
-    (folder / "clades.tsv").write_text(clade_definitions(lineage), encoding="utf-8", newline="\n")
+    # Danh sách của workflow khoá theo accession; mẫu đã được loại lúc chọn (`selection.py`).
+    for name in ("exclude.txt", "include.txt"):
+        (folder / name).write_text("", encoding="utf-8")
     return count

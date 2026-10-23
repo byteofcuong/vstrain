@@ -5,6 +5,7 @@ import {
   buildJobs,
   createEmptyDataset,
   createSmallDataset,
+  createUnbuildableDataset,
   createUnresolvedSample,
   placeOf,
   removeDataset,
@@ -145,20 +146,19 @@ test("an administrator asks for a build, sees it fail, reads why, and runs it ag
   await expect(jobRow(page, second.id)).toBeVisible();
 });
 
-test("an administrator is told that an E gene tree cannot be built yet, and no job is queued", async ({ page }) => {
-  // Cây gen E và cây gộp các serotype chờ đường dựng cây bằng workflow của Nextstrain.
-  const slug = "dengue-denv1-e";
-  const { title } = await (await page.request.get(`/api/datasets/${slug}`)).json();
-  const before = sql(`SELECT count(*) FROM job WHERE kind = 'build_dataset' AND params->>'dataset' = '${slug}'`);
-  await logIn(page, admin);
-  await page.goto("/#/admin/datasets");
+test("an administrator is told that a dataset the workflow has no target for cannot be built", async ({ page }) => {
+  const unbuildable = createUnbuildableDataset();
+  try {
+    await logIn(page, admin);
+    await page.goto("/#/admin/datasets");
 
-  await page.getByRole("button", { name: `Dựng ngay: ${title}` }).click();
+    await page.getByRole("button", { name: `Dựng ngay: ${unbuildable.title}` }).click();
 
-  await expect(notice(page)).toContainText(
-    "Cây này (gen E hoặc gộp các serotype) chưa dựng được bằng cách dựng cây hiện có.",
-  );
-  expect(sql(`SELECT count(*) FROM job WHERE kind = 'build_dataset' AND params->>'dataset' = '${slug}'`)).toBe(before);
+    await expect(notice(page)).toContainText("Workflow không có đích cho bộ dữ liệu này");
+    expect(buildJobs(unbuildable)).toEqual([]);
+  } finally {
+    expect(removeDataset(unbuildable)).toBe(0);
+  }
 });
 
 test("an administrator maps an unknown spelling to a province, and takes it back", async ({ page }) => {

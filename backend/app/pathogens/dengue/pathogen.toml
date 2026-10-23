@@ -16,10 +16,19 @@ required_columns = ["accession", "strain", "date", "region", "country", "divisio
 path = "vendor/nextstrain-dengue/phylogenetic"
 commit = "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"
 output_pattern = "auspice/dengue_{serotype}_{gene}.json"
+frequencies_pattern = "auspice/dengue_{serotype}_{gene}_tip-frequencies.json"
+# Danh sách loại của workflow, tính từ `path` (khoá theo accession).
+exclude = "defaults/exclude.txt"
 lineage_column = "serotype_genbank"
 # Wildcard của workflow (defaults/config_dengue.yaml).
 serotypes = ["all", "denv1", "denv2", "denv3", "denv4"]
 genes = ["genome", "E"]
+
+[selection]
+# Danh sách loại của hệ thống này (accession), thêm vào danh sách của workflow; mẫu trong đó không bao giờ được chọn.
+extra_exclude = "exclude_vn.txt"
+# Cây một gen (ví dụ gen E) chỉ nhận bản ghi có độ phủ gen đó (`<gen>_coverage` của ingest) từ mức này.
+min_gene_coverage = 0.9
 
 [alignment]
 # Tham số gióng mẫu nộp, theo pathogen.json của dataset Nextclade dengue (như ingest của Nextstrain).

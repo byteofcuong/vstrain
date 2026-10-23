@@ -10,14 +10,14 @@ import re
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleAlignment, SampleSequence
-from app.pathogens import Lineage, get_pathogen
+from app.pathogens import Lineage
 from app.samples.importer import read_fasta
 
 _TIMEOUT_SECONDS = 1800
@@ -186,59 +186,3 @@ def align_batch(
 
     aligned_count = sum(1 for row in rows if row["status"] == "aligned")
     return {"aligned": aligned_count, "failed": len(rows) - aligned_count}
-
-
-def _pending(context: JobContext, lineage: Lineage, *, retry_failed: bool) -> list[int]:
-    """Genome đủ dài của lineage mà chưa có kết quả gióng, hoặc chuỗi đã đổi từ lần gióng trước."""
-    stale = or_(SampleAlignment.sample_id.is_(None), SampleAlignment.sequence_sha256 != SampleSequence.sha256)
-    if retry_failed:
-        stale = or_(stale, SampleAlignment.status == "failed")
-    return list(
-        context.session.scalars(
-            select(Sample.id)
-            .join(SampleSequence, SampleSequence.sample_id == Sample.id)
-            .outerjoin(SampleAlignment, SampleAlignment.sample_id == Sample.id)
-            .where(
-                Sample.pathogen == lineage.pathogen,
-                Sample.meta["serotype_genbank"].astext == lineage.key,
-                SampleSequence.length >= lineage.min_valid_nt,
-                stale,
-            )
-            .order_by(Sample.id)
-        )
-    )
-
-
-def align_pending(context: JobContext) -> dict[str, dict[str, int]]:
-    """Job gióng mọi genome còn thiếu kết quả; chạy lại thì chỉ làm phần còn thiếu.
-
-    Tham số: `lineage` (mặc định là mọi lineage), `batch_size` (mặc định 1000, tối đa 2000; mỗi lô là một bước) và
-    `retry_failed` (gióng lại cả những mẫu đã thất bại, dùng sau khi đổi cấu hình).
-    """
-    context.check_params("lineage", "batch_size", "retry_failed")
-    requested = context.params.get("lineage")
-    # Bản ghi GenBank hiện chỉ có của dengue (`app.cli import-genbank`).
-    lineages = get_pathogen("dengue").lineages
-    if requested is not None and requested not in lineages:
-        raise ValueError(f"Unknown lineage {requested!r}")
-    batch_size = int(context.params.get("batch_size", 1000))
-    # Mỗi mẫu là 13 tham số trong câu lệnh ghi kết quả; PostgreSQL nhận tối đa 65.535 tham số một câu lệnh.
-    if not 1 <= batch_size <= 2000:
-        raise ValueError("batch_size must be between 1 and 2000")
-
-    version: str | None = None
-    totals: dict[str, dict[str, int]] = {}
-    for lineage in [lineages[requested]] if requested else lineages.values():
-        pending = _pending(context, lineage, retry_failed=context.params.get("retry_failed") is True)
-        counts = {"aligned": 0, "failed": 0}
-        for number, start in enumerate(range(0, len(pending), batch_size), start=1):
-            version = version or nextclade_version(context)
-            name = f"{lineage.key}-{number:03d}"
-            batch = align_batch(context, lineage, pending[start : start + batch_size], name=name, tool_version=version)
-            for key, count in batch.items():
-                counts[key] += count
-            # File FASTA của lô đã nằm trong DB; giữ lại log và bảng thống kê là đủ để tra cứu.
-            for big_file in ("input.fasta", "aligned.fasta"):
-                (context.work_dir / name / big_file).unlink(missing_ok=True)
-        totals[lineage.key] = counts
-    return totals

@@ -430,6 +430,8 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "submitter_name": submitter,
             "in_datasets": member_of[sample.id],
             "placements": placed_on[sample.id],
+            # Dataset mà lần dựng gần nhất không giữ mẫu (workflow lọc bỏ); `app/build/pipeline.py` ghi khoá này.
+            "dropped_from": sample.meta.get("dropped_from", []),
         }
     return [described[sample_id] for sample_id in sample_ids if sample_id in described]
 

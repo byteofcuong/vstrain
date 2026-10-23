@@ -94,6 +94,7 @@ class SubmissionOut(ApiModel):
     submitter_name: str
     in_datasets: list[DatasetRef]
     placements: list[PlacedOn]
+    dropped_from: list[str]  # slug các dataset mà lần dựng gần nhất đã lọc bỏ mẫu này
 
 
 class SubmissionPage(ApiModel):

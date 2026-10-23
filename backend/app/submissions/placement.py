@@ -7,6 +7,7 @@ gần những mẫu nào, còn vị trí chính thức chỉ có sau lần build
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -14,7 +15,6 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.build.align import RawSequence, is_nucleotide_text, raw_sequences
 from app.build.publish import build_folder, builds_root
-from app.build.selection import tree_lineage
 from app.config import settings
 from app.jobs.steps import JobContext
 from app.models import (
@@ -27,7 +27,7 @@ from app.models import (
     SampleStatus,
 )
 from app.pathogens import Lineage, get_lineage
-from app.pathogens.registry import GENOME
+from app.pathogens.registry import GENOME, PATHOGENS
 
 _TIMEOUT_SECONDS = 600
 
@@ -104,6 +104,23 @@ def read_placement(placed: dict[str, Any], base_names: set[str], tip: str) -> Pl
     return Placement(parent_node=anchor["name"], branch_node=branch, attach_div=_div(attached_to), div=_div(node))
 
 
+def tree_reference(tree: dict[str, Any], lineage: Lineage, folder: Path) -> Path:
+    """Reference để Nextclade gắn mẫu vào `tree`: chuỗi gốc của cây nếu cây có, không thì reference của lineage.
+
+    Workflow của Nextstrain suy ra gốc cây (không cố định gốc bằng reference), và đột biến trên nhánh tính so với
+    gốc đó; Nextclade coi `--input-ref` là gốc, nên phải nhận đúng chuỗi ấy. Chuỗi gốc đã được gióng theo reference
+    của lineage, nên dài bằng nó và annotation vẫn đúng toạ độ.
+    """
+    root = (tree.get("root_sequence") or {}).get("nuc")
+    if not root:
+        return lineage.reference_fasta
+    if not is_nucleotide_text(root):
+        raise ValueError("The root sequence of the tree contains characters that are not nucleotide codes")
+    path = folder / "root.fasta"
+    path.write_text(f">root\n{root}\n", encoding="ascii", newline="\n")
+    return path
+
+
 def place_on_build(
     context: JobContext, lineage: Lineage, dataset: DatasetDef, build: Build, sample: RawSequence, *, name: str
 ) -> Placement | None:
@@ -118,12 +135,14 @@ def place_on_build(
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "input.fasta").open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f">{sample.internal_id}\n{sample.sequence}\n")
+    base = json.loads(tree_path.read_text(encoding="utf-8"))
+    reference = tree_reference(base, lineage, folder)
     context.run_tool(
         name,
         [
             "nextclade",
             "run",
-            f"--input-ref={lineage.reference_fasta}",
+            f"--input-ref={reference}",
             f"--input-annotation={lineage.annotation}",
             f"--input-tree={tree_path}",
             *lineage.nextclade_alignment_args,
@@ -140,7 +159,7 @@ def place_on_build(
     # Chuỗi mà Nextclade không gióng được có dòng kết quả mang `errors` và không có mặt trong cây.
     if record is None or record.get("errors"):
         return None
-    base_names = node_names(json.loads(tree_path.read_text(encoding="utf-8")))
+    base_names = node_names(base)
     placed = read_placement(
         json.loads((folder / "placed.json").read_text(encoding="utf-8")), base_names, sample.internal_id
     )
@@ -249,7 +268,8 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     if dataset is None:
         raise LookupError(f"No dataset with slug {slug!r}")
     # Chỉ cây genome của một lineage nhận mẫu gắn tạm (xem `_current_builds`).
-    lineage = tree_lineage(dataset)
+    pathogen = PATHOGENS.get(dataset.pathogen)
+    lineage = pathogen.lineages.get(dataset.serotype) if pathogen and dataset.gene == GENOME else None
     current = _current_builds(context, dataset.pathogen, lineage.key, dataset.slug) if lineage else []
     if not current:
         return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0}

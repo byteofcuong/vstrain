@@ -11,7 +11,7 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.build.selection import inputs_hash, require_tree_lineage, select_samples, tree_lineage
+from app.build.selection import buildable, inputs_hash, require_buildable, select_samples
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef, Job, JobStatus
 
@@ -55,15 +55,15 @@ def _is_due(session: Session, dataset: DatasetDef, now: dt.datetime) -> bool:
         return False
     # So với cây đang được phát, không phải với lần thử gần nhất: một lần build hỏng được thử lại ở chu kỳ sau.
     current = session.scalar(select(Build.inputs_hash).where(Build.dataset_id == dataset.id, Build.is_current))
-    return current != inputs_hash(session, choices)
+    return current != inputs_hash(session, dataset, choices)
 
 
 def enqueue_due_builds(session: Session, now: dt.datetime) -> list[int]:
     """Xếp một job dựng cây cho mỗi dataset có lịch đã tới hạn; trả về mã các job vừa xếp. Chỉ flush."""
     queued = []
     for dataset in _locked(session, DatasetDef.build_interval_hours.is_not(None)):
-        # Dataset mà đường dựng cây hiện có không dựng được thì bỏ qua, không làm dừng việc xét các dataset khác.
-        if tree_lineage(dataset) is not None and _is_due(session, dataset, now):
+        # Dataset mà workflow không có đích (mầm bệnh không có cấu hình, gen lạ) bị bỏ qua; dataset khác vẫn được xét.
+        if buildable(dataset) and _is_due(session, dataset, now):
             job = queue.enqueue(session, BUILD_JOB, {"dataset": dataset.slug})
             log.info("Scheduled build of %s as job %s", dataset.slug, job.id)
             queued.append(job.id)
@@ -73,13 +73,13 @@ def enqueue_due_builds(session: Session, now: dt.datetime) -> list[int]:
 def request_build(session: Session, slug: str, *, priority: int = 0) -> Job:
     """Xếp một job dựng cây theo yêu cầu của người vận hành, không xét hạn và không xét đầu vào. Chỉ flush.
 
-    `LookupError` nếu không có dataset; `NotBuildable` nếu đường dựng cây hiện có không dựng được nó;
+    `LookupError` nếu không có dataset; `NotBuildable` nếu workflow không có đích cho nó;
     `BuildAlreadyWaiting` nếu nó đã có job dựng cây chưa xong.
     """
     found = _locked(session, DatasetDef.slug == slug)
     if not found:
         raise LookupError(f"No dataset with slug {slug!r}")
-    require_tree_lineage(found[0])
+    require_buildable(found[0])
     if _has_waiting_build(session, slug):
         raise BuildAlreadyWaiting(f"A build of {slug} is already waiting or running")
     return queue.enqueue(session, BUILD_JOB, {"dataset": slug}, priority=priority)

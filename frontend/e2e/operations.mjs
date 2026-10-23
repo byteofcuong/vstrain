@@ -39,6 +39,20 @@ export function createSmallDataset() {
   return dataset;
 }
 
+/**
+ * Một dataset tạm của một mầm bệnh không có `pathogen.toml`: workflow không có đích cho nó, nên "Dựng ngay" bị
+ * từ chối và không job nào được xếp.
+ */
+export function createUnbuildableDataset() {
+  const tag = randomBytes(4).toString("hex");
+  const dataset = { tag, slug: `e2e-${tag}`, title: `Bộ không dựng được ${tag}` };
+  sql(
+    `INSERT INTO dataset_def (slug, title, pathogen, serotype, gene, min_length, max_samples)
+     VALUES ('${dataset.slug}', '${dataset.title}', 'e2e-none', 'all', 'genome', 1, 10)`,
+  );
+  return dataset;
+}
+
 /** Worker chung có đang chạy công cụ dựng cây nào không (Augur, IQ-TREE và các tiến trình con của chúng). */
 export function treeToolsRunning() {
   const [, ...processes] = processesOf("worker").split("\n");

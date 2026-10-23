@@ -339,6 +339,10 @@ const MESSAGES = {
   reject_OTHER: { vi: "Mẫu không qua được bước kiểm tra.", en: "The sample did not get through the check." },
   serotype: { vi: "Serotype", en: "Serotype" },
   viewOnTree: { vi: "Xem trên cây {title}", en: "See on the tree {title}" },
+  droppedFromTree: {
+    vi: "Không vào cây {dataset} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này.",
+    en: "Not in the tree {dataset} at the last build: the workflow filtered this sample out.",
+  },
   correctSample: { vi: "Sửa", en: "Correct" },
   editSample: { vi: "Sửa thông tin mẫu", en: "Correct a sample" },
   editSampleIntro: {
@@ -657,8 +661,8 @@ const MESSAGES = {
     en: "A build of this dataset is already waiting or running.",
   },
   adminError_DATASET_NOT_BUILDABLE: {
-    vi: "Cây này (gen E hoặc gộp các serotype) chưa dựng được bằng cách dựng cây hiện có.",
-    en: "This tree (E gene or all serotypes) cannot be built yet by the current build path.",
+    vi: "Workflow không có đích cho bộ dữ liệu này (mầm bệnh, serotype hoặc gen chưa được cấu hình).",
+    en: "The workflow has no target for this dataset (pathogen, serotype or gene not configured).",
   },
   adminError_ALIAS_EXISTS: {
     vi: "Cách viết này đã được gán cho một đơn vị.",

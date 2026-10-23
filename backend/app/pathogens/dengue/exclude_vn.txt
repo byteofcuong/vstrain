@@ -1,0 +1,2 @@
+# Accession mà hệ thống này loại khỏi mọi cây dengue, thêm vào defaults/exclude.txt của workflow.
+# Mỗi dòng: <accession> [# lý do]. Dòng bắt đầu bằng # và dòng trống bị bỏ qua.

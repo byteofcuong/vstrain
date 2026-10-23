@@ -397,6 +397,17 @@ def test_answers_about_submissions_are_not_to_be_stored(client, lab):
 # --- Xem mẫu của mình ---
 
 
+def test_a_lab_sees_which_trees_left_its_sample_out_at_the_last_build(session, client, lab):
+    internal_id = submit(client).json()["internalId"]
+    assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == []
+    sample = session.scalars(select(Sample).filter_by(internal_id=internal_id)).one()
+    sample.meta = sample.meta | {"dropped_from": ["dengue-denv1"]}
+    session.flush()
+
+    assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == ["dengue-denv1"]
+    assert client.get(f"/api/submissions/{internal_id}").json()["droppedFrom"] == ["dengue-denv1"]
+
+
 def test_a_lab_sees_its_own_submissions_newest_first_and_nobody_elses(session, client, lab):
     first = submit(client, displayName="mẫu thứ nhất").json()["internalId"]
     second = submit(client, displayName="mẫu thứ hai").json()["internalId"]
@@ -1465,7 +1476,7 @@ def test_correcting_the_date_changes_what_the_next_tree_is_built_from_but_correc
         session.expire_all()
         choices = select_samples(session, dataset)
         assert sample.id in {choice.sample_id for choice in choices}
-        return inputs_hash(session, choices)
+        return inputs_hash(session, dataset, choices)
 
     before = tree_inputs()
 

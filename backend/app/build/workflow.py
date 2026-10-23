@@ -1,0 +1,110 @@
+"""Chạy workflow dựng cây của Nextstrain đã chép vào repo, nguyên vẹn (ADR-011).
+
+Webapp chỉ quyết mẫu nào vào cây (`selection.py`) và tên mẫu (mã nội bộ, `inputs.py`). Phần còn lại là của
+workflow: lọc, gióng, dựng cây, `refine`, `traits`, clade, tần suất, với tham số của nó. Những gì webapp đổi nằm
+trong một config overlay, Snakemake gộp nó lên config của workflow (dict gộp sâu, list bị thay cả).
+"""
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+from app.models import DatasetDef
+from app.pathogens import get_pathogen
+from app.pathogens.vendor import verify_vendored
+
+# Overlay viết bằng JSON, là cú pháp flow hợp lệ của YAML (không cần thư viện YAML), mở đầu bằng một dòng chú thích.
+# Snakemake thử đọc config như JSON trước và ra OrderedDict, mà workflow ghi lại config bằng `yaml.dump`
+# (`shared/vendored/snakemake/config.smk`), thứ không ghi được OrderedDict. Dòng chú thích làm JSON hỏng, nên
+# Snakemake đọc file như YAML và ra dict thường.
+OVERLAY = "overlay.yaml"
+_OVERLAY_HEADER = "# Config overlay của webapp, gộp lên config của workflow (app/build/workflow.py)\n"
+WORKFLOW_TIMEOUT = 8 * 3600
+# Webapp đã chọn mẫu và đã cắt theo trần của dataset: trần của workflow phải lớn hơn mọi trần của webapp.
+SUBSAMPLE_MAX_SEQUENCES = "100000"
+
+
+class VendoredWorkflowChanged(RuntimeError):
+    """Bản chép của workflow khác danh sách hash của nó: không chạy mã chưa qua review."""
+
+
+def overlay(dataset: DatasetDef) -> dict[str, Any]:
+    """Config đặt lên config của workflow cho một lần dựng; chỉ có đường dẫn tương đối và giá trị cố định."""
+    return {
+        # Chỉ đích của dataset: `rule all` và ràng buộc wildcard của workflow đọc hai danh sách này.
+        "serotypes": [dataset.serotype],
+        "genes": [dataset.gene],
+        "inputs": [
+            {
+                "name": "webapp",
+                "metadata": "data/metadata_{serotype}.tsv",
+                "sequences": "data/sequences_{serotype}.fasta",
+            }
+        ],
+        "strain_id_field": "vs_id",
+        "display_strain_field": "strain",
+        "filter": {
+            # Danh sách của workflow khoá theo accession, còn tên mẫu là mã nội bộ: mẫu đã được loại lúc chọn.
+            "exclude": "data/exclude.txt",
+            "include": "data/include.txt",
+            "subsample_max_sequences": SUBSAMPLE_MAX_SEQUENCES,
+        },
+    }
+
+
+def targets(dataset: DatasetDef) -> tuple[str, str]:
+    """Đích cây và đích tần suất tip của dataset, tương đối so với thư mục `phylogenetic/`."""
+    workflow = get_pathogen(dataset.pathogen).workflow
+    fields = {"serotype": dataset.serotype, "gene": dataset.gene}
+    return workflow.output_pattern.format(**fields), workflow.frequencies_pattern.format(**fields)
+
+
+def snakemake_command(dataset: DatasetDef, *, threads: int) -> list[str]:
+    # Đích đứng trước `--configfile`: tham số đó nhận nhiều giá trị và sẽ nuốt mọi thứ đứng sau nó.
+    return ["snakemake", *targets(dataset), "--cores", str(threads), "--configfile", OVERLAY]
+
+
+def prepare_workflow(source: Path, work_dir: Path, dataset: DatasetDef) -> Path:
+    """Chép workflow vào thư mục của job, kiểm **bản chép** với danh sách hash, rồi ghi overlay.
+
+    Kiểm trên bản sẽ chạy, không trên bản gốc: không có khe hở giữa lúc kiểm và lúc chạy. Trả về `phylogenetic/`.
+    """
+    destination = work_dir / "workflow"
+    shutil.copytree(source, destination, symlinks=True)
+    problems = verify_vendored(destination)
+    if problems:
+        raise VendoredWorkflowChanged(f"The vendored workflow differs from its checksums: {'; '.join(problems[:10])}")
+    phylogenetic = destination / "phylogenetic"
+    (phylogenetic / "data").mkdir()
+    content = _OVERLAY_HEADER + json.dumps(overlay(dataset), indent=2, ensure_ascii=True) + "\n"
+    (phylogenetic / OVERLAY).write_text(content, encoding="utf-8", newline="\n")
+    return phylogenetic
+
+
+def _number(value: str) -> float | None:
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def read_benchmarks(folder: Path) -> list[tuple[str, dict[str, float]]]:
+    """Số đo từng rule mà Snakemake ghi (`benchmarks/**/*.txt`): tên rule kèm thời gian và bộ nhớ, xếp theo tên.
+
+    File không đọc được vẫn cho một bước không có số đo, để danh sách rule đầy đủ.
+    """
+    steps = []
+    for path in sorted(folder.rglob("*.txt")):
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        metrics: dict[str, float] = {}
+        if len(lines) >= 2:
+            row = dict(zip(lines[0].split("\t"), lines[1].split("\t"), strict=False))
+            seconds, rss = _number(row.get("s", "")), _number(row.get("max_rss", ""))
+            if seconds is not None:
+                metrics["wall_seconds"] = round(seconds, 3)
+            if rss is not None:
+                metrics["max_rss_mb"] = round(rss, 1)
+        steps.append((name, metrics))
+    return steps
