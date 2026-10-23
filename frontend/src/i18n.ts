@@ -340,8 +340,8 @@ const MESSAGES = {
   serotype: { vi: "Serotype", en: "Serotype" },
   viewOnTree: { vi: "Xem trên cây {title}", en: "See on the tree {title}" },
   droppedFromTree: {
-    vi: "Không vào cây {dataset} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này.",
-    en: "Not in the tree {dataset} at the last build: the workflow filtered this sample out.",
+    vi: "Không vào cây {title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này.",
+    en: "Not in the tree {title} at the last build: the workflow filtered this sample out.",
   },
   correctSample: { vi: "Sửa", en: "Correct" },
   editSample: { vi: "Sửa thông tin mẫu", en: "Correct a sample" },

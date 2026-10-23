@@ -1,5 +1,6 @@
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -100,6 +101,24 @@ def test_a_vendored_workflow_that_differs_from_its_checksums_is_not_run(tmp_path
 
     with pytest.raises(VendoredWorkflowChanged, match="export.smk|extra.smk"):
         prepare_workflow(source, tmp_path / "job", dataset())
+
+
+def test_the_copy_that_will_run_is_what_gets_checked(tmp_path, monkeypatch):
+    # Bản gốc đúng, nhưng bản chép bị đổi sau khi chép (khe giữa lúc kiểm và lúc chạy): vẫn phải bị chặn.
+    copy = shutil.copytree
+
+    def copy_then_change(source, destination, *args, **options):
+        # `copytree` gọi lại chính nó cho thư mục con; chỉ lần gọi ngoài cùng mới có file này.
+        result = copy(source, destination, *args, **options)
+        rule = Path(destination) / "phylogenetic" / "rules" / "export.smk"
+        if rule.is_file():
+            rule.write_text("rule export:\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(shutil, "copytree", copy_then_change)
+
+    with pytest.raises(VendoredWorkflowChanged, match="export.smk"):
+        prepare_workflow(VENDORED, tmp_path / "job", dataset())
 
 
 def test_each_benchmark_becomes_a_step_and_a_broken_one_does_not_stop_the_rest(tmp_path):

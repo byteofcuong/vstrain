@@ -1,5 +1,6 @@
 import csv
 import dataclasses
+import datetime as dt
 import json
 import re
 import shutil
@@ -14,12 +15,12 @@ from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue, tools
 from app.jobs.steps import JobContext
-from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleSequence
+from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleAlignment, SampleSequence, SampleStatus
 from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
 from app.submissions.placement import tree_reference
 from tests.support import add_sample, make_build
-from tests.test_build_selection import add_genome, add_submitted
+from tests.test_build_selection import add_genome, add_sequence, add_submitted
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DENV1 = get_pathogen("dengue").lineages["denv1"]
@@ -195,6 +196,57 @@ def test_samples_the_workflow_leaves_out_leave_the_build_and_a_submitted_one_is_
     assert session.get(Sample, dropped.id).meta == {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
 
 
+def test_a_workflow_that_fails_still_leaves_the_rules_it_finished_as_steps(session, tmp_path, monkeypatch):
+    # Hỏng ở rule thứ mười lăm sau tám tiếng: các rule đã xong vẫn là thông tin để chẩn đoán.
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    add_genome(session, "Thailand", 2018)
+
+    def run_tool(argv, *, cwd, log_path, timeout, env=None, allowed=tools.ALLOWED_TOOLS, stop=None):
+        (cwd / "benchmarks" / "denv1" / "genome").mkdir(parents=True)
+        (cwd / "benchmarks" / "denv1" / "genome" / "filter.txt").write_text(BENCHMARK + "2.5\t0:00:02\t50.0\n")
+        raise tools.ToolFailed("snakemake", 1, "Error in rule refine")
+
+    monkeypatch.setattr(tools, "run_tool", run_tool)
+
+    with pytest.raises(tools.ToolFailed):
+        build_now(session, tmp_path / "job")
+
+    session.expire_all()
+    steps = session.scalars(select(JobStep).order_by(JobStep.position)).all()
+    assert [(step.name, step.status) for step in steps] == [
+        ("select", "succeeded"),
+        ("prepare", "succeeded"),
+        ("workflow", "failed"),
+        ("denv1/genome/filter", "succeeded"),
+    ]
+    assert session.scalars(select(Build)).one().is_current is False
+
+
+def test_a_submitted_sample_no_longer_chosen_loses_the_note_of_that_tree(session, tmp_path, monkeypatch):
+    # Ghi chú nói về lần dựng gần nhất: mẫu không còn được chọn (bị ẩn, hết chỗ) thì câu đó không còn đúng.
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    add_genome(session, "Thailand", 2018)
+    dropped = add_submitted(session)
+    fake_snakemake(monkeypatch, drop={dropped.internal_id})
+    build_now(session, tmp_path / "job")
+    session.expire_all()
+    assert session.get(Sample, dropped.id).meta["dropped_from"] == ["dengue-denv1"]
+
+    sample = session.get(Sample, dropped.id)
+    sample.status = SampleStatus.HIDDEN.value
+    sample.meta = sample.meta | {"note": "giữ nguyên", "dropped_from": ["dengue-denv1", "dengue-denv1-e"]}
+    session.flush()
+    fake_snakemake(monkeypatch)
+    build_now(session, tmp_path / "job-2")
+
+    session.expire_all()
+    assert session.get(Sample, dropped.id).meta == {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
+
+
 def test_a_changed_vendored_workflow_stops_the_build_before_any_tool_runs(session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     genome_dataset(session)
@@ -296,6 +348,61 @@ def test_a_small_dataset_is_built_by_the_vendored_workflow(session, tmp_path, mo
         (placed,) = list(csv.DictReader(handle, delimiter="\t"))
     assert (placed["seqName"], placed["errors"]) == (outside.internal_id, "")
     assert placed["clade"].startswith("DENV1/")
+
+
+@pytest.mark.tools
+def test_an_e_gene_tree_is_built_by_the_vendored_workflow_with_a_submitted_sample_dated_by_a_range(
+    session, tmp_path, monkeypatch
+):
+    # Nhánh gen E của workflow (cắt gen bằng Nextclade) và ngày dạng "đầu/cuối" chỉ được kiểm thật ở đây.
+    monkeypatch.setattr(settings, "tool_threads", 2)
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    import_genbank(session, FIXTURES / "dengue_small.tsv", FIXTURES / "dengue_small.fasta")
+    source = session.execute(
+        select(SampleSequence.sequence).join(Sample).where(Sample.accession == "MK858130")
+    ).scalar_one()
+    submitted = add_sample(
+        session,
+        source="submission",
+        accession=None,
+        country="Vietnam",
+        date_min=dt.date(2019, 3, 15),
+        date_max=dt.date(2019, 4, 20),
+    )
+    add_sequence(session, submitted, source)
+    session.add(
+        SampleAlignment(
+            sample_id=submitted.id,
+            lineage="denv1",
+            status="aligned",
+            aligned_sequence=source,
+            valid_nt=len(source),
+            sequence_sha256="0" * 64,
+            tool="nextclade 3.24.0",
+        )
+    )
+    genome_dataset(session, slug="dengue-denv1-e", lineage=None, gene="E", min_length=1000, min_context_share=0.0)
+
+    result = build_now(session, tmp_path / "build", slug="dengue-denv1-e")
+
+    session.expire_all()
+    build = session.scalars(select(Build).where(Build.path.is_not(None))).one()
+    names = {step.name for step in session.scalars(select(JobStep).filter_by(job_id=build.job_id))}
+    assert {"denv1/align_and_extract_E", "denv1/E/refine", "denv1/E/traits"} <= names
+    folder = tmp_path / "data" / "builds" / "dengue-denv1-e" / f"b{build.id:06d}"
+    auspice = json.loads((folder / "auspice.json").read_text())
+    tips = tip_names(auspice)
+    assert submitted.internal_id in tips and result["submitted_dropped"] == []
+    assert len(tips) > 20 and (folder / "tip-frequencies.json").is_file()
+    # Ngày "2019-03-15/2019-04-20": Augur đặt tip trong khoảng đó.
+    pending = [auspice["tree"]]
+    while pending:
+        node = pending.pop()
+        pending.extend(node.get("children", []))
+        if node["name"] == submitted.internal_id:
+            low, high = node["node_attrs"]["num_date"]["confidence"]
+            assert 2019.19 <= low <= high <= 2019.31
 
 
 def test_a_published_build_can_be_published_again_as_a_job(session, tmp_path, monkeypatch):

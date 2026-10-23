@@ -5,7 +5,8 @@ import re
 import pytest
 from sqlalchemy import select
 
-from app.build.inputs import METADATA_COLUMNS, augur_date, start_build, write_inputs
+from app.build.inputs import start_build, write_inputs
+from app.build.metadata import METADATA_COLUMNS, augur_date
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef
 from tests.test_build_selection import add_genome, add_submitted

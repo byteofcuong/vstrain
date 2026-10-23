@@ -1103,6 +1103,11 @@ div.notice {
   font-weight: 400;
 }
 
+/* Workflow đã lọc bỏ mẫu ở lần dựng gần nhất: người nộp cần thấy, nên không mờ như các ghi chú khác. */
+:is(.submissions, .records) small.dropped {
+  color: var(--warn);
+}
+
 :is(.submissions, .records) td a,
 :is(.submissions, .records) td button {
   display: block;

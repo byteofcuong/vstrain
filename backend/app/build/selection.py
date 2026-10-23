@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from sqlalchemy import Float, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.build.metadata import input_rows, metadata_row
 from app.build.workflow import overlay
 from app.models import DatasetDef, Sample, SampleAlignment, SampleSequence, SampleStatus
 from app.pathogens import Pathogen
@@ -133,23 +134,21 @@ def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
 
 
 def inputs_hash(session: Session, dataset: DatasetDef, choices: Sequence[Choice]) -> str:
-    """Hash của những gì một cây được dựng từ: mẫu được chọn, vai trò, ngày, chuỗi gốc, và workflow cùng cấu hình.
+    """Hash của những gì một cây được dựng từ: mẫu được chọn, vai trò, dòng metadata và chuỗi gốc của từng mẫu, và
+    workflow cùng cấu hình.
 
-    Hai lần chọn cho cùng hash thì dựng lại cũng ra cùng cây, nên lịch build bỏ qua. Địa danh và tên hiển thị không
-    nằm trong hash: chúng chỉ đổi các cột thuộc tính của bản publish, không đổi cây. Hash tính trên mẫu **được
-    chọn**, không trên tip của cây, nên mẫu mà workflow loại không làm lịch dựng lại mãi.
+    Hai lần chọn cho cùng hash thì dựng lại cũng ra cùng cây, nên lịch build bỏ qua. Dòng metadata là đúng các ô sẽ
+    ghi vào file đầu vào (`metadata.py`), nên đổi nước, vùng hay vật chủ là dựng lại, còn tên hiển thị và địa danh
+    (không vào file) thì không: chúng chỉ đổi các cột thuộc tính của bản publish. Hash tính trên mẫu **được chọn**,
+    không trên tip của cây, nên mẫu mà workflow loại không làm lịch dựng lại mãi.
     """
     pathogen = require_buildable(dataset)
     roles = {choice.sample_id: choice.role for choice in choices}
-    rows = session.execute(
-        select(Sample.id, Sample.date_min, Sample.date_max, SampleSequence.sha256)
-        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
-        .where(Sample.id.in_(roles))
-        .order_by(Sample.id)
-    )
+    rows = session.execute(input_rows(Sample.id, SampleSequence.sha256).where(Sample.id.in_(roles)).order_by(Sample.id))
     digest = hashlib.sha256()
     settings = json.dumps(overlay(dataset), sort_keys=True)
     digest.update(f"{pathogen.workflow.commit}|{pathogen.config_sha256}|{settings}\n".encode())
-    for sample_id, date_min, date_max, sequence in rows:
-        digest.update(f"{sample_id}|{roles[sample_id]}|{date_min}|{date_max}|{sequence}\n".encode())
+    for row in rows:
+        cells = "\t".join(metadata_row(row, pathogen.workflow.lineage_column))
+        digest.update(f"{row.id}|{roles[row.id]}|{cells}|{row.sha256}\n".encode())
     return digest.hexdigest()

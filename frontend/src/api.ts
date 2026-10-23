@@ -185,8 +185,8 @@ export interface Submission {
   inDatasets: { dataset: string; title: string }[];
   /** Dataset mà mẫu đang là tip tạm trên cây của build hiện hành. */
   placements: { dataset: string; title: string; clade: string | null; privateMutations: number }[];
-  /** Slug các dataset mà lần dựng gần nhất đã lọc bỏ mẫu này (workflow không giữ nó trong cây). */
-  droppedFrom: string[];
+  /** Dataset mà lần dựng gần nhất đã lọc bỏ mẫu này (workflow không giữ nó trong cây). */
+  droppedFrom: { dataset: string; title: string }[];
 }
 
 export interface SubmissionPage {

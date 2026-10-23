@@ -659,6 +659,21 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** sáu dataset mới hiện "Chưa có bản dựng" cho tới Phase 24. Thư mục `vendor/` được gắn vào container chứ không nằm trong image; quên gắn thì `init`, `api`, `worker` dừng ngay với lỗi `workflow.path`. Chèn test mới sau dòng trống kết thúc test trước, không sau dòng cuối của nó (đã làm dòng cuối của một test cũ bị kéo sang test mới).
 
+## Phase 24: dựng cây bằng workflow của Nextstrain
+
+Đặc tả: `specs/SPEC-build-workflow.md`. Không thêm dependency (`snakemake` có sẵn trong image worker, đã duyệt); migration 0015.
+
+- [x] T24.1 Chọn mẫu theo điều kiện của workflow (`min_length` trên số A/C/G/T, độ phủ gen, vùng, `is_lab_host`, danh sách loại của workflow và của hệ thống); migration 0015 thêm cột sinh `sample_sequence.acgt_count`; `buildable` thay `tree_lineage`. Kiểm chứng: `tests/test_build_selection.py`, `tests/test_migrations.py`
+- [x] T24.2 Đầu vào theo schema ingest của Nextstrain (`app/build/metadata.py`, `inputs.py`): tên mẫu là mã nội bộ, ngày dạng Augur kể cả khoảng; hash đầu vào theo đúng dòng metadata sẽ ghi. Kiểm chứng: `tests/test_build_inputs.py`, `tests/test_schedule.py`
+- [x] T24.3 Chạy workflow (`app/build/workflow.py`): chép vendor vào thư mục job, kiểm bản chép, `overlay.yaml`, `snakemake` (đích trước `--configfile`), benchmark thành bước con kể cả khi hỏng. Kiểm chứng: `tests/test_build_workflow.py`, `tests/test_build_pipeline.py`, test `tools` (cây genome và cây gen E DENV1)
+- [x] T24.4 Sau khi dựng: mẫu bị workflow loại bị bỏ khỏi build; mẫu nộp bị loại có ghi chú `dropped_from`, API trả kèm tiêu đề, trang "Mẫu của tôi" hiện ghi chú; gắn tạm lấy `root_sequence` của cây làm reference. Bỏ `align_pending` và đường dựng cũ. Kiểm chứng: `tests/test_submissions_api.py`, `tests/test_placement_read.py`, e2e `submission.spec.ts`, `admin.spec.ts`
+- [x] T24.5 Dựng thật mười dataset trên máy phát triển, ghi thời gian. Kiểm chứng: `do-dac/results/P24-build-workflow/README.md`
+- [x] T24.6 Reviewer độc lập hai pha; 10 phát hiện (không có mức cao): 5 sửa mã, 2 thêm test và mutant; mỗi sửa đổi hành vi có test hỏng trước. Kiểm chứng: mục review của đặc tả
+
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 921 passed, 13 skipped; trong image worker → 934 passed; `ruff` sạch. Frontend: `npm test` → 298 passed; `typecheck`, `lint` sạch; `npm run e2e:web` → 63 passed. Mutation check: 56 chỗ sửa thử, tất cả bị bắt. Mười cây dựng thật: khoảng 90 phút tổng. Ảnh 1280/390 px: `do-dac/results/P24-build-workflow/anh/`.
+
+**Điều cần biết:** cây `all/E` mất khoảng 14% mẫu ở rule cắt gen E của workflow gốc (Nextclade theo reference DENV4); các cây khác mất 0,4–1,8% ở bộ lọc đồng hồ của `refine`. Lên P24 làm lịch dựng lại cả mười cây một lần. Ba lỗi chỉ lộ ra khi chạy thật (overlay JSON, thiếu `MAFFT_BINARIES`, gốc cây khác reference khi gắn tạm), xem đặc tả.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

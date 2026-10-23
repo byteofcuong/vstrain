@@ -21,7 +21,7 @@ Thành công nghĩa là năm vấn đề đã đo được ở Nextstrain đều
 | `geo` | Đơn vị hành chính (63 tỉnh, 34 đơn vị, vùng), tên thay thế, chuẩn hoá địa danh | `platform` | M1 |
 | `samples` | Bản ghi mẫu và chuỗi, nhập từ GenBank, API tra cứu | `platform`, `geo` | M1 |
 | `job-queue` | Hàng đợi job trong PostgreSQL, worker, gọi công cụ ngoài an toàn | `platform` | M2 |
-| `build` | Gióng từng mẫu, dựng cây theo dataset, publish file build | `samples`, `job-queue` | M2 |
+| `build` | Chọn mẫu theo dataset, chạy workflow dựng cây của Nextstrain đã chép vào repo (`vendor/`), publish file build | `samples`, `job-queue` | M2, P24 |
 | `viewer` | Danh sách dataset, cây Canvas, lọc, tô màu, tooltip, song ngữ | `build` | M3 |
 | `map` | Bản đồ tô màu theo tỉnh, chuyển bộ 63/34 | `viewer`, `geo` | M4 |
 | `accounts` | Đăng nhập, phiên, vai trò | `platform` | M5 |
@@ -201,8 +201,8 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 
 1. Tên "VietStrain" là tạm.
 2. Chạy trên một máy bằng Docker Compose; chưa triển khai lên server. HTTPS là tuỳ chọn, mới thử với chứng chỉ tự ký.
-3. Pathogen đầu tiên là dengue; bốn serotype là bốn dataset; làm DENV1 trước.
-4. Chỉ genome có ít nhất 10.000 nucleotide hợp lệ mới vào build; bản ghi ngắn hơn vẫn được lưu và tra cứu.
+3. Pathogen đầu tiên là dengue; mỗi đích của workflow (serotype hoặc cả bốn, nhân genome hoặc gen E) là một dataset (Phase 23).
+4. Chỉ bản ghi có ít nhất `min_length` vị trí A, C, G, T mới vào build (genome 5.000, gen E 1.000, theo workflow của Nextstrain; Phase 24); bản ghi ngắn hơn vẫn được lưu và tra cứu. Mẫu nộp vẫn phải có 10.000 vị trí đọc được sau khi gióng.
 5. Giao diện mặc định tiếng Việt, có tiếng Anh; trình duyệt desktop hiện đại; chưa tối ưu cho điện thoại.
 6. Mọi dữ liệu đều công khai, nên chưa có phân quyền theo nhóm.
 7. Mã đơn vị hành chính là mã nội bộ (`vn63:dak-lak`) cho tới khi đối chiếu danh mục chính thức.

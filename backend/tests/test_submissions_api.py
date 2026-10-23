@@ -401,11 +401,14 @@ def test_a_lab_sees_which_trees_left_its_sample_out_at_the_last_build(session, c
     internal_id = submit(client).json()["internalId"]
     assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == []
     sample = session.scalars(select(Sample).filter_by(internal_id=internal_id)).one()
-    sample.meta = sample.meta | {"dropped_from": ["dengue-denv1"]}
+    make_dataset(session)
+    # Dataset đã bị xoá thì không còn gì để nói về nó.
+    sample.meta = sample.meta | {"dropped_from": ["dengue-da-xoa", "dengue-denv1"]}
     session.flush()
 
-    assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == ["dengue-denv1"]
-    assert client.get(f"/api/submissions/{internal_id}").json()["droppedFrom"] == ["dengue-denv1"]
+    expected = [{"dataset": "dengue-denv1", "title": "Dengue denv1"}]
+    assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == expected
+    assert client.get(f"/api/submissions/{internal_id}").json()["droppedFrom"] == expected
 
 
 def test_a_lab_sees_its_own_submissions_newest_first_and_nobody_elses(session, client, lab):

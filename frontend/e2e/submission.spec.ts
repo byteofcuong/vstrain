@@ -5,6 +5,7 @@ import {
   fastaFile,
   genomesOutsideBuild,
   removeAccount,
+  sql,
   submissionCounts,
   type Account,
   type Genome,
@@ -181,6 +182,22 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await expect(panel).toContainText(internalId);
   // Người nộp không phải admin: không có nút ẩn.
   await expect(panel.getByRole("button", { name: "Ẩn mẫu này" })).toHaveCount(0);
+});
+
+test("a lab is told which tree left its sample out at the last build", async ({ page }) => {
+  // Trạng thái này chỉ sinh ra trong một lần dựng thật (test `tools` của backend kiểm đường đó); ở đây ghi tay để
+  // xem trang nói gì.
+  expect(internalId).toMatch(/^S\d{7,}$/);
+  sql(`UPDATE sample SET meta = meta || '{"dropped_from": ["${SLUG}"]}'::jsonb WHERE internal_id = '${internalId}'`);
+  try {
+    const { title } = await (await page.request.get(`/api/datasets/${SLUG}`)).json();
+    await logIn(page, lab);
+    await page.goto("/#/mine");
+    const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
+    await expect(row).toContainText(`Không vào cây ${title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này.`);
+  } finally {
+    sql(`UPDATE sample SET meta = meta - 'dropped_from' WHERE internal_id = '${internalId}'`);
+  }
 });
 
 test("anyone sees the provisional sample on the tree, marked as provisional, and can switch such samples off", async ({

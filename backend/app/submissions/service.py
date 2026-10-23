@@ -409,6 +409,9 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             }
         )
 
+    # Dataset mà lần dựng gần nhất không giữ mẫu (workflow lọc bỏ); `app/build/pipeline.py` ghi khoá `dropped_from`.
+    # Dataset đã bị xoá thì không còn gì để nói.
+    titles = dict(session.execute(select(DatasetDef.slug, DatasetDef.title)).all())
     described = {}
     for sample, submission, alignment, job_status, length, submitter in rows:
         aligned = alignment is not None and alignment.status == "aligned"
@@ -430,8 +433,11 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "submitter_name": submitter,
             "in_datasets": member_of[sample.id],
             "placements": placed_on[sample.id],
-            # Dataset mà lần dựng gần nhất không giữ mẫu (workflow lọc bỏ); `app/build/pipeline.py` ghi khoá này.
-            "dropped_from": sample.meta.get("dropped_from", []),
+            "dropped_from": [
+                {"dataset": slug, "title": titles[slug]}
+                for slug in sample.meta.get("dropped_from", [])
+                if slug in titles
+            ],
         }
     return [described[sample_id] for sample_id in sample_ids if sample_id in described]
 

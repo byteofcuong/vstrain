@@ -53,10 +53,10 @@ export function createUnbuildableDataset() {
   return dataset;
 }
 
-/** Worker chung có đang chạy công cụ dựng cây nào không (Augur, IQ-TREE và các tiến trình con của chúng). */
+/** Worker chung có đang chạy công cụ dựng cây nào không (Snakemake, Augur, IQ-TREE, Nextclade và tiến trình con). */
 export function treeToolsRunning() {
   const [, ...processes] = processesOf("worker").split("\n");
-  return /\b(augur|iqtree\w*|mafft|fasttree)\b/i.test(processes.join("\n"));
+  return /\b(snakemake|augur|iqtree\w*|mafft|fasttree|nextclade)\b/i.test(processes.join("\n"));
 }
 
 /** Tình trạng các bước của một job, theo thứ tự chạy. */

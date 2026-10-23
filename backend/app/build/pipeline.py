@@ -10,7 +10,7 @@ import os
 import shutil
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 
 from app.build.inputs import start_build, write_inputs
 from app.build.publish import publish_build, store_tree
@@ -56,17 +56,23 @@ def tip_names(auspice: dict[str, Any]) -> set[str]:
 
 
 def _note_submitted(session, slug: str, members: dict[str, int], tips: set[str]) -> list[str]:
-    """Ghi vào `meta` của mẫu nộp dataset nào đã không giữ nó; mẫu vào cây thì xoá ghi chú của dataset đó.
+    """Ghi vào `meta` của mẫu nộp dataset nào đã không giữ nó ở lần dựng này; mẫu vào cây, hay không còn được chọn,
+    thì mất ghi chú của dataset đó (ghi chú chỉ nói về lần dựng gần nhất).
 
     Trả về mã nội bộ của các mẫu nộp bị bỏ. Các khoá khác của `meta` giữ nguyên.
     """
     dropped = []
     submitted = session.scalars(
-        select(Sample).where(Sample.id.in_(members.values()), Sample.source == "submission").with_for_update()
+        select(Sample)
+        .where(
+            Sample.source == "submission",
+            or_(Sample.id.in_(members.values()), Sample.meta[DROPPED_FROM].contains([slug])),
+        )
+        .with_for_update()
     )
     for sample in submitted:
         slugs = set(sample.meta.get(DROPPED_FROM, []))
-        if sample.internal_id in tips:
+        if sample.internal_id in tips or sample.internal_id not in members:
             slugs.discard(slug)
         else:
             slugs.add(slug)
@@ -95,15 +101,18 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         phylogenetic = prepare_workflow(pathogen.workflow.path.parent, context.work_dir, dataset)
         step.metrics["samples"] = selected = write_inputs(session, build_id, dataset, phylogenetic / "data")
 
-    context.run_tool(
-        "workflow",
-        snakemake_command(dataset, threads=settings.tool_threads),
-        timeout=WORKFLOW_TIMEOUT,
-        env=_workflow_env(),
-        cwd=phylogenetic,
-    )
-    for name, metrics in read_benchmarks(phylogenetic / "benchmarks"):
-        context.record_step(name, metrics)
+    try:
+        context.run_tool(
+            "workflow",
+            snakemake_command(dataset, threads=settings.tool_threads),
+            timeout=WORKFLOW_TIMEOUT,
+            env=_workflow_env(),
+            cwd=phylogenetic,
+        )
+    finally:
+        # Cả khi workflow hỏng: các rule đã xong (Snakemake chỉ ghi benchmark của rule xong) giúp chẩn đoán.
+        for name, metrics in read_benchmarks(phylogenetic / "benchmarks"):
+            context.record_step(name, metrics)
 
     tree_target, frequencies_target = targets(dataset)
     with context.step("publish") as step:

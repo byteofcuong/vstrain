@@ -194,7 +194,7 @@ test("an administrator maps an unknown spelling to a province, and takes it back
 test("an administrator cancels a build while it runs; the tools stop and the worker takes the next job", async ({
   page,
 }) => {
-  // Một lần dựng cây thật trên vài trăm mẫu: bước `tree` chạy IQ-TREE qua Augur trong hơn một phút.
+  // Một lần dựng cây thật trên vài trăm mẫu: bước `workflow` chạy workflow của Nextstrain trong vài phút.
   test.setTimeout(240_000);
   await logIn(page, admin);
   await page.goto("/#/admin/datasets");
@@ -206,7 +206,7 @@ test("an administrator cancels a build while it runs; the tools stop and the wor
   const row = jobRow(page, first.id);
   await row.getByRole("button", { name: `Chi tiết công việc ${first.id}` }).click();
   const details = page.locator(".job");
-  const tree = details.getByRole("row", { name: /^tree/ });
+  const tree = details.getByRole("row", { name: /^workflow/ });
   await expect(tree).toContainText("Đang chạy", { timeout: 90_000 });
   await expect.poll(() => treeToolsRunning(), { timeout: 15_000 }).toBe(true);
 
@@ -227,7 +227,10 @@ test("an administrator cancels a build while it runs; the tools stop and the wor
   await expect(tree).toContainText("Đã huỷ", { timeout: 30_000 });
   expect(treeToolsRunning()).toBe(false);
   expect(buildJobs(small).map((job) => job.status)).toEqual(["cancelled"]);
-  expect(stepsOf(first.id).at(-1)).toEqual({ name: "tree", status: "cancelled" });
+  // Các rule đã xong trước khi huỷ vẫn được ghi thành bước con; không có bước publish.
+  const steps = stepsOf(first.id);
+  expect(steps.find((step) => step.name === "workflow")?.status).toBe("cancelled");
+  expect(steps.map((step) => step.name)).not.toContain("publish");
   await expect(details.getByRole("button", { name: "Huỷ việc này" })).toHaveCount(0);
 
   // Việc đã huỷ chạy lại được, và worker đã rảnh để nhận nó.

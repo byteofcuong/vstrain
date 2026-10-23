@@ -61,7 +61,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8000/api/health
 ```
 
-Service `init` tự chạy migration và nạp dữ liệu địa danh cùng bốn bộ dữ liệu dengue (DENV1 tới DENV4). Mỗi bộ dữ liệu được xét lịch mỗi 24 giờ: cây chỉ được dựng lại khi tập mẫu đã đổi. `/api/health` báo cả database lẫn các worker: `status` là `degraded` khi một worker im lặng quá 5 phút, hoặc khi một worker được chờ (`VS_EXPECTED_WORKERS`, mặc định hai worker của file compose) chưa từng báo. Khi đó mã HTTP vẫn là 200; công cụ theo dõi phải đọc trường `status`.
+Service `init` tự chạy migration và nạp dữ liệu địa danh cùng mười bộ dữ liệu dengue: cây genome và cây gen E cho từng serotype DENV1 tới DENV4 và cho cả bốn serotype gộp (danh sách ở `backend/app/pathogens/dengue/pathogen.toml`). Mỗi bộ dữ liệu được xét lịch mỗi 24 giờ: cây chỉ được dựng lại khi tập mẫu đã đổi. `/api/health` báo cả database lẫn các worker: `status` là `degraded` khi một worker im lặng quá 5 phút, hoặc khi một worker được chờ (`VS_EXPECTED_WORKERS`, mặc định hai worker của file compose) chưa từng báo. Khi đó mã HTTP vẫn là 200; công cụ theo dõi phải đọc trường `status`.
 
 **2. Build frontend** (nginx phát thư mục `frontend/dist`):
 
@@ -83,15 +83,14 @@ MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec api \
 
 `MSYS_NO_PATHCONV=1` chỉ cần trong Git Bash trên Windows.
 
-**4. Gióng các genome và dựng cây đầu tiên.** Mỗi lệnh xếp một việc nền và in ra mã của nó:
+**4. Dựng cây.** Cây được dựng bằng workflow `phylogenetic` của nextstrain/dengue, chép nguyên vào `vendor/nextstrain-dengue/` (xem `VENDORED.md` ở đó); webapp chọn mẫu rồi chạy workflow với một config overlay. Trong vòng một phút sau khi nạp dữ liệu, lịch của worker tự xếp một việc dựng cây cho mỗi bộ dữ liệu, và worker chạy lần lượt từng việc. Muốn dựng lại ngay một bộ, xếp tay (lệnh in ra mã của việc):
 
 ```bash
-docker compose -f deploy/docker-compose.yml exec api python -m app.cli enqueue align_pending
 docker compose -f deploy/docker-compose.yml exec api python -m app.cli enqueue build_dataset --params '{"dataset": "dengue-denv1"}'
 docker compose -f deploy/docker-compose.yml exec api python -m app.cli job 2   # xem việc mang mã 2 và các bước của nó
 ```
 
-Gióng khoảng 22 nghìn genome mất chừng nửa phút; dựng cây DENV1 2.000 mẫu mất khoảng 11 phút trên máy 8 nhân.
+Trên máy 8 nhân, một cây genome 2.000 mẫu mất 12–13 phút, một cây gen E 6–7 phút; cả mười bộ dữ liệu mất khoảng một tiếng rưỡi.
 
 **5. Tạo tài khoản quản trị đầu tiên** (mật khẩu được hỏi khi chạy):
 

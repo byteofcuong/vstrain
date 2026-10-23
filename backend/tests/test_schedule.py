@@ -16,9 +16,9 @@ from app.build.inputs import start_build
 from app.build.selection import Choice, NotBuildable, inputs_hash, select_samples
 from app.jobs import queue, schedule
 from app.jobs.schedule import BuildAlreadyWaiting, enqueue_due_builds, request_build
-from app.models import Build, DatasetDef, Job, SampleSequence
+from app.models import Build, DatasetDef, Job, SampleAlignment, SampleSequence
 from app.pathogens import get_pathogen, registry
-from tests.test_build_selection import add_genome, make_dataset
+from tests.test_build_selection import add_genome, add_submitted, make_dataset
 
 NOW = dt.datetime(2026, 10, 13, 12, 0, tzinfo=dt.UTC)
 
@@ -92,6 +92,42 @@ def test_the_inputs_hash_follows_which_samples_are_chosen_their_dates_and_their_
     after_sample = current_hash(session, dataset)
 
     assert len({before, after_date, after_sequence, after_sample}) == 4
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"host": "Aedes aegypti"},
+        {"meta": {"region": "Southeast Asia"}},
+        {"meta": {"genotype_nextclade": "1V_A.3"}},
+        {"meta": {"authors": "Nguyen et al."}},
+    ],
+    ids=["host", "region", "genotype", "authors"],
+)
+def test_the_inputs_hash_follows_the_metadata_the_workflow_reads(session, change):
+    # Vùng, nước và các cột thuộc tính đi vào `traits` và vào bản publish của workflow: đổi chúng là đổi cây.
+    dataset = make_dataset(session)
+    sample = add_genome(session, "Vietnam", 2019)
+    before = current_hash(session, dataset)
+
+    if "host" in change:
+        sample.host = change["host"]
+    else:
+        sample.meta = sample.meta | change["meta"]
+    session.flush()
+
+    assert current_hash(session, dataset) != before
+
+
+def test_the_inputs_hash_follows_the_serotype_found_for_a_submitted_sample(session):
+    dataset = make_dataset(session, slug="dengue-all", serotype="all", lineage=None)
+    sample = add_submitted(session)
+    before = current_hash(session, dataset)
+
+    session.get(SampleAlignment, sample.id).lineage = "denv2"
+    session.flush()
+
+    assert current_hash(session, dataset) != before
 
 
 @pytest.mark.parametrize("change", ["commit", "config", "overlay"])

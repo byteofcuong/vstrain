@@ -7,9 +7,8 @@ Các file trong thư mục này được chép từ repo `nextstrain/dengue`, co
 | `denvN/reference.gb` | `phylogenetic/defaults/denvN/reference.gb` | Reference của RefSeq: NC_001477.1 (10.735 nt), NC_001474.2 (10.723), NC_001475.2 (10.707), NC_002640.1 (10.649) |
 | `denvN/reference.fasta` | sinh từ `reference.gb` | Cùng một chuỗi, dạng FASTA cho Nextclade; có test so hai file |
 | `denvN/genome_annotation.gff3` | `nextclade/datasets/denvN/genome_annotation.gff3` | Toạ độ gene. Tên chuỗi trong file là tên reference của dataset Nextclade; toạ độ trùng với RefSeq vì hai reference dài bằng nhau và không lệch khung |
-| `clades_genotypes.tsv` | `phylogenetic/defaults/clades_genotypes.tsv` | Định nghĩa genotype theo đột biến axit amin, dùng cho `augur clades` |
 
-Tham số gióng hàng của Nextclade (`app/pathogens/__init__.py`) lấy từ `nextclade/datasets/denvN/pathogen.json` trong cùng repo.
+Genotype (`augur clades`) do workflow chép ở `vendor/nextstrain-dengue/` tự gán bằng file của nó, từ Phase 24. Tham số gióng mẫu nộp của Nextclade (`[alignment]` trong `pathogen.toml`) lấy từ `nextclade/datasets/denvN/pathogen.json` trong cùng repo.
 
 ## Điều cần biết
 

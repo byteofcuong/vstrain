@@ -174,9 +174,9 @@ export function MySamplesPage() {
                       {t("viewOnTree", { title: where.title })}
                     </a>
                   ))}
-                  {item.droppedFrom.map((dataset) => (
-                    <small key={`dropped-${dataset}`} className="dropped">
-                      {t("droppedFromTree", { dataset })}
+                  {item.droppedFrom.map((where) => (
+                    <small key={`dropped-${where.dataset}`} className="dropped">
+                      {t("droppedFromTree", { title: where.title })}
                     </small>
                   ))}
                   {/* Chỉ ở danh sách của chính mình: mẫu của người khác thì admin xem được nhưng không sửa hộ. */}
