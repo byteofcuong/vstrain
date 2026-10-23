@@ -37,7 +37,7 @@ Workflow `nextstrain/dengue` ở commit `f6bb8a3` chạy nguyên vẹn trong ima
 | K6 | Đủ 10 cây: `all`, `denv1`–`denv4` × `genome`, `E` | 10 dataset trên nextstrain.org/dengue | must | P23, P24 | 10 dataset có build hiện hành trên máy phát triển | 4 dataset, chỉ DENV1 genome có cây | |
 | K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | |
 | K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | |
-| K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | |
+| K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | đạt (2026-10-24): cả năm chỉ số, trung vị A–B ≤ p95 A–A; validate 20/20 |
 | K10 | Dataset đối chứng chọn mẫu như Nextstrain (`group_by year region`, 4.000) | cây trên nextstrain.org | should | P24 | `dengue-denv1-ref` có build, có `meta.warning` | không | |
 | K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | |
 
@@ -58,6 +58,23 @@ Ghi chú:
   6. `augur validate export-v2`: 20/20 lần qua.
 - **Ngưỡng:** với chỉ số 1–5, **trung vị** của A–B ≤ **phân vị 95** của A–A. Báo cả giá trị lớn nhất của A–B.
 - Thêm DENV2 nếu còn thời gian. Bằng chứng: `do-dac/results/P26-doi-chung/`.
+
+### Kết quả (P26, chạy 2026-10-23, phân tích 2026-10-24)
+
+DENV1 genome, 2.000 mẫu của build job 323; (B) chạy đúng các hàm của job `build_dataset` (`write_inputs`, `prepare_workflow`, overlay, `snakemake_command`), chỉ khác là không qua hàng đợi và không publish. Mỗi lần khoảng 12 phút, như nhau ở hai bên. `augur validate export-v2` qua 20/20.
+
+| Chỉ số | A–A trung vị | A–A p95 | A–B trung vị | A–B lớn nhất | Đạt |
+|---|---|---|---|---|---|
+| RF chuẩn hoá | 0,0692 | 0,0841 | 0,0709 | 0,0965 | đạt |
+| Chênh ngày gốc (năm) | 2,56 | 15,19 | 1,86 | 17,23 | đạt |
+| Chênh tốc độ đồng hồ | 0 | 0 | 0 | 0 | đạt |
+| Tỉ lệ tip chung khác `clade_membership` | 0 | 0,00059 | 0 | 0,00059 | đạt |
+| 1 − Jaccard tập mẫu bị loại | 0,0394 | 0,1475 | 0,0373 | 0,1661 | đạt |
+
+Điều cần biết:
+- Ngày gốc dao động 1908–1927 ngay giữa các lần chạy nguyên bản (một lần ngoại lệ 1926,6; bỏ lần đó thì 1908–1915), trong khi khoảng tin cậy 95% của gốc ở mỗi lần chỉ rộng khoảng 4 năm: khoảng tin cậy của TreeTime không gồm bất định của topology.
+- Số mẫu bị `refine --clock-filter-iqd 4` loại dao động theo cây (A 269–300, B 273–284 trên 2.000), nên một mẫu nộp có thể vào cây ở lần dựng này và bị loại ở lần sau (K11 báo việc này cho người nộp).
+- Không đo DENV2: đường của ứng dụng giống nhau cho mọi dataset.
 
 ## Tự động và vận hành
 

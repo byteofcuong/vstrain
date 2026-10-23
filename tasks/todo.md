@@ -689,6 +689,16 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** lần nạp thật đầu tiên thêm 989 bản ghi mới (60.540 tổng), 0 bị rút, 37 giây. Nạp tay trước 20 giờ UTC không thay cho lần nạp theo lịch. Bản ghi bị rút bị ẩn và mang `meta.withdrawn_at`; xuất hiện lại thì tự hiện lại; bản ghi admin ẩn không bao giờ bị đụng tới.
 
+## Phase 26: đối chứng khoa học (K9)
+
+Đặc tả: `specs/SPEC-parity.md`, mục "Đối chứng khoa học" (chỉ số và ngưỡng chốt trước khi chạy). Không đổi mã của ứng dụng; script đo nằm ngoài repo.
+
+- [x] T26.1 Chụp tập 2.000 mẫu của build DENV1 genome (job 323); viết đầu vào (A) workflow nguyên bản và (B) bằng chính các hàm của job `build_dataset`
+- [x] T26.2 10 lần mỗi bên, xen kẽ, `augur validate export-v2` qua 20/20
+- [x] T26.3 Năm chỉ số trên 45 cặp A–A và 100 cặp A–B; cả năm đạt. Kiểm chứng: mục "Kết quả (P26…)" của đặc tả
+
+**Điều cần biết:** ngày gốc dao động 1908–1927 ngay giữa các lần chạy nguyên bản, rộng hơn nhiều so với khoảng tin cậy 95% của mỗi lần (khoảng 4 năm). Số mẫu bị clock filter loại đổi theo cây (269–300 trên 2.000).
+
 ## Phase 27: publish định dạng 2 (hợp đồng dữ liệu viewer v2)
 
 Đặc tả: `specs/SPEC-publish-v2.md`. Không thêm dependency, không migration. Viewer chỉ đổi tối thiểu để đọc định dạng 2; chức năng mới ở Phase 28, 29.
