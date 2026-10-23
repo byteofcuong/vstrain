@@ -65,7 +65,10 @@ test("the dataset list links to the tree of a built dataset", async ({ page, req
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Bộ dữ liệu" })).toBeVisible();
-  await expect(page.getByText("Chưa có bản dựng").first()).toBeVisible();
+  // Dataset chưa có bản dựng (nếu có) được ghi rõ là chưa có; từ khi có lịch mặc định, cả bốn thường đã có cây.
+  const { items }: { items: { currentBuild: unknown | null }[] } = await (await request.get("/api/datasets")).json();
+  const unbuilt = items.filter((dataset) => dataset.currentBuild === null).length;
+  await expect(page.getByText("Chưa có bản dựng")).toHaveCount(unbuilt);
   await page.getByRole("link", { name: data.manifest.dataset.title, exact: true }).click();
 
   await expect(page).toHaveURL(new RegExp(`#/d/${SLUG}$`));
