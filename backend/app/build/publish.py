@@ -31,7 +31,6 @@ from app.build.columnar import (
 from app.build.deep_json import load_json
 from app.config import settings
 from app.models import AdminUnit, Build, BuildSample, DatasetDef, Sample
-from app.pathogens.registry import PATHOGENS
 
 FORMAT_VERSION = 2
 # Thư mục tạm cũ hơn mức này chắc chắn không còn job nào đang ghi: một lần publish mất chưa tới một giây.
@@ -56,6 +55,7 @@ ACKNOWLEDGEMENTS = ("authors", "institution", "url")
 # File do `build_dataset` để lại cạnh cây trong thư mục build.
 FREQUENCIES_SOURCE = "tip-frequencies.json"
 VERSIONS_SOURCE = "versions.json"
+WORKFLOW_SOURCE = "workflow.json"
 # File chung của một bản publish, theo thứ tự trong manifest; cột nằm ở danh sách riêng.
 _TOP_FILES = (
     "tree.json",
@@ -124,9 +124,8 @@ def _optional_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def _meta(auspice: dict[str, Any], dataset: DatasetDef, build: Build, versions: dict[str, str]) -> dict[str, Any]:
+def _meta(auspice: dict[str, Any], build: Build, versions: dict[str, str], workflow: dict[str, Any]) -> dict[str, Any]:
     meta = auspice.get("meta", {})
-    pathogen = PATHOGENS.get(dataset.pathogen)
     return {
         "title": meta.get("title"),
         "updated": meta.get("updated"),
@@ -134,7 +133,8 @@ def _meta(auspice: dict[str, Any], dataset: DatasetDef, build: Build, versions: 
         "dataProvenance": meta.get("data_provenance", []),
         "description": meta.get("description"),
         "warning": meta.get("warning"),
-        "workflow": {"commit": pathogen.workflow.commit if pathogen else None},
+        # Commit build ghi lúc dựng, không phải commit của registry lúc publish (có thể đã cập nhật); build cũ: None.
+        "workflow": {"commit": workflow.get("commit")},
         "toolVersions": versions,
         # Lúc cây (và mọi thuộc tính suy luận) được tính; không dùng giờ publish, để publish lại cho cùng nội dung.
         "inferredAt": build.finished_at.isoformat() if build.finished_at else None,
@@ -183,7 +183,14 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
                 **{field: [_acknowledgement(tip, field) for tip in tips] for field in ACKNOWLEDGEMENTS},
             }
         ),
-        "meta.json": _dump(_meta(auspice, dataset, build, _optional_json(folder / VERSIONS_SOURCE) or {})),
+        "meta.json": _dump(
+            _meta(
+                auspice,
+                build,
+                _optional_json(folder / VERSIONS_SOURCE) or {},
+                _optional_json(folder / WORKFLOW_SOURCE) or {},
+            )
+        ),
         "mutations.json": _dump(mutation_table(auspice)),
         "entropy.json": _dump(entropy_table(auspice)),
         "auspice.json": auspice_bytes,

@@ -199,13 +199,15 @@ TOOL_VERSIONS = {
     "iqtree": "IQ-TREE 2.4.0",
     "snakemake": "9.11.0",
 }
+# Commit của workflow lúc dựng: cố ý khác commit trong registry, để thấy bản publish đọc nó từ build.
+BUILT_WITH_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 def make_build(
     session, dataset: DatasetDef, samples: list[Sample], root: Path, tmp_path: Path, *, rich: bool = False
 ) -> Build:
-    """Một build đã dựng xong. `rich`: cây ba tip của `rich_tree`, kèm tần suất tip và phiên bản công cụ như
-    `build_dataset` để lại; không thì cây hình sao, không có hai file đó (như một build cũ)."""
+    """Một build đã dựng xong. `rich`: cây ba tip của `rich_tree`, kèm tần suất tip, phiên bản công cụ và commit
+    workflow như `build_dataset` để lại; không thì cây hình sao, không có các file đó (như một build cũ)."""
     build = Build(dataset_id=dataset.id, sample_count=len(samples))
     session.add(build)
     session.flush()
@@ -220,4 +222,5 @@ def make_build(
     if rich:
         (stored.parent / "tip-frequencies.json").write_text(json.dumps(tip_frequencies(names)), encoding="utf-8")
         (stored.parent / "versions.json").write_text(json.dumps(TOOL_VERSIONS), encoding="utf-8")
+        (stored.parent / "workflow.json").write_text(json.dumps({"commit": BUILT_WITH_COMMIT}), encoding="utf-8")
     return build

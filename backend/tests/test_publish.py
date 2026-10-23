@@ -13,9 +13,8 @@ from app.build.columnar import tree_arrays
 from app.build.publish import FORMAT_VERSION, publish_build
 from app.geo.seed import seed_geo
 from app.models import Build, BuildSample, DatasetDef, Job, Sample
-from app.pathogens import get_pathogen
 from tests.publish_check import check_publication
-from tests.support import TOOL_VERSIONS, add_sample, make_build, rich_tree
+from tests.support import BUILT_WITH_COMMIT, TOOL_VERSIONS, add_sample, make_build, rich_tree
 
 AWKWARD_NAME = 'Hà_Nội/01/2024 "mẫu" <b>'
 GENBANK_META = {"authors": "Nguyen et al.", "institution": "Viện Pasteur", "url": "https://www.ncbi.nlm.nih.gov/x"}
@@ -181,7 +180,8 @@ def test_the_metadata_names_the_workflow_the_tools_and_when_the_tree_was_inferre
     assert meta["maintainers"] == [{"name": "the Nextstrain team", "url": "https://nextstrain.org/team"}]
     assert meta["dataProvenance"][0]["name"] == "GenBank"
     assert (meta["description"], meta["warning"]) == ("Lời cảm ơn các phòng thí nghiệm.", "Cây thử")
-    assert meta["workflow"] == {"commit": get_pathogen("dengue").workflow.commit}
+    # Commit lúc dựng cây, không phải commit đang có trong registry lúc publish (publish lại sau khi cập nhật workflow).
+    assert meta["workflow"] == {"commit": BUILT_WITH_COMMIT}
     assert meta["toolVersions"] == TOOL_VERSIONS
     assert meta["inferredAt"] == "2026-10-23T05:00:00+00:00"
     assert meta["genomeAnnotations"]["E"] == {"start": 11, "end": 40, "strand": "+", "type": "CDS"}
@@ -236,7 +236,9 @@ def test_the_published_auspice_file_is_the_workflow_output_byte_for_byte(session
     )
 
 
-def test_an_older_build_without_frequencies_or_tool_versions_still_publishes(session, dataset, samples, root, tmp_path):
+def test_an_older_build_without_frequencies_tool_versions_or_workflow_commit_still_publishes(
+    session, dataset, samples, root, tmp_path
+):
     build = make_build(session, dataset, samples, root, tmp_path)
 
     folder = root / publish_build(session, build, root)
@@ -244,6 +246,7 @@ def test_an_older_build_without_frequencies_or_tool_versions_still_publishes(ses
     assert not (folder / "frequencies.json").exists()
     assert "frequencies" not in read(folder, "manifest.json")["files"]
     assert read(folder, "meta.json")["toolVersions"] == {}
+    assert read(folder, "meta.json")["workflow"] == {"commit": None}  # không biết, không đoán
     assert read(folder, "mutations.json") == {"genes": [], "nodes": [], "rootSequence": {}}
 
 

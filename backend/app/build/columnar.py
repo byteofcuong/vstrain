@@ -265,8 +265,12 @@ def frequency_table(auspice: dict[str, Any], frequencies: dict[str, Any]) -> dic
     missing = [name for name in tips if name not in frequencies]
     if missing:
         raise ValueError(f"Tips without frequencies: {', '.join(missing[:10])}")
+    pivots = frequencies["pivots"]
+    uneven = [name for name in tips if len(frequencies[name]["frequencies"]) != len(pivots)]
+    if uneven:
+        raise ValueError(f"Tips whose frequencies do not match the {len(pivots)} pivots: {', '.join(uneven[:10])}")
     return {
-        "pivots": [float(pivot) for pivot in frequencies["pivots"]],
+        "pivots": [float(pivot) for pivot in pivots],
         "tips": [
             [round(float(value), _FREQUENCY_DECIMALS) for value in frequencies[name]["frequencies"]] for name in tips
         ],

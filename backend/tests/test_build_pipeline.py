@@ -176,6 +176,7 @@ def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(
     assert json.loads((folder / "versions.json").read_text()) == {
         tool: f"{tool} 1.0" for tool in ("augur", "nextclade", "iqtree", "snakemake")
     }
+    assert json.loads((folder / "workflow.json").read_text()) == {"commit": get_pathogen("dengue").workflow.commit}
     assert tip_names(json.loads((folder / "auspice.json").read_text())) == {sample.internal_id for sample in samples}
     assert (build.is_current, build.sample_count, result["path"]) == (True, 2, build.path)
     assert (result["selected"], result["tips"], result["dropped"]) == (2, 2, [])
@@ -464,6 +465,28 @@ def test_a_published_build_can_be_published_again_as_a_job(session, tmp_path, mo
     session.expire_all()
     assert result == {"build_id": build.id, "path": build.path}
     assert (tmp_path / "builds" / build.path / "tree.json").is_file()
+
+
+def test_publishing_a_fresh_build_again_gives_the_same_publication(session, tmp_path, monkeypatch):
+    # Mọi thứ bản publish cần (tần suất, phiên bản công cụ, commit workflow) phải được build lưu lại; thiếu một thứ
+    # thì publish lại cho nội dung khác, tức thư mục khác.
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    add_genome(session, "Vietnam", 2019)
+    add_genome(session, "Thailand", 2018)
+    fake_snakemake(monkeypatch)
+    built = build_now(session, tmp_path / "job")
+    build = session.get(Build, built["build_id"])
+    folder = tmp_path / "data" / "builds" / built["path"]
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+
+    again = republish_build(new_context(session, tmp_path / "job2", "publish_build", {"build_id": build.id}))
+
+    session.expire_all()
+    assert again["path"] == built["path"] == build.path
+    assert json.loads((folder / "meta.json").read_text(encoding="utf-8")) == meta
+    assert meta["workflow"] == {"commit": get_pathogen("dengue").workflow.commit}
 
 
 @pytest.mark.parametrize("build_id", [999_999, "1; touch pwned", None])

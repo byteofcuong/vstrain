@@ -152,6 +152,8 @@ def test_colors_come_from_the_workflow_scale_and_only_well_formed_ones_are_kept(
     columns, _ = coloring_columns(rich_tree(TIPS))
 
     assert column(columns, "country")["colors"] == {"Vietnam": "#aabbcc", "Thailand": "#112233"}
+    # `values` xếp theo chữ cái; thứ tự của workflow (chú giải, kiểu ordinal) chỉ còn ở thứ tự khoá của `colors`.
+    assert list(column(columns, "country")["colors"]) == ["Vietnam", "Thailand"]
     assert "colors" not in column(columns, "major_lineage")
 
 
@@ -324,6 +326,14 @@ def test_a_tip_without_frequencies_is_an_error():
     frequencies = tip_frequencies(TIPS[:2])
 
     with pytest.raises(ValueError, match=TIPS[2]):
+        frequency_table(rich_tree(TIPS), frequencies)
+
+
+def test_a_tip_whose_frequencies_do_not_match_the_pivots_is_an_error():
+    frequencies = tip_frequencies(TIPS)
+    frequencies[TIPS[1]]["frequencies"] = [0.5, 0.5]  # ba pivot, hai giá trị: viewer sẽ đọc lệch năm
+
+    with pytest.raises(ValueError, match=TIPS[1]):
         frequency_table(rich_tree(TIPS), frequencies)
 
 

@@ -689,6 +689,23 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** lần nạp thật đầu tiên thêm 989 bản ghi mới (60.540 tổng), 0 bị rút, 37 giây. Nạp tay trước 20 giờ UTC không thay cho lần nạp theo lịch. Bản ghi bị rút bị ẩn và mang `meta.withdrawn_at`; xuất hiện lại thì tự hiện lại; bản ghi admin ẩn không bao giờ bị đụng tới.
 
+## Phase 27: publish định dạng 2 (hợp đồng dữ liệu viewer v2)
+
+Đặc tả: `specs/SPEC-publish-v2.md`. Không thêm dependency, không migration. Viewer chỉ đổi tối thiểu để đọc định dạng 2; chức năng mới ở Phase 28, 29.
+
+- [x] T27.1 `app/build/columnar.py`: cây thành mảng (thứ tự duyệt trước, `descendants`, `branchLabels`), mọi coloring của workflow thành cột (phạm vi node/tip, kiểu, màu theo scale, độ tin cậy và entropy của trait), bảng đột biến, entropy như Auspice, tần suất theo thứ tự tip. Không đệ quy. Kiểm chứng: `tests/test_columnar.py`
+- [x] T27.2 `publish_build` định dạng 2: `tree.json`, `tips.json` (ghi công GenBank), `meta.json`, `mutations.json`, `entropy.json`, `frequencies.json`, `col.<key>.json`, `auspice.json` nguyên byte; `region` của webapp thành `vn_region`. Kiểm chứng: `tests/test_publish.py`, bộ dựng lại độc lập `tests/publish_check.py`
+- [x] T27.3 `build_dataset` lưu tần suất tip, phiên bản công cụ (`versions.json`) và commit workflow lúc dựng (`workflow.json`) cạnh cây. Kiểm chứng: `tests/test_build_pipeline.py`, `tests/test_run_tool.py`
+- [x] T27.4 `python -m app.cli republish` xếp job publish lại cho build hiện hành của mọi dataset. Kiểm chứng: `tests/test_publish.py`
+- [x] T27.5 `app/build/deep_json.load_json`: đọc cây sâu hơn giới hạn đệ quy của `json.loads` (Python 3.11 của image worker hỏng ở 500 tầng). Kiểm chứng: `tests/test_deep_json.py`
+- [x] T27.6 Viewer đọc định dạng 2 (`SUPPORTED_FORMAT = 2`, chỉ cột từ điển), vùng Việt Nam từ `vn_region`. Kiểm chứng: `src/data/load.test.ts`, e2e
+- [x] T27.7 Publish lại 10 build thật, round-trip 100% node. Kiểm chứng: `do-dac/results/P27-publish-v2/README.md`
+- [x] T27.8 Reviewer độc lập hai pha; 6 phát hiện (không có mức cao): sửa mã ở F1, F2, F6; thêm test ở F3, F5; ghi nhận F4. Kiểm chứng: mục review của đặc tả
+
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 1.092 passed, 14 skipped; trong image worker → 1.106 passed; `ruff` sạch. Frontend: `npm test` → 299 passed; `typecheck`, `lint` sạch; E2E_KET_QUA. Mutation check: 42 chỗ sửa thử, tất cả bị bắt. Ảnh 1280/390 px: `do-dac/results/P27-publish-v2/anh/`.
+
+**Điều cần biết:** `region` nay là vùng (châu lục) của workflow; vùng Việt Nam là `vn_region`. Thứ tự chú giải của workflow nằm ở thứ tự khoá của `colors`, không ở `values`. Build dựng trước Phase 27 publish với `toolVersions: {}` và `workflow.commit: null` cho tới lần dựng lại. Đọc JSON cây bằng `load_json`, không `json.loads`.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

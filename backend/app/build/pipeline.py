@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, or_, select
 
 from app.build.deep_json import load_json
 from app.build.inputs import start_build, write_inputs
-from app.build.publish import FREQUENCIES_SOURCE, VERSIONS_SOURCE, publish_build, store_tree
+from app.build.publish import FREQUENCIES_SOURCE, VERSIONS_SOURCE, WORKFLOW_SOURCE, publish_build, store_tree
 from app.build.selection import require_buildable
 from app.build.workflow import (
     WORKFLOW_TIMEOUT,
@@ -146,6 +146,7 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         shutil.copyfile(phylogenetic / frequencies_target, stored.parent / FREQUENCIES_SOURCE)
         versions = tools.tool_versions(context.work_dir)
         (stored.parent / VERSIONS_SOURCE).write_text(json.dumps(versions), encoding="utf-8")
+        (stored.parent / WORKFLOW_SOURCE).write_text(json.dumps({"commit": pathogen.workflow.commit}), encoding="utf-8")
         path = publish_build(session, build)
         step.metrics.update({"tips": len(tips), "dropped": len(dropped)})
 

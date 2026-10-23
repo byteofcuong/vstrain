@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.jobs import tools
 from app.jobs.tools import ToolFailed, ToolNotAllowed, ToolOutputTooLarge, ToolStopped, ToolTimeout, run_tool
 
 # Test dùng python3 làm "công cụ" để điều khiển được hành vi; danh sách cho phép thật nằm trong app.jobs.tools.
@@ -224,3 +225,23 @@ def test_a_tool_whose_output_file_outgrows_its_limit_is_stopped(tmp_path):
         run(tmp_path, "python3", "-c", script, stdout_path=tmp_path / "out.bin", max_output_bytes=1_000_000)
 
     assert (tmp_path / "out.bin").stat().st_size < 50_000_000
+
+
+def test_tool_versions_keep_the_first_line_and_a_tool_that_does_not_answer_is_unknown(tmp_path, monkeypatch):
+    answers = {"augur": "augur 34.0.0\nmore\n", "iqtree": "\n", "snakemake": "9.11.0\n"}
+
+    def fake_run_tool(argv, *, cwd, log_path, timeout):
+        tool = argv[0]
+        if tool not in answers:
+            raise ToolFailed(tool, 127, "not found")
+        return tools.ToolResult(tuple(argv), 0, 0.1, 0.1, 1.0, log_path, answers[tool])
+
+    monkeypatch.setattr(tools, "run_tool", fake_run_tool)
+
+    # Một công cụ không trả lời không làm hỏng cả build: bản publish ghi là không biết.
+    assert tools.tool_versions(tmp_path) == {
+        "augur": "augur 34.0.0",
+        "nextclade": None,
+        "iqtree": None,
+        "snakemake": "9.11.0",
+    }
