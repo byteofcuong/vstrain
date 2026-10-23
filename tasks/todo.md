@@ -641,7 +641,7 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 - [x] T22.3 Service `backup` và `deploy/backup/{backup.sh,restore.sh}`: dump và nén độc lập mỗi ngày, giữ 14 ngày, khôi phục chỉ vào `*_restore`, diễn tập, healthcheck. Kiểm chứng: `deploy/backup/test-backup.sh` (125 kiểm tra); diễn tập thật khớp 17 bảng
 - [x] T22.4 Reviewer độc lập hai pha, đọc lại hai lượt; sửa bảy phát hiện, mỗi cái có test. Kiểm chứng: mục review của đặc tả
 
-**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 792 passed, 17 skipped; trong image worker → 809 passed; `ruff` sạch; test shell → 125 kiểm tra, 0 hỏng. Frontend: `typecheck`, `lint` sạch; `deploy.spec.ts` qua nginx → 6 passed. Mutation check: 65 chỗ sửa thử, tất cả bị bắt.
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 792 passed, 17 skipped; trong image worker → 809 passed; `ruff` sạch; test shell → 125 kiểm tra, 0 hỏng. Frontend: `npm run test` → 298 passed; `typecheck`, `lint` sạch; `npm run e2e:web` → 61 passed (sau khi sửa một test vốn giả định còn dataset chưa có bản dựng). Mutation check: 65 chỗ sửa thử, tất cả bị bắt. Bốn lần dựng theo lịch đầu tiên đều qua: DENV2–4 lần đầu có cây (1.999, 1.985, 1.404 tip; 497–790 giây mỗi lần).
 
 **Điều cần biết:** lúc chạy "hỏng trước" test từ chối của `restore.sh`, bản đầu (chặn theo danh sách cấm) đã ghi đè database phát triển; đã khôi phục bằng chính bản sao lưu của service và thủ tục trong README. Test từ chối giờ chạy với công cụ giả. Migration 0013 bật lịch cho cả dataset admin cố ý để trống; ngay sau khi lên, worker dựng lại DENV1 và lần đầu dựng DENV2–4.
 

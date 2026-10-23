@@ -307,7 +307,7 @@ Ba lỗ hổng vận hành tới commit `003702a`: database và các bản dựn
 | H10 | Đạt | `docker inspect`: `api` và `backup` đều `healthy` |
 | H11 | Đạt | Mục review ngay dưới |
 
-Lệnh và kết quả (Git Bash): `pytest` trong image api → 792 passed, 17 skipped; trong image worker → 809 passed; `ruff` sạch; test shell trong container `backup` → 125 kiểm tra, 0 hỏng. Frontend: `typecheck`, `lint` sạch; `deploy.spec.ts` qua nginx → 6 passed. Mutation check (`do-dac/scripts/mutation/mutants_p22.py`): 65 chỗ sửa thử (27 ở backend, 38 ở script sao lưu), tất cả bị bắt; 10 cái chỉ bị bắt sau khi thêm test còn thiếu.
+Lệnh và kết quả (Git Bash): `pytest` trong image api → 792 passed, 17 skipped; trong image worker → 809 passed; `ruff` sạch; test shell trong container `backup` → 125 kiểm tra, 0 hỏng. Frontend: `npm run test` → 298 passed; `typecheck`, `lint` sạch; `npm run e2e:web` → 61 passed. Sau khi bật lịch, bốn lần dựng đầu tiên đều qua, DENV2–4 lần đầu có cây. Mutation check (`do-dac/scripts/mutation/mutants_p22.py`): 65 chỗ sửa thử (27 ở backend, 38 ở script sao lưu), tất cả bị bắt; 10 cái chỉ bị bắt sau khi thêm test còn thiếu.
 
 Về cách làm: test được viết trước mã. Backend: 21 test hỏng trên khung rỗng; script: 37 trên 74 kiểm tra hỏng trên script rỗng. Mỗi phát hiện của reviewer có test thấy hỏng trước khi sửa.
 
