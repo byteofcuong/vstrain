@@ -1,4 +1,6 @@
 import { parseColumn, type Column, type ColumnFile, type TreeShape } from "../tree/columns";
+import { parseFrequencies, type Frequencies, type FrequencyFile } from "../tree/frequencies";
+import { parseMutations, type MutationFile, type Mutations } from "../tree/mutations";
 import { parseTree, type Tree, type TreeFile } from "../tree/parse";
 
 /** `manifest.json` của một bản publish (định dạng 2, `specs/SPEC-publish-v2.md`). */
@@ -121,6 +123,30 @@ export async function loadColumn(
   return parseColumn({ ...file, key: info.key, scope: info.scope }, tree);
 }
 
+/** Đột biến của mọi node (`mutations.json`), tải khi người xem cần tới lần đầu. */
+export async function loadMutations(
+  get: FetchJson,
+  manifestUrl: string,
+  manifest: Manifest,
+  nodeCount: number,
+): Promise<Mutations> {
+  const file = (await get(fileUrl(manifestUrl, manifest.files.mutations.path))) as MutationFile;
+  return parseMutations(file, nodeCount);
+}
+
+/** Tần suất của từng tip (`frequencies.json`), tải khi panel tần suất mở lần đầu; `null` khi build không có. */
+export async function loadFrequencies(
+  get: FetchJson,
+  manifestUrl: string,
+  manifest: Manifest,
+  tipCount: number,
+): Promise<Frequencies | null> {
+  const entry = manifest.files.frequencies;
+  if (!entry) return null;
+  const file = (await get(fileUrl(manifestUrl, entry.path))) as FrequencyFile;
+  return parseFrequencies(file, tipCount);
+}
+
 /** Các buffer của một cây, để chuyển giữa worker và main thread mà không sao chép. */
 export function treeBuffers(tree: Tree): ArrayBuffer[] {
   return [
@@ -132,11 +158,17 @@ export function treeBuffers(tree: Tree): ArrayBuffer[] {
     tree.tipNode,
     tree.tipOfNode,
     tree.order,
+    tree.descendants,
   ].map((array) => array.buffer as ArrayBuffer);
 }
 
 export function columnBuffers(column: Column): ArrayBuffer[] {
   // Cột theo tip dùng chung một mảng cho `tipCodes`; cột theo node có thêm `nodeCodes`.
-  const arrays = [column.tipCodes, column.counts, ...(column.nodeCodes ? [column.nodeCodes] : [])];
+  const arrays = [
+    column.tipCodes,
+    column.counts,
+    ...(column.nodeCodes ? [column.nodeCodes] : []),
+    ...(column.confidence ? [column.confidence] : []),
+  ];
   return arrays.map((array) => array.buffer as ArrayBuffer);
 }

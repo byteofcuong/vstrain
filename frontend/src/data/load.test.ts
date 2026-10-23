@@ -9,12 +9,15 @@ import {
   fileUrl,
   loadColumn,
   loadManifest,
+  loadFrequencies,
+  loadMutations,
   loadTips,
   treeBuffers,
   type FetchJson,
   type Manifest,
 } from "./load";
-import { searchTips } from "./search";
+import { columnFromValues } from "../tree/columns";
+import { searchTips, searchTraits } from "./search";
 
 const MANIFEST_URL = "/builds/dengue-denv1/b000001/p-0123456789ab/manifest.json";
 const BASE = "/builds/dengue-denv1/b000001/p-0123456789ab/";
@@ -209,15 +212,21 @@ describe("transfer lists", () => {
   it("lists each buffer of a tree exactly once", () => {
     const buffers = treeBuffers(parseTree(smallTree()));
 
-    expect(buffers).toHaveLength(8);
-    expect(new Set(buffers).size).toBe(8);
+    expect(buffers).toHaveLength(9);
+    expect(new Set(buffers).size).toBe(9);
   });
 
   it("lists each buffer of a column exactly once, for both kinds of column", async () => {
     const tree = parseTree(smallTree());
     const { get } = server({
       [`${BASE}col.country.json`]: { key: "country", scope: "tip", values: ["A"], codes: [0, 0, 0, -1, 0] },
-      [`${BASE}col.clade.json`]: { key: "clade", scope: "node", values: ["I"], codes: [0, 0, 0, 0, 0, 0, 0, 0] },
+      [`${BASE}col.clade.json`]: {
+        key: "clade",
+        scope: "node",
+        values: ["I"],
+        codes: [0, 0, 0, 0, 0, 0, 0, 0],
+        confidence: [1, 1, null, null, 1, null, null, null],
+      },
     });
 
     const byTip = columnBuffers(await loadColumn(get, MANIFEST_URL, manifest(), tree, "country"));
@@ -226,7 +235,7 @@ describe("transfer lists", () => {
     expect(new Set(byTip).size).toBe(byTip.length);
     expect(byTip).toHaveLength(2);
     expect(new Set(byNode).size).toBe(byNode.length);
-    expect(byNode).toHaveLength(3);
+    expect(byNode).toHaveLength(4); // mã theo tip, số đếm, mã theo node, độ tin cậy
   });
 });
 
@@ -259,5 +268,101 @@ describe("searchTips", () => {
   it("treats the query as plain text, not as a pattern", () => {
     expect(searchTips(tips, ".*", 10)).toEqual({ matches: [], total: 0 });
     expect(searchTips(tips, "D1_", 10)).toEqual({ matches: [3], total: 1 });
+  });
+});
+
+describe("searchTraits", () => {
+  const authors = columnFromValues("authors", ["Nguyen et al.", null, "Bui et al.", "Nguyen T et al.", "Bui et al."]);
+  const country = columnFromValues("country", ["Vietnam", "Thailand", "Vietnam", "Laos", null]);
+
+  it("finds the tips whose value of a column contains the query, and says which column matched", () => {
+    expect(searchTraits([authors, country], "nguyen", 10)).toEqual({
+      matches: [
+        { tip: 0, key: "authors", label: "Nguyen et al." },
+        { tip: 3, key: "authors", label: "Nguyen T et al." },
+      ],
+      total: 2,
+    });
+  });
+
+  it("lists a tip once, under the first column that matched, in tree order", () => {
+    const both = [
+      columnFromValues("a", ["qqa", "qqb", null, null, null]),
+      columnFromValues("b", [null, "qqc", "qqd", null, null]),
+    ];
+    expect(searchTraits(both, "qq", 10).matches.map((match) => [match.tip, match.key])).toEqual([
+      [0, "a"],
+      [1, "a"],
+      [2, "b"],
+    ]);
+  });
+
+  it("keeps the first matches and counts the rest; short queries find nothing", () => {
+    expect(searchTraits([country], "a", 10)).toEqual({ matches: [], total: 0 });
+    const found = searchTraits([country], "ai", 1);
+    expect(found.matches).toEqual([{ tip: 1, key: "country", label: "Thailand" }]);
+    expect(found.total).toBe(1);
+    expect(searchTraits([country], "am", 1).total).toBe(2);
+  });
+});
+
+describe("loadMutations", () => {
+  it("reads the mutation file named in the manifest, checked against the tree", async () => {
+    const tree = parseTree(smallTree());
+    const { get, asked } = server({
+      [`${BASE}mutations.json`]: { genes: ["nuc"], nodes: [[1, { nuc: ["A10G"] }]], rootSequence: { nuc: "A" } },
+    });
+
+    const mutations = await loadMutations(get, MANIFEST_URL, manifest(), tree.nodeCount);
+
+    expect(asked).toEqual([`${BASE}mutations.json`]);
+    expect(mutations.byNode[1]).toEqual({ nuc: ["A10G"] });
+    expect(mutations.observed.get("nuc:A10G")).toBe(1);
+  });
+
+  it("refuses a mutation file that names a node the tree does not have", async () => {
+    const { get } = server({
+      [`${BASE}mutations.json`]: { genes: ["nuc"], nodes: [[8, { nuc: ["A10G"] }]], rootSequence: {} },
+    });
+
+    await expect(loadMutations(get, MANIFEST_URL, manifest(), 8)).rejects.toThrow("not in the tree");
+  });
+});
+
+describe("loadFrequencies", () => {
+  it("reads the frequency file named in the manifest, one row per tip", async () => {
+    const { get, asked } = server({
+      [`${BASE}frequencies.json`]: {
+        pivots: [2019, 2020],
+        tips: [
+          [0.1, 0],
+          [0, 0.2],
+          [0, 0],
+          [0.3, 0.3],
+          [0, 0],
+        ],
+      },
+    });
+
+    const frequencies = await loadFrequencies(get, MANIFEST_URL, manifest(), 5);
+
+    expect(asked).toEqual([`${BASE}frequencies.json`]);
+    expect(Array.from(frequencies!.pivots)).toEqual([2019, 2020]);
+    expect(frequencies!.values[3 * 2 + 1]).toBeCloseTo(0.3);
+  });
+
+  it("gives nothing, without asking the server, when the build has no frequencies", async () => {
+    const { get, asked } = server({});
+    const files = { ...manifest().files };
+    delete files.frequencies;
+
+    expect(await loadFrequencies(get, MANIFEST_URL, { ...manifest(), files }, 5)).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("refuses a frequency file whose rows do not match the tips of the tree", async () => {
+    const { get } = server({ [`${BASE}frequencies.json`]: { pivots: [2019], tips: [[0.1]] } });
+
+    await expect(loadFrequencies(get, MANIFEST_URL, manifest(), 5)).rejects.toThrow("expected 5 tips");
   });
 });

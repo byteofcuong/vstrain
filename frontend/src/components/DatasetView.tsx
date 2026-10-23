@@ -1,13 +1,19 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError, getDataset, getPlacements, type DatasetInfo, type Placements } from "../api";
 import { DatasetSession } from "../data/session";
+import { AUTHORS_KEY } from "./FilterPanel";
 import { useMapData } from "../map/load";
-import { selectionMask } from "../map/placement";
+import { HOME_COUNTRY, homeMask, selectionMask } from "../map/placement";
 import { useT, useUi } from "../state/store";
 import { colorize } from "../tree/colors";
+import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
+import { columnFromValues } from "../tree/columns";
 import { countSet, hasFilters, intersect, tipMask } from "../tree/filter";
+import { changesFromRoot } from "../tree/mutations";
 import { attachProvisional, provisionalMask } from "../tree/provisional";
+import { FrequencyPanel, type FrequencyCategories } from "./FrequencyPanel";
+import { rangeLabel } from "./Legend";
 import { MapPanel } from "./MapPanel";
 import { ProvisionalPanel } from "./ProvisionalPanel";
 import { SamplePanel } from "./SamplePanel";
@@ -64,10 +70,22 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   const showProvisional = useUi((state) => state.showProvisional);
   const selectProvisional = useUi((state) => state.selectProvisional);
   const mapWanted = useUi((state) => state.mapOpen);
+  const frequenciesOpen = useUi((state) => state.frequenciesOpen);
+  const branchLabel = useUi((state) => state.branchLabel);
+  const tipLabel = useUi((state) => state.tipLabel);
+  const showConfidence = useUi((state) => state.showConfidence);
   const setColorKey = useUi((state) => state.setColorKey);
   const selectTip = useUi((state) => state.selectTip);
   const data = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const { manifest, tree, tips, columns, columnErrors } = data;
+  const { manifest, tree, tips, columns: published, columnErrors, mutations, mutationsError } = data;
+  const { frequencies, frequenciesError } = data;
+  // Các cột của bản publish cộng cột "Tác giả" dựng từ `tips.json`, để lọc và tìm theo tác giả như theo một cột.
+  const authors = useMemo(() => (tips ? columnFromValues(AUTHORS_KEY, tips.authors) : null), [tips]);
+  const columns = useMemo(
+    () => (authors ? new Map([...published, [AUTHORS_KEY, authors]]) : published),
+    [published, authors],
+  );
+  const needColumn = useCallback((key: string) => session.requestColumn(key), [session]);
 
   // Vừa có manifest: chọn cột tô màu mặc định.
   useEffect(() => {
@@ -87,13 +105,21 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   useEffect(() => {
     if (!manifest || !tree) return;
     const known = new Set(manifest.columns.map((column) => column.key));
-    for (const key of [colorKey, ...Object.keys(filters.values), "unit", ...(mapOpen ? MAP_COLUMNS : [])]) {
+    const wanted = [colorKey, tipLabel, ...Object.keys(filters.values), "unit", ...(mapOpen ? MAP_COLUMNS : [])];
+    // Panel tần suất mặc định chỉ tính tip Việt Nam, nên cần cột quốc gia.
+    if (frequenciesOpen) wanted.push("country");
+    for (const key of wanted) {
       if (key && known.has(key)) session.requestColumn(key);
     }
-  }, [session, manifest, tree, colorKey, filters.values, mapOpen]);
+    if (frequenciesOpen) session.requestFrequencies();
+  }, [session, manifest, tree, colorKey, tipLabel, filters.values, mapOpen, frequenciesOpen]);
 
   const colorColumn = colorKey ? (columns.get(colorKey) ?? null) : null;
-  const coloring = useMemo(() => (colorColumn ? colorize(colorColumn) : null), [colorColumn]);
+  // Ngày trên cây là một cách tô màu như của Auspice, dựng từ cây chứ không từ một cột của bản publish.
+  const coloring = useMemo(
+    () => (colorKey === NUM_DATE && tree ? temporalColoring(tree) : colorColumn ? colorize(colorColumn) : null),
+    [colorKey, tree, colorColumn],
+  );
   const unitColumn = columns.get("unit") ?? null;
   const regionColumn = columns.get("vn_region") ?? null;
   // Bản đồ đọc mẫu nằm ở đâu từ các cột này. Thiếu một cột thì mọi con số của nó đều sai, nên nó chờ đủ cột.
@@ -115,6 +141,42 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
     return areaTips && areaTips.length === mask.length ? intersect(mask, areaTips) : mask;
   }, [tree, columns, filters, areaTips]);
   const visibleCount = useMemo(() => countSet(tipVisible), [tipVisible]);
+
+  // Nhãn tip: tên hiển thị, hoặc giá trị của một cột (khi cột đã tải).
+  const labelColumn = tipLabel === "name" || tipLabel === "none" ? null : (columns.get(tipLabel) ?? null);
+  const tipLabels = useMemo(() => {
+    if (!tree || tipLabel === "none") return null;
+    if (tipLabel === "name") return tips?.displayName ?? tree.tipNames;
+    if (!labelColumn) return null;
+    return Array.from(labelColumn.tipCodes, (code) => (code >= 0 ? labelColumn.labels[code] : null));
+  }, [tree, tips, tipLabel, labelColumn]);
+  const branchLabels =
+    tree && branchLabel !== "none" && tree.branchLabels[branchLabel].length > 0 ? tree.branchLabels[branchLabel] : null;
+  const needMutations = useCallback(() => session.requestMutations(), [session]);
+
+  // Giá trị của từng tip theo cách tô màu đang dùng, để panel tần suất gộp: theo cột, hoặc theo khoảng ngày của
+  // legend khi tô theo ngày.
+  const frequencyCategories = useMemo((): FrequencyCategories | null => {
+    if (!tree || !coloring) return null;
+    if (colorKey === NUM_DATE) {
+      const { legend } = coloring as TemporalColoring;
+      return {
+        tipCodes: legendCodes(tree, legend),
+        order: legend.map((_, index) => index),
+        label: (code) => rangeLabel(lang, legend, code),
+        color: (code) => legend[code].color,
+      };
+    }
+    if (!colorColumn) return null;
+    return {
+      tipCodes: colorColumn.tipCodes,
+      order: coloring.order,
+      label: (code) => colorColumn.labels[code],
+      color: (code) => coloring.colors[coloring.slotOfValue[code]],
+    };
+  }, [tree, coloring, colorKey, colorColumn, lang]);
+  const countryColumn = columns.get("country") ?? null;
+  const home = useMemo(() => homeMask(countryColumn, HOME_COUNTRY), [countryColumn]);
 
   // Tip tạm chỉ có nghĩa với cây của đúng build mà chúng được gắn vào: build của trang khác đi thì bỏ qua.
   const provisional = useMemo(() => {
@@ -148,7 +210,10 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   // Khung hình đầu được vẽ khi đã biết các tip tạm, để trục không co giãn ngay sau khi cây hiện ra.
   if (!manifest || !tree || placements.state === "loading") return <Message>{t("loadingTree")}</Message>;
 
-  const colorTitle = manifest.columns.find((column) => column.key === colorKey)?.title[lang] ?? null;
+  const colorTitle =
+    colorKey === NUM_DATE
+      ? t("dateColoring")
+      : (manifest.columns.find((column) => column.key === colorKey)?.title[lang] ?? null);
   const selected = selectedTip >= 0 && selectedTip < tree.tipCount ? selectedTip : -1;
 
   return (
@@ -172,6 +237,7 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
           filteredOut: provisional !== null && hasFilters({ ...filters, dateFrom: null, dateTo: null }),
           onRetry: onReloadPlacements,
         }}
+        onNeedColumn={needColumn}
       />
       <main className="stage">
         <TreeCanvas
@@ -187,8 +253,15 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
           provisionalVisible={provisionalVisible}
           selectedProvisional={provisionalIndex}
           onSelectProvisional={(index) => selectProvisional(provisional?.tips[index]?.internalId ?? null)}
+          branchLabels={branchLabels}
+          branchLabelKind={branchLabel === "aa" ? "aa" : "clade"}
+          tipLabels={tipLabels}
+          showConfidence={showConfidence}
+          mutations={mutations}
+          mutationsFailed={mutationsError !== null}
+          onNeedMutations={needMutations}
         />
-        {(selected >= 0 || provisionalIndex >= 0 || mapOpen) && (
+        {(selected >= 0 || provisionalIndex >= 0 || mapOpen || frequenciesOpen) && (
           // Một cột bên phải cho cả hai: chi tiết của mẫu đang chọn nằm trên, bản đồ nằm dưới.
           <div className="context">
             {selected >= 0 && (
@@ -198,6 +271,12 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
                 treeDate={tree.numDate[tree.tipNode[selected]]}
                 unitColumn={unitColumn}
                 onClose={() => selectTip(-1)}
+                authors={tips?.authors[selected] ?? null}
+                institution={tips?.institution[selected] ?? null}
+                changes={mutations ? changesFromRoot(mutations, tree.parent, tree.tipNode[selected]) : null}
+                genes={mutations?.genes ?? []}
+                mutationsFailed={mutationsError !== null}
+                onNeedMutations={needMutations}
               />
             )}
             {provisional && provisionalIndex >= 0 && (
@@ -218,8 +297,19 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
                 onRetryPlaces={() => failedMapKeys.forEach((key) => session.requestColumn(key))}
                 unit={unitColumn}
                 region={regionColumn}
-                country={columns.get("country") ?? null}
+                country={countryColumn}
                 tipVisible={tipVisible}
+              />
+            )}
+            {frequenciesOpen && (
+              <FrequencyPanel
+                frequencies={frequencies}
+                failed={frequenciesError !== null}
+                onRetry={() => session.requestFrequencies()}
+                categories={frequencyCategories}
+                colorTitle={colorTitle}
+                tipVisible={tipVisible}
+                home={home}
               />
             )}
           </div>

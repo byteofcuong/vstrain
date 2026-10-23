@@ -404,6 +404,46 @@ div.notice {
   gap: 0.9rem;
 }
 
+.filter-panel {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.filter-panel__values {
+  display: grid;
+  gap: 0.15rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.filter-panel__values button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.2rem 0.4rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.filter-panel__values button[aria-pressed="true"] {
+  background: var(--line);
+  font-weight: 600;
+}
+
+.filter-panel__label {
+  overflow-wrap: anywhere;
+}
+
+.filter-panel__count {
+  flex: none;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 .chips {
   display: flex;
   flex-direction: column;
@@ -490,12 +530,6 @@ div.notice {
   overflow-y: auto;
 }
 
-.legend__divider {
-  margin: 0.5rem 0 0.2rem;
-  color: var(--ink-faint);
-  font-size: var(--step--1);
-}
-
 .legend__row {
   position: relative;
   display: flex;
@@ -510,6 +544,12 @@ div.notice {
 
 .legend__row:hover {
   border-color: var(--line);
+}
+
+/* Dòng của thang ngày: chỉ để đọc, không bấm được. */
+.legend__row--static,
+.legend__row--static:hover {
+  border-color: transparent;
 }
 
 .legend__row[aria-pressed="true"] {
@@ -639,7 +679,8 @@ div.notice {
   gap: 0.1rem;
   /* Rộng theo nội dung, không theo khoảng trống còn lại tới mép phải của cây. */
   width: max-content;
-  max-width: 16rem;
+  /* Đủ rộng cho một dòng đột biến của nhánh; dài hơn thì xuống dòng. */
+  max-width: 24rem;
   padding: 0.4rem 0.6rem;
   border-radius: var(--radius);
   background: var(--ink);
@@ -653,6 +694,11 @@ div.notice {
   transform: translate(-100%, -50%);
 }
 
+/* Tooltip của cây: vị trí được tính từ kích thước thật của nó (TreeCanvas), không dịch thêm. */
+.tooltip--placed {
+  transform: none;
+}
+
 .tooltip__name {
   color: #fff;
   overflow-wrap: anywhere;
@@ -662,6 +708,11 @@ div.notice {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.tooltip__value--muted {
+  color: #b9c3c0;
 }
 
 /* Cột bên phải: chi tiết mẫu và bản đồ */
@@ -677,7 +728,7 @@ div.notice {
 }
 
 /* Chỉ có chi tiết mẫu thì cột hẹp lại, nhường chỗ cho cây. */
-.context:not(:has(.map)) {
+.context:not(:has(.map, .frequencies)) {
   width: min(22rem, 45%);
 }
 
@@ -685,7 +736,9 @@ div.notice {
   padding: 1rem;
 }
 
-.sample + .map {
+.sample + .map,
+.sample + .frequencies,
+.map + .frequencies {
   border-top: 1px solid var(--line);
 }
 
@@ -852,6 +905,82 @@ div.notice {
   font-size: var(--step--1);
 }
 
+/* Tần suất */
+
+.frequencies {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.frequencies h2 {
+  font-size: var(--step-1);
+  font-weight: 650;
+}
+
+.frequencies__by {
+  margin-top: -0.5rem;
+  color: var(--ink-soft);
+}
+
+.frequencies__figure {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.frequencies__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+.frequencies__tick line {
+  stroke: var(--paper);
+  stroke-opacity: 0.6;
+}
+
+.frequencies__tick text,
+.frequencies__year {
+  fill: var(--ink-soft);
+  font-size: 10px;
+}
+
+.frequencies__cursor {
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.frequencies__readout {
+  display: grid;
+  gap: 0.25rem;
+  font-size: var(--step--1);
+}
+
+.frequencies__readout ul {
+  display: grid;
+  gap: 0.15rem;
+  list-style: none;
+}
+
+.frequencies__readout li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.frequencies__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frequencies__share {
+  font-variant-numeric: tabular-nums;
+}
+
 .sample__header {
   display: flex;
   align-items: flex-start;
@@ -883,6 +1012,20 @@ div.notice {
   overflow-wrap: anywhere;
 }
 
+.sample__mutations {
+  margin-top: 1rem;
+}
+
+.sample__mutations h3 {
+  margin-bottom: 0.4rem;
+  font-size: var(--step-0);
+}
+
+.mutation-list {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
 .sample__link {
   display: inline-block;
   margin-top: 0.9rem;
@@ -905,7 +1048,7 @@ div.notice {
   }
 
   .context,
-  .context:not(:has(.map)) {
+  .context:not(:has(.map, .frequencies)) {
     width: 100%;
     max-height: 45%;
     border-top: 1px solid var(--line);

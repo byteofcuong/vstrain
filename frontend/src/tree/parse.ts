@@ -7,7 +7,7 @@
  * và main thread mà không sao chép.
  */
 
-/** `tree.json` như backend publish (định dạng 1). */
+/** `tree.json` như backend publish (định dạng 2; hai trường cuối là tuỳ chọn để test viết cây ngắn gọn). */
 export interface TreeFile {
   nodeCount: number;
   tipCount: number;
@@ -18,6 +18,15 @@ export interface TreeFile {
   numDateLower: (number | null)[];
   numDateUpper: (number | null)[];
   tipNode: number[];
+  /** Số tip dưới mỗi node; được đối chiếu với cây, không tin nguyên. */
+  descendants?: number[];
+  branchLabels?: Partial<BranchLabels>;
+}
+
+/** Nhãn nhánh theo loại: danh sách cặp `[node, nhãn]` (chỉ node có nhãn). */
+export interface BranchLabels {
+  clade: [number, string][];
+  aa: [number, string][];
 }
 
 export interface Tree {
@@ -39,6 +48,9 @@ export interface Tree {
   tipOfNode: Int32Array;
   /** Vị trí dọc của node: tip thứ k ở k; node trong ở giữa con đầu và con cuối. */
   order: Float32Array;
+  /** Số tip dưới mỗi node trong toàn cây (tip: 1). */
+  descendants: Int32Array;
+  branchLabels: BranchLabels;
 }
 
 export class TreeFormatError extends Error {}
@@ -74,6 +86,30 @@ export function verticalOrder(parent: Int32Array, tipOfNode: Int32Array): Float3
   return order;
 }
 
+/** Số tip dưới mỗi node: cha đứng trước con, nên duyệt ngược là cộng xong mọi con trước khi tới cha. */
+export function countDescendants(parent: Int32Array, tipOfNode: Int32Array): Int32Array {
+  const count = new Int32Array(parent.length);
+  for (let i = parent.length - 1; i >= 0; i--) {
+    if (tipOfNode[i] >= 0) count[i] = 1;
+    if (parent[i] >= 0) count[parent[i]] += count[i];
+  }
+  return count;
+}
+
+function readLabels(list: unknown, nodeCount: number, kind: string): [number, string][] {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) fail(`branchLabels.${kind} must be a list`);
+  for (const entry of list) {
+    if (!Array.isArray(entry) || entry.length !== 2) fail(`branchLabels.${kind} must hold [node, label] pairs`);
+    const [node, label] = entry as unknown[];
+    if (!Number.isInteger(node) || (node as number) < 0 || (node as number) >= nodeCount) {
+      fail(`branchLabels.${kind} names a node outside the tree`);
+    }
+    if (typeof label !== "string") fail(`branchLabels.${kind} labels must be text`);
+  }
+  return list as [number, string][];
+}
+
 /** Kiểm tra và chuyển `tree.json` thành typed array. Ném `TreeFormatError` khi file không đúng dạng. */
 export function parseTree(file: TreeFile): Tree {
   const { nodeCount, tipCount } = file;
@@ -105,6 +141,15 @@ export function parseTree(file: TreeFile): Tree {
     if (childCount[i] === 0 && tipOfNode[i] === -1) fail(`leaf ${i} is missing from tipNode`);
   }
 
+  const descendants = countDescendants(parent, tipOfNode);
+  if (file.descendants !== undefined) {
+    const published = file.descendants;
+    if (!Array.isArray(published) || published.length !== nodeCount || published.some((n, i) => n !== descendants[i])) {
+      fail("descendants does not match the tree");
+    }
+  }
+  const labels = file.branchLabels ?? {};
+
   return {
     nodeCount,
     tipCount,
@@ -117,5 +162,7 @@ export function parseTree(file: TreeFile): Tree {
     tipNode,
     tipOfNode,
     order: verticalOrder(parent, tipOfNode),
+    descendants,
+    branchLabels: { clade: readLabels(labels.clade, nodeCount, "clade"), aa: readLabels(labels.aa, nodeCount, "aa") },
   };
 }

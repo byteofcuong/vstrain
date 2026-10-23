@@ -322,7 +322,10 @@ describe("drawTree, radial layout seen from the side", () => {
   const tipsOf = (recorder: Recorder) =>
     recorder.lines.map((line) => Math.round(turnFrom(Math.atan2(line.y1 - 60, line.x1 + 100), 0) / step));
   const arcsOf = (recorder: Recorder) =>
-    strokesOf(recorder).arcs.map((arc) => [arc.radius, arc.from, arc.to].map(close));
+    strokesOf(recorder)
+      .arcs.map((arc) => [arc.radius, arc.from, arc.to].map(close))
+      // Thứ tự vẽ (nét dày trước) không phải điều các test này kiểm.
+      .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 
   it("draws an arc that starts outside the view and ends inside it", () => {
     // Nhóm đầu giữ tip 0–29, nhóm sau giữ tip 30–39. Cung của nhóm sau bắt đầu ở góc 4,71 (ngoài khung nhìn) và

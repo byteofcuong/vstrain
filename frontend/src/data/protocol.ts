@@ -1,9 +1,15 @@
 import type { Column } from "../tree/columns";
+import type { Frequencies } from "../tree/frequencies";
+import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
 import type { Manifest, TipInfo } from "./load";
 
 /** Thông điệp main thread gửi cho worker. */
-export type Request = { type: "open"; manifestUrl: string } | { type: "column"; key: string };
+export type Request =
+  | { type: "open"; manifestUrl: string }
+  | { type: "column"; key: string }
+  | { type: "mutations" }
+  | { type: "frequencies" };
 
 /**
  * Thông điệp worker gửi về. Sau "open", worker gửi lần lượt `manifest`, `tree`, rồi `tips`: cây về trước để
@@ -14,4 +20,7 @@ export type Reply =
   | { type: "tree"; tree: Tree; milliseconds: { fetch: number; parse: number } }
   | { type: "tips"; tips: TipInfo }
   | { type: "column"; key: string; column: Column }
-  | { type: "error"; about: "dataset" | "column"; key?: string; message: string };
+  | { type: "mutations"; mutations: Mutations }
+  /** `null`: build không có tần suất. */
+  | { type: "frequencies"; frequencies: Frequencies | null }
+  | { type: "error"; about: "dataset" | "column" | "mutations" | "frequencies"; key?: string; message: string };

@@ -1,10 +1,12 @@
 import { useMemo } from "react";
 
-import { formatNumber } from "../i18n";
+import { formatNumber, translate, type Lang } from "../i18n";
 import { useT, useUi } from "../state/store";
-import { OTHER_COLOR, type Coloring } from "../tree/colors";
+import { UNKNOWN_COLOR, type Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
+import { isoDate } from "../tree/dates";
 import { MISSING, visibleCounts } from "../tree/filter";
+import type { LegendRange } from "../tree/temporal";
 
 interface Props {
   column: Column;
@@ -12,8 +14,6 @@ interface Props {
   /** Mặt nạ tip đang hiện, để chú giải ghi số mẫu còn thấy của từng giá trị. */
   tipVisible: Uint8Array;
 }
-
-const MISSING_COLOR = "#b9bfc2";
 
 /**
  * Chú giải của cột đang tô màu, đồng thời là bộ lọc: mỗi dòng là một nút bật, tắt.
@@ -24,6 +24,7 @@ export function Legend({ column, coloring, tipVisible }: Props) {
   const lang = useUi((state) => state.lang);
   const selected = useUi((state) => state.filters.values[column.key]);
   const toggleValue = useUi((state) => state.toggleValue);
+  const setLegendHover = useUi((state) => state.setLegendHover);
   const shown = useMemo(() => visibleCounts(column, tipVisible), [column, tipVisible]);
 
   const largest = Math.max(1, column.missing, ...column.counts);
@@ -31,7 +32,7 @@ export function Legend({ column, coloring, tipVisible }: Props) {
     ...coloring.order.map((code) => ({
       code,
       label: column.labels[code],
-      color: coloring.slotOfValue[code] < coloring.distinct ? coloring.colors[coloring.slotOfValue[code]] : OTHER_COLOR,
+      color: coloring.colors[coloring.slotOfValue[code]],
       total: column.counts[code],
       visible: shown.counts[code],
     })),
@@ -40,27 +41,29 @@ export function Legend({ column, coloring, tipVisible }: Props) {
           {
             code: MISSING,
             label: t("missingValue"),
-            color: MISSING_COLOR,
+            color: UNKNOWN_COLOR,
             total: column.missing,
             visible: shown.missing,
           },
         ]
       : []),
   ];
-  const firstOther = coloring.distinct < column.values.length ? coloring.distinct : -1;
 
   return (
     <div className="legend">
       <p className="hint">{t("legendHint")}</p>
       <ul className="legend__list">
-        {rows.map((row, index) => (
+        {rows.map((row) => (
           <li key={row.code}>
-            {index === firstOther && <p className="legend__divider">{t("otherValues")}</p>}
             <button
               type="button"
               className="legend__row"
               aria-pressed={selected?.includes(row.code) ?? false}
               onClick={() => toggleValue(column.key, row.code)}
+              onMouseEnter={() => setLegendHover(row.code)}
+              onMouseLeave={() => setLegendHover(null)}
+              onFocus={() => setLegendHover(row.code)}
+              onBlur={() => setLegendHover(null)}
             >
               <i className="legend__bar" style={{ width: `${(row.total / largest) * 100}%` }} />
               <i className="swatch" style={{ background: row.color }} />
@@ -71,6 +74,31 @@ export function Legend({ column, coloring, tipVisible }: Props) {
                   : `${formatNumber(lang, row.visible)} / ${formatNumber(lang, row.total)}`}
               </span>
             </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Chú giải của thang ngày: mỗi dòng một khoảng ngày (hai đầu mở ở dòng đầu và dòng cuối). Không phải bộ lọc. */
+/** Nhãn của một dòng thang ngày: "trước …" ở dòng đầu, "từ …" ở dòng cuối, "… – …" ở giữa. */
+export function rangeLabel(lang: Lang, legend: readonly LegendRange[], index: number): string {
+  const entry = legend[index];
+  if (index === 0) return translate(lang, "dateBefore", { date: isoDate(entry.to) });
+  if (index === legend.length - 1) return translate(lang, "dateAfter", { date: isoDate(entry.from) });
+  return translate(lang, "dateBetween", { from: isoDate(entry.from), to: isoDate(entry.to) });
+}
+
+export function TemporalLegend({ legend }: { legend: LegendRange[] }) {
+  const lang = useUi((state) => state.lang);
+  return (
+    <div className="legend">
+      <ul className="legend__list">
+        {legend.map((entry, index) => (
+          <li key={entry.value} className="legend__row legend__row--static">
+            <i className="swatch" style={{ background: entry.color }} />
+            <span className="legend__label">{rangeLabel(lang, legend, index)}</span>
           </li>
         ))}
       </ul>

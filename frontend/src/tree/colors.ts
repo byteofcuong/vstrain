@@ -1,27 +1,28 @@
 import type { Column } from "./columns";
+import { AUSPICE_COLORS } from "./palette";
 
 /**
- * Tám màu phân loại, theo đúng thứ tự đã qua kiểm tra tách biệt cho người mù màu (bảng màu tham chiếu của
- * quy trình dataviz, nền sáng #fcfcfb; kiểm bằng `validate_palette.js`: mọi mục đạt, ba màu có tương phản
- * dưới 3:1 nên giao diện luôn kèm chú giải và tooltip có chữ).
+ * Màu của các giá trị của một cột, như `calcColorScale` của Auspice (`src/util/colorScale.ts`):
+ * - cột có scale của workflow (`colors`): đúng màu đó, thứ tự của scale; giá trị ngoài scale xếp sau theo thứ tự
+ *   xuất hiện trong cây, mang dải xám (`createNonContinuousScaleFromProvidedScaleMap`);
+ * - cột boolean: hai màu (`booleanColorScale`);
+ * - cột khác: bảng `colors[n]` của Auspice, thứ tự như `sortedDomain` (genotype theo chữ, còn lại theo số node mang
+ *   giá trị, nhiều trước).
+ * Mỗi giá trị một màu: không gộp "Khác". Màu gắn với giá trị, tính một lần trên toàn bộ dataset, không đổi khi lọc.
  */
-export const PALETTE: readonly string[] = [
-  "#2a78d6",
-  "#eb6834",
-  "#1baf7a",
-  "#eda100",
-  "#e87ba4",
-  "#008300",
-  "#6250d6",
-  "#e34948",
-];
 
-/** Màu của các giá trị nằm ngoài tám giá trị được tô ("Khác"). */
-export const OTHER_COLOR = "#8a8d91";
+/** Màu của giá trị thiếu (`unknownColor` của Auspice). */
+export const UNKNOWN_COLOR = "#adb1b3";
+/** Hai đầu của dải xám cho giá trị ngoài scale. */
+const EXTRA_FROM = "#bdc3c6";
+const EXTRA_TO = "#868992";
+const TRUE_COLOR = "#4c90c0";
+const FALSE_COLOR = "#cbb742";
+const TRUE_VALUES = new Set(["true", "1", "yes"]);
 
 export interface Coloring {
   key: string;
-  /** Màu của từng mã vẽ: tám màu đầu của bảng, rồi tới màu "Khác" nếu có giá trị bị gộp. */
+  /** Màu của từng mã vẽ. */
   colors: string[];
   /** Mã vẽ của từng giá trị trong cột (chỉ số vào `colors`). */
   slotOfValue: Int32Array;
@@ -29,48 +30,96 @@ export interface Coloring {
   tipSlots: Int32Array;
   /** Mã vẽ của từng node, với cột có giá trị cho cả node trong; `null` với cột chỉ có ở tip. */
   nodeSlots: Int32Array | null;
-  /** Các giá trị theo thứ tự hiện trong chú giải: giá trị được tô trước, phần gộp vào "Khác" sau. */
+  /** Các giá trị theo thứ tự hiện trong chú giải. */
   order: number[];
-  /** Số giá trị có màu riêng. */
-  distinct: number;
 }
 
-/**
- * Gán màu cho các giá trị của một cột.
- *
- * Màu gắn với giá trị, tính một lần trên toàn bộ dataset, không tính lại khi lọc: lọc bớt mẫu không được làm
- * những giá trị còn lại đổi màu. Cột có nhiều hơn tám giá trị thì tám giá trị nhiều tip nhất có màu riêng,
- * phần còn lại chung một màu xám; không sinh thêm màu thứ chín.
- */
+function channel(color: string, index: number): number {
+  return parseInt(color.slice(1 + 2 * index, 3 + 2 * index), 16);
+}
+
+/** `n` màu từ `from` tới gần `to` (bước `1 / n`, như `scaleLinear().domain([0, n])` của `createListOfColors`). */
+function ramp(n: number, from: string, to: string): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const t = i / n;
+    const mixed = [0, 1, 2].map((c) => Math.round(channel(from, c) + (channel(to, c) - channel(from, c)) * t));
+    return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+  });
+}
+
+/** Mã của cột ở từng node theo thứ tự duyệt trước (cột theo tip: các tip theo thứ tự trong cây). */
+function codesInTreeOrder(column: Column): Int32Array {
+  return column.nodeCodes ?? column.tipCodes;
+}
+
+function legendOrder(column: Column): number[] {
+  const valueCount = column.values.length;
+  const all = Array.from({ length: valueCount }, (_, code) => code);
+  const codes = codesInTreeOrder(column);
+
+  if (column.colors) {
+    const index = new Map(column.values.map((value, code) => [value, code]));
+    const inScale = Object.keys(column.colors)
+      .map((value) => index.get(value))
+      .filter((code): code is number => code !== undefined);
+    const known = new Set(inScale);
+    const extras: number[] = [];
+    const seen = new Set<number>();
+    for (const code of codes) {
+      if (code >= 0 && !known.has(code) && !seen.has(code)) {
+        seen.add(code);
+        extras.push(code);
+      }
+    }
+    // Giá trị của cột không xuất hiện ở node nào (không có trong dữ liệu publish) vẫn có chỗ, ở cuối.
+    return [...inScale, ...extras, ...all.filter((code) => !known.has(code) && !seen.has(code))];
+  }
+  if (column.key === "clade") {
+    return all.sort((a, b) => (column.values[a] < column.values[b] ? -1 : column.values[a] > column.values[b] ? 1 : 0));
+  }
+  const counts = new Int32Array(valueCount);
+  for (const code of codes) if (code >= 0) counts[code]++;
+  return all.sort(
+    (a, b) =>
+      counts[b] - counts[a] || (column.values[a] < column.values[b] ? -1 : column.values[a] > column.values[b] ? 1 : 0),
+  );
+}
+
 export function colorize(column: Column): Coloring {
   const valueCount = column.values.length;
-  const byCount = Array.from({ length: valueCount }, (_, code) => code).sort(
-    (a, b) => column.counts[b] - column.counts[a] || a - b,
-  );
-  const distinct = Math.min(valueCount, PALETTE.length);
-  // Ít giá trị: giữ thứ tự của cột (genotype I, II, III đọc theo thứ tự). Nhiều giá trị: theo số tip.
-  const coloured = valueCount <= PALETTE.length ? byCount.slice().sort((a, b) => a - b) : byCount.slice(0, distinct);
-  const others = valueCount <= PALETTE.length ? [] : byCount.slice(distinct);
+  const order = legendOrder(column);
+  const colors = new Array<string>(valueCount);
 
-  const slotOfValue = new Int32Array(valueCount).fill(distinct);
-  coloured.forEach((code, slot) => {
-    slotOfValue[code] = slot;
-  });
-  const colors = PALETTE.slice(0, distinct);
-  if (others.length > 0) colors.push(OTHER_COLOR);
+  if (column.type === "boolean") {
+    column.values.forEach((value, code) => {
+      colors[code] = TRUE_VALUES.has(value.toLowerCase()) ? TRUE_COLOR : FALSE_COLOR;
+    });
+  } else if (column.colors) {
+    const scale = column.colors;
+    const extras = order.filter((code) => !(column.values[code] in scale));
+    const greys = ramp(extras.length, EXTRA_FROM, EXTRA_TO);
+    extras.forEach((code, rank) => {
+      colors[code] = greys[rank];
+    });
+    column.values.forEach((value, code) => {
+      if (value in scale) colors[code] = scale[value];
+    });
+  } else {
+    const palette =
+      valueCount < AUSPICE_COLORS.length ? AUSPICE_COLORS[valueCount] : AUSPICE_COLORS[AUSPICE_COLORS.length - 1];
+    order.forEach((code, rank) => {
+      colors[code] = palette[rank % palette.length];
+    });
+  }
 
-  const slots = (codes: Int32Array): Int32Array => {
-    const out = new Int32Array(codes.length);
-    for (let i = 0; i < codes.length; i++) out[i] = codes[i] < 0 ? -1 : slotOfValue[codes[i]];
-    return out;
-  };
+  // Mỗi giá trị là một mã vẽ: mã vẽ trùng mã của cột.
+  const slotOfValue = Int32Array.from({ length: valueCount }, (_, code) => code);
   return {
     key: column.key,
     colors,
     slotOfValue,
-    tipSlots: slots(column.tipCodes),
-    nodeSlots: column.nodeCodes ? slots(column.nodeCodes) : null,
-    order: [...coloured, ...others],
-    distinct,
+    tipSlots: Int32Array.from(column.tipCodes),
+    nodeSlots: column.nodeCodes ? Int32Array.from(column.nodeCodes) : null,
+    order,
   };
 }

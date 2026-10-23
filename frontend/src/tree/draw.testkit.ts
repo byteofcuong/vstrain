@@ -21,6 +21,17 @@ export interface Line {
   x1: number;
   y1: number;
   style: string;
+  /** Độ dày và độ mờ lúc `stroke`. */
+  width: number;
+  alpha: number;
+}
+
+export interface Text {
+  text: string;
+  x: number;
+  y: number;
+  font: string;
+  align: CanvasTextAlign;
 }
 
 export interface Arc {
@@ -31,6 +42,7 @@ export interface Arc {
   from: number;
   to: number;
   style: string;
+  width: number;
   /** Cung được vẽ nét (nhánh) hay được tô (tip). */
   kind: "stroke" | "fill";
 }
@@ -48,6 +60,7 @@ export class Recorder implements Surface {
   fillStyle: string | CanvasGradient | CanvasPattern = "";
   strokeStyle: string | CanvasGradient | CanvasPattern = "";
   lineWidth = 1;
+  globalAlpha = 1;
   lineCap: CanvasLineCap = "butt";
   font = "";
   textAlign: CanvasTextAlign = "start";
@@ -56,8 +69,9 @@ export class Recorder implements Surface {
   lines: Line[] = [];
   arcs: Arc[] = [];
   rects: Rect[] = [];
-  private pendingLines: Omit<Line, "style">[] = [];
-  private pendingArcs: Omit<Arc, "style" | "kind">[] = [];
+  texts: Text[] = [];
+  private pendingLines: Omit<Line, "style" | "width" | "alpha">[] = [];
+  private pendingArcs: Omit<Arc, "style" | "kind" | "width">[] = [];
   private at: [number, number] = [0, 0];
 
   beginPath(): void {
@@ -76,17 +90,21 @@ export class Recorder implements Surface {
   }
   stroke(): void {
     const style = String(this.strokeStyle);
-    this.lines.push(...this.pendingLines.map((line) => ({ ...line, style })));
-    this.arcs.push(...this.pendingArcs.map((arc) => ({ ...arc, style, kind: "stroke" as const })));
+    const width = this.lineWidth;
+    const alpha = this.globalAlpha;
+    this.lines.push(...this.pendingLines.map((line) => ({ ...line, style, width, alpha })));
+    this.arcs.push(...this.pendingArcs.map((arc) => ({ ...arc, style, width, kind: "stroke" as const })));
   }
   fill(): void {
     const style = String(this.fillStyle);
-    this.arcs.push(...this.pendingArcs.map((arc) => ({ ...arc, style, kind: "fill" as const })));
+    this.arcs.push(...this.pendingArcs.map((arc) => ({ ...arc, style, width: 0, kind: "fill" as const })));
   }
   fillRect(x: number, y: number, width: number, height: number): void {
     this.rects.push({ x, y, width, height, style: String(this.fillStyle) });
   }
-  fillText(): void {}
+  fillText(text: string, x: number, y: number): void {
+    this.texts.push({ text, x, y, font: this.font, align: this.textAlign });
+  }
 }
 
 /** Một cảnh trong đó cây phủ đúng hình vuông [0, size] × [0, size], mọi tip đều hiện, không tô màu. */
@@ -108,6 +126,11 @@ export function scene(tree: Tree, layout: Layout, size: number, overrides: Parti
     hoverTip: -1,
     selectedTip: -1,
     guides: null,
+    showConfidence: false,
+    branchLabels: null,
+    branchLabelKind: "clade",
+    tipLabels: null,
+    emphasisCode: null,
     ...overrides,
   };
 }

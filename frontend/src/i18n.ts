@@ -47,7 +47,6 @@ const MESSAGES = {
     vi: "Bấm vào một giá trị để chỉ xem các mẫu mang giá trị đó.",
     en: "Select a value to show only the samples that have it.",
   },
-  otherValues: { vi: "Giá trị khác", en: "Other values" },
   missingValue: { vi: "Không có thông tin", en: "No information" },
   columnLoadFailed: {
     vi: "Không tải được dữ liệu của cột này. Cây vẫn dùng được.",
@@ -73,9 +72,77 @@ const MESSAGES = {
   zoomIn: { vi: "Phóng to", en: "Zoom in" },
   zoomOut: { vi: "Thu nhỏ", en: "Zoom out" },
   zoomReset: { vi: "Xem cả cây", en: "Show whole tree" },
+  zoomToFiltered: { vi: "Phóng vào phần đang lọc", en: "Zoom to filtered samples" },
+  branchLabels: { vi: "Nhãn nhánh", en: "Branch labels" },
+  branchLabelClade: { vi: "Clade", en: "Clade" },
+  branchLabelAa: { vi: "Đột biến aa", en: "AA mutations" },
+  labelNone: { vi: "Không", en: "None" },
+  tipLabels: { vi: "Nhãn mẫu (khi phóng đủ lớn)", en: "Sample labels (when zoomed in)" },
+  tipLabelName: { vi: "Tên mẫu", en: "Sample name" },
+  dateConfidence: { vi: "Khoảng tin cậy của ngày", en: "Date confidence" },
+  shown: { vi: "Hiện", en: "Show" },
+  hidden: { vi: "Ẩn", en: "Hide" },
+  branch: { vi: "Nhánh", en: "Branch" },
+  descendants: { vi: "{count} mẫu dưới nhánh", en: "{count} samples below" },
+  descendantsFiltered: {
+    vi: "{shown} / {count} mẫu dưới nhánh đang hiện",
+    en: "{shown} of {count} samples below shown",
+  },
+  inferredDateCi: {
+    vi: "Ngày suy luận: {date} (95%: {from} – {to})",
+    en: "Inferred date: {date} (95%: {from} – {to})",
+  },
+  inferredDateOnly: { vi: "Ngày suy luận: {date}", en: "Inferred date: {date}" },
+  divergenceValue: { vi: "Độ phân kỳ: {value}", en: "Divergence: {value}" },
+  confidencePercent: { vi: "{value} ({percent}% tin cậy)", en: "{value} ({percent}% confidence)" },
+  loadingMutations: { vi: "Đang tải đột biến…", en: "Loading mutations…" },
+  mutationsFailed: { vi: "Không tải được đột biến", en: "Could not load mutations" },
+  noMutations: { vi: "Không có đột biến trên nhánh", en: "No mutations on this branch" },
+  ntUnique: { vi: "Đột biến nt", en: "Nucleotide mutations" },
+  ntHomoplasies: { vi: "Đột biến nt lặp lại (homoplasy)", en: "Homoplasic mutations" },
+  reversionsToRoot: { vi: "Trở về gốc", en: "Reversions to root" },
+  gapsValue: { vi: "Gap: {regions} vùng, {bases} bp", en: "Gaps: {regions} regions, {bases} bp" },
+  nsValue: { vi: "N: {regions} vùng, {bases} bp", en: "Ns: {regions} regions, {bases} bp" },
+  undeletionsValue: { vi: "Undeletion: {regions} vùng, {bases} bp", en: "Undeletions: {regions} regions, {bases} bp" },
+  aaMutations: { vi: "Đột biến aa", en: "AA mutations" },
+  moreCount: { vi: "+ {count} nữa", en: "+ {count} more" },
+  tipChanges: { vi: "So với gốc cây: {nt} nt, {aa} aa", en: "Changes from the root: {nt} nt, {aa} aa" },
+  mutationsFromRoot: { vi: "Đột biến so với gốc cây", en: "Mutations from the root" },
+  changesKind: { vi: "thay đổi", en: "changes" },
+  reversionsKind: { vi: "trở về gốc", en: "reversions to root" },
+  gapsKind: { vi: "gap", en: "gaps" },
+  nsKind: { vi: "N", en: "Ns" },
+  authors: { vi: "Tác giả", en: "Authors" },
+  filterByTrait: { vi: "Lọc theo thuộc tính", en: "Filter by trait" },
+  dateColoring: { vi: "Ngày (trên cây)", en: "Date (on the tree)" },
+  dateBefore: { vi: "trước {date}", en: "before {date}" },
+  dateAfter: { vi: "từ {date}", en: "from {date}" },
+  dateBetween: { vi: "{from} – {to}", en: "{from} – {to}" },
+  frequencies: { vi: "Tần suất", en: "Frequencies" },
+  frequenciesTitle: { vi: "Tần suất theo thời gian", en: "Frequencies over time" },
+  frequenciesBy: { vi: "Theo {title}", en: "By {title}" },
+  frequenciesOf: { vi: "Tần suất theo thời gian, theo {title}", en: "Frequencies over time, by {title}" },
+  frequencyScope: { vi: "Tính trên", en: "Count" },
+  frequencyHome: { vi: "Mẫu Việt Nam", en: "Samples from Vietnam" },
+  frequencyAll: { vi: "Toàn bộ", en: "All samples" },
+  frequenciesLoading: { vi: "Đang tải tần suất…", en: "Loading frequencies…" },
+  frequenciesFailed: { vi: "Không tải được tần suất.", en: "The frequencies could not be loaded." },
+  frequenciesNone: { vi: "Bản dựng này không có dữ liệu tần suất.", en: "This build has no frequency data." },
+  frequenciesEmpty: {
+    vi: "Không có mẫu nào đang hiện trong phạm vi này.",
+    en: "No sample in this scope is shown.",
+  },
+  frequenciesUnassigned: { vi: "Chưa gán", en: "Unassigned" },
+  frequenciesMore: { vi: "+{count} giá trị khác", en: "+{count} more values" },
+  frequenciesNote: {
+    vi: "Ước lượng của workflow (augur frequencies) trên {count} mẫu đang hiện, chuẩn hoá về 100% ở mỗi mốc.",
+    en: "Estimated by the workflow (augur frequencies) from the {count} samples shown, normalised to 100% at each point.",
+  },
+  filterValueSearch: { vi: "Tìm giá trị…", en: "Find a value…" },
+  institution: { vi: "Cơ sở", en: "Institution" },
   treeHelp: {
-    vi: "Lăn chuột để phóng theo chiều dọc, giữ Shift để phóng theo trục; kéo để di chuyển; bấm vào một mẫu để xem chi tiết.",
-    en: "Scroll to zoom vertically, hold Shift to zoom along the axis; drag to move; select a sample to see its details.",
+    vi: "Lăn chuột để phóng theo chiều dọc, giữ Shift để phóng theo trục; kéo để di chuyển; bấm vào một mẫu để xem chi tiết; bấm vào một nhánh để phóng vào cụm của nó, Esc để lùi lại.",
+    en: "Scroll to zoom vertically, hold Shift to zoom along the axis; drag to move; select a sample to see its details; select a branch to zoom into its clade, Esc to go back.",
   },
   treeLabel: { vi: "Cây phát sinh loài của {title}", en: "Phylogenetic tree of {title}" },
 
@@ -693,6 +760,15 @@ export type MessageKey = keyof typeof MESSAGES;
 /** Số theo cách viết của từng ngôn ngữ: 1.964 trong tiếng Việt, 1,964 trong tiếng Anh. */
 export function formatNumber(lang: Lang, value: number): string {
   return new Intl.NumberFormat(lang === "vi" ? "vi-VN" : "en-GB").format(value);
+}
+
+/** Tỉ lệ (0–1) dưới dạng phần trăm: 42,5% trong tiếng Việt, 42.5% trong tiếng Anh. */
+export function formatPercent(lang: Lang, value: number, digits: number): string {
+  return new Intl.NumberFormat(lang === "vi" ? "vi-VN" : "en-GB", {
+    style: "percent",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
 }
 
 export function translate(lang: Lang, key: MessageKey, values: Record<string, string | number> = {}): string {

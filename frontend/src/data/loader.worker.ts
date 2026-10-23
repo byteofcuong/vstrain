@@ -12,7 +12,9 @@ import {
   fetchJson,
   fileUrl,
   loadColumn,
+  loadFrequencies,
   loadManifest,
+  loadMutations,
   loadTips,
   treeBuffers,
   type Manifest,
@@ -56,10 +58,25 @@ async function column(key: string): Promise<void> {
   reply({ type: "column", key, column: loaded }, columnBuffers(loaded));
 }
 
+async function mutations(): Promise<void> {
+  if (!manifest || !shape) throw new Error("No dataset is open");
+  reply({ type: "mutations", mutations: await loadMutations(fetchJson, manifestUrl, manifest, shape.nodeCount) });
+}
+
+async function frequencies(): Promise<void> {
+  if (!manifest || !shape) throw new Error("No dataset is open");
+  const loaded = await loadFrequencies(fetchJson, manifestUrl, manifest, shape.tipCount);
+  reply({ type: "frequencies", frequencies: loaded }, loaded ? [loaded.pivots.buffer, loaded.values.buffer] : []);
+}
+
 self.onmessage = (event: MessageEvent<Request>) => {
   const request = event.data;
   if (request.type === "open") {
     open(request.manifestUrl).catch((error) => reply({ type: "error", about: "dataset", message: text(error) }));
+  } else if (request.type === "mutations") {
+    mutations().catch((error) => reply({ type: "error", about: "mutations", message: text(error) }));
+  } else if (request.type === "frequencies") {
+    frequencies().catch((error) => reply({ type: "error", about: "frequencies", message: text(error) }));
   } else {
     column(request.key).catch((error) =>
       reply({ type: "error", about: "column", key: request.key, message: text(error) }),

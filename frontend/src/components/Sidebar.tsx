@@ -8,9 +8,12 @@ import type { Column } from "../tree/columns";
 import { isoDate } from "../tree/dates";
 import { hasFilters, MISSING } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
+import type { BranchLabel } from "../state/store";
 import type { Tree } from "../tree/parse";
 import { Choice } from "./Choice";
-import { Legend } from "./Legend";
+import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
+import { Legend, TemporalLegend } from "./Legend";
+import { NUM_DATE, type TemporalColoring } from "../tree/temporal";
 import { Search } from "./Search";
 
 interface Props {
@@ -31,6 +34,8 @@ interface Props {
   mapAvailable: boolean;
   /** Các tip tạm của dataset: có bao nhiêu, có tải được không, và có đang bị bộ lọc che hết không. */
   provisional: { failed: boolean; total: number; filteredOut: boolean; onRetry(): void };
+  /** Yêu cầu tải một cột (khi người xem chọn nó trong bảng lọc). */
+  onNeedColumn(key: string): void;
 }
 
 export function Sidebar({
@@ -47,11 +52,13 @@ export function Sidebar({
   map,
   mapAvailable,
   provisional,
+  onNeedColumn,
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const ui = useUi();
   const colorId = useId();
+  const tipLabelId = useId();
   const fromId = useId();
   const toId = useId();
 
@@ -68,6 +75,16 @@ export function Sidebar({
   }, [tree]);
 
   const { dateFrom, dateTo } = ui.filters;
+  // Cột từ điển đã tải (và tác giả), để ô tìm kiếm tìm theo giá trị; cùng tên của chúng.
+  const searchColumns = useMemo(() => [...columns.values()], [columns]);
+  const titles = useMemo(
+    () =>
+      new Map([
+        ...manifest.columns.map((column): [string, string] => [column.key, column.title[lang]]),
+        [AUTHORS_KEY, t("authors")] as [string, string],
+      ]),
+    [manifest, lang, t],
+  );
 
   const filtered = Object.entries(ui.filters.values).filter(([, codes]) => codes.length > 0);
   const area = ui.filters.area;
@@ -101,7 +118,7 @@ export function Sidebar({
             {filtered.map(([key, codes]) => {
               const info = manifest.columns.find((column) => column.key === key);
               const column = columns.get(key);
-              const title = info?.title[lang] ?? key;
+              const title = info?.title[lang] ?? (key === AUTHORS_KEY ? t("authors") : key);
               const names = codes.map((code) =>
                 code === MISSING ? t("missingValue") : (column?.labels[code] ?? String(code)),
               );
@@ -125,7 +142,7 @@ export function Sidebar({
       </div>
 
       <section>
-        <Search tips={tips} />
+        <Search tips={tips} columns={searchColumns} titles={titles} />
       </section>
 
       <section>
@@ -137,6 +154,7 @@ export function Sidebar({
               {column.title[lang]}
             </option>
           ))}
+          <option value={NUM_DATE}>{t("dateColoring")}</option>
         </select>
         {colorError && (
           <div className="notice" role="alert">
@@ -148,6 +166,9 @@ export function Sidebar({
         )}
         {ui.colorKey !== null && !colorError && (!colorColumn || !coloring) && <p className="hint">{t("loading")}</p>}
         {colorColumn && coloring && <Legend column={colorColumn} coloring={coloring} tipVisible={tipVisible} />}
+        {ui.colorKey === NUM_DATE && coloring && "legend" in coloring && (
+          <TemporalLegend legend={(coloring as TemporalColoring).legend} />
+        )}
       </section>
 
       <section>
@@ -177,6 +198,8 @@ export function Sidebar({
           </div>
         </fieldset>
       </section>
+
+      <FilterPanel manifest={manifest} columns={columns} tipVisible={tipVisible} onNeedColumn={onNeedColumn} />
 
       {(provisional.failed || provisional.total > 0) && (
         <section className="provisional">
@@ -230,6 +253,43 @@ export function Sidebar({
           ]}
           onChange={ui.setAxis}
         />
+        {(tree.branchLabels.clade.length > 0 || tree.branchLabels.aa.length > 0) && ui.layout === "rect" && (
+          <Choice<BranchLabel>
+            legend={t("branchLabels")}
+            value={ui.branchLabel}
+            options={[
+              ...(tree.branchLabels.clade.length > 0
+                ? [["clade", t("branchLabelClade")] as [BranchLabel, string]]
+                : []),
+              ...(tree.branchLabels.aa.length > 0 ? [["aa", t("branchLabelAa")] as [BranchLabel, string]] : []),
+              ["none", t("labelNone")],
+            ]}
+            onChange={ui.setBranchLabel}
+          />
+        )}
+        {ui.layout === "rect" && ui.axis === "time" && (
+          <Choice<"shown" | "hidden">
+            legend={t("dateConfidence")}
+            value={ui.showConfidence ? "shown" : "hidden"}
+            options={[
+              ["shown", t("shown")],
+              ["hidden", t("hidden")],
+            ]}
+            onChange={(value) => ui.setShowConfidence(value === "shown")}
+          />
+        )}
+        <div className="sidebar__select">
+          <label htmlFor={tipLabelId}>{t("tipLabels")}</label>
+          <select id={tipLabelId} value={ui.tipLabel} onChange={(event) => ui.setTipLabel(event.target.value)}>
+            <option value="name">{t("tipLabelName")}</option>
+            {manifest.columns.map((column) => (
+              <option key={column.key} value={column.key}>
+                {column.title[lang]}
+              </option>
+            ))}
+            <option value="none">{t("labelNone")}</option>
+          </select>
+        </div>
         {mapAvailable && (
           <Choice<"shown" | "hidden">
             legend={t("map")}
@@ -241,6 +301,15 @@ export function Sidebar({
             onChange={(value) => ui.setMapOpen(value === "shown")}
           />
         )}
+        <Choice<"shown" | "hidden">
+          legend={t("frequencies")}
+          value={ui.frequenciesOpen ? "shown" : "hidden"}
+          options={[
+            ["shown", t("mapShown")],
+            ["hidden", t("mapHidden")],
+          ]}
+          onChange={(value) => ui.setFrequenciesOpen(value === "shown")}
+        />
       </section>
     </aside>
   );

@@ -1,0 +1,286 @@
+import { describe, expect, it } from "vitest";
+
+import { branchWidths, TIP_RADIUS, TIP_RADIUS_EMPHASIS } from "./draw";
+import { draw, scene, type Line } from "./draw.testkit";
+import { randomTree, smallTree } from "./fixtures";
+import { parseTree } from "./parse";
+
+/**
+ * Cỡ tip, độ dày nhánh, thanh CI và nhãn như Auspice (`specs/SPEC-viewer-cum-dich.md`). Cây nhỏ của `fixtures.ts`:
+ * 0 gốc → 1 A (a1, a2), 4 B (b1, b2, b3); trong cảnh 100 × 100 pixel, A ở (50, 12,5), B ở (25, 75).
+ */
+const tree = parseTree(smallTree());
+const close = (value: number) => Math.round(value * 1000) / 1000;
+const auspiceWidth = (n: number, total: number) => 1 + 9 * Math.sqrt((n + 5) / (total + 5));
+
+describe("độ dày nhánh như Auspice", () => {
+  it("theo số tip đang hiện dưới mỗi node, so với cả cây", () => {
+    const widths = branchWidths(tree, new Uint8Array(5).fill(1));
+
+    expect(close(widths[0])).toBe(close(auspiceWidth(5, 5))); // gốc: 10 px
+    expect(close(widths[1])).toBe(close(auspiceWidth(2, 5))); // A
+    expect(close(widths[4])).toBe(close(auspiceWidth(3, 5))); // B
+    expect(close(widths[2])).toBe(close(auspiceWidth(1, 5))); // tip
+  });
+
+  it("đổi theo bộ lọc; nhánh không dẫn tới tip nào đang hiện dày 0,5 px", () => {
+    // Chỉ a2 qua bộ lọc: gốc, A và a2 đều có đúng một tip đang hiện, tức cả cây đang hiện.
+    const widths = branchWidths(tree, Uint8Array.from([0, 1, 0, 0, 0]));
+
+    expect([widths[0], widths[1], widths[3]].map(close)).toEqual([10, 10, 10]);
+    expect([widths[2], widths[4], widths[5]]).toEqual([0.5, 0.5, 0.5]);
+  });
+
+  it("không tip nào đang hiện thì mọi nhánh mỏng", () => {
+    expect(Array.from(branchWidths(tree, new Uint8Array(5)))).toEqual(new Array(8).fill(0.5));
+  });
+
+  it("nét vẽ mang độ dày của node, làm tròn tới 0,5 px; đoạn nối mang độ dày của node trong", () => {
+    const { recorder } = draw(scene(tree, "rect", 100));
+    const widthAt = (x0: number, y0: number, x1: number, y1: number) =>
+      recorder.lines.find(
+        (line) => close(line.x0) === x0 && close(line.y0) === y0 && close(line.x1) === x1 && close(line.y1) === y1,
+      )?.width;
+    const rounded = (n: number) => Math.round(auspiceWidth(n, 5) * 2) / 2;
+
+    expect(widthAt(0, 12.5, 50, 12.5)).toBe(rounded(2)); // thân của A
+    expect(widthAt(50, 0, 75, 0)).toBe(rounded(1)); // thân của a1
+    expect(widthAt(0, 12.5, 0, 75)).toBe(rounded(5)); // đoạn nối của gốc
+    expect(widthAt(50, 0, 50, 25)).toBe(rounded(2)); // đoạn nối của A
+  });
+
+  it("nhánh mờ dày 0,5 px", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { tipVisible: Uint8Array.from([0, 1, 0, 0, 0]) }));
+
+    const muted = recorder.lines.filter((line) => line.style === "muted");
+    expect(muted.length).toBeGreaterThan(0);
+    expect(new Set(muted.map((line) => line.width))).toEqual(new Set([0.5]));
+  });
+});
+
+describe("cỡ tip như Auspice", () => {
+  it("mọi tip bán kính 4 px, ở bất kỳ mức phóng nào", () => {
+    for (const size of [100, 400, 4000]) {
+      const { recorder } = draw(scene(tree, "rect", size));
+      const tips = recorder.arcs.filter((arc) => arc.kind === "fill");
+      expect(tips).toHaveLength(5);
+      expect(new Set(tips.map((arc) => arc.radius))).toEqual(new Set([TIP_RADIUS]));
+    }
+    expect(TIP_RADIUS).toBe(4);
+  });
+
+  it("tip được rê chuột hay được chọn vẽ lại với bán kính 7 px, trong màu của nó, kèm viền", () => {
+    const tipCodes = Int32Array.from([0, 1, 0, -1, 1]);
+    const { recorder } = draw(
+      scene(tree, "rect", 400, { tipCodes, colors: ["red", "blue"], hoverTip: 1, selectedTip: 3 }),
+    );
+
+    const big = recorder.arcs.filter((arc) => arc.kind === "fill" && arc.radius === TIP_RADIUS_EMPHASIS);
+    expect(big.map((arc) => arc.style).sort()).toEqual(["blue", "missing"]);
+    const rings = recorder.arcs.filter((arc) => arc.kind === "stroke" && arc.style === "highlight");
+    expect(rings).toHaveLength(2);
+    expect(TIP_RADIUS_EMPHASIS).toBe(7);
+  });
+
+  it("tip trùng ô 2 × 2 pixel chỉ vẽ một lần, nên cây lớn không vẽ quá số ô", () => {
+    const big = parseTree(randomTree(20000, 5));
+    const { stats } = draw(scene(big, "rect", 300));
+
+    expect(stats.tipsVisible).toBe(20000);
+    expect(stats.tipsDrawn).toBeLessThanOrEqual(151 * 151);
+    expect(stats.tipsDrawn).toBeGreaterThan(0);
+  });
+});
+
+describe("rê chuột vào legend", () => {
+  it("mọi tip đang hiện mang giá trị đó được vẽ to 7 px, trong màu của chúng", () => {
+    const tipCodes = Int32Array.from([0, 1, 1, -1, 1]);
+    const { recorder } = draw(
+      scene(tree, "rect", 400, {
+        tipCodes,
+        colors: ["red", "blue"],
+        emphasisCode: 1,
+        tipVisible: Uint8Array.from([1, 1, 1, 1, 0]),
+      }),
+    );
+
+    const big = recorder.arcs.filter((arc) => arc.kind === "fill" && arc.radius === TIP_RADIUS_EMPHASIS);
+    // a2, b1 mang mã 1 và đang hiện; b3 mang mã 1 nhưng bị lọc ra.
+    expect(big.map((arc) => arc.style)).toEqual(["blue", "blue"]);
+  });
+
+  it("không có giá trị nào được rê chuột thì không tip nào to", () => {
+    const { recorder } = draw(
+      scene(tree, "rect", 400, { tipCodes: Int32Array.from([0, 1, 1, -1, 1]), colors: ["red", "blue"] }),
+    );
+
+    expect(recorder.arcs.filter((arc) => arc.radius === TIP_RADIUS_EMPHASIS)).toEqual([]);
+  });
+});
+
+describe("thanh CI", () => {
+  const ci = (lines: Line[]) => lines.filter((line) => line.alpha === 0.5);
+
+  it("đoạn ngang từ cận dưới tới cận trên của ngày, ở hàng của node, độ mờ 0,5, dày như Auspice", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { showConfidence: true }));
+
+    // Trục thời gian 2000–2020 trên 100 px: một năm là 5 px. Tip có cận dưới bằng cận trên nên không có thanh.
+    const bars = ci(recorder.lines).map((line) => [
+      close(Math.min(line.x0, line.x1)),
+      close(Math.max(line.x0, line.x1)),
+      close(line.y0),
+      line.width,
+    ]);
+    const confidenceWidth = (n: number) => {
+      const width = Math.round(auspiceWidth(n, 5) * 2) / 2;
+      return width === 1 ? 0 : width > 6 ? width + 6 : width * 2;
+    };
+    expect(bars.sort((a, b) => a[2] - b[2])).toEqual([
+      [45, 55, 12.5, confidenceWidth(2)], // A: 2009–2011
+      [-10, 10, 43.75, confidenceWidth(5)], // gốc: 1998–2002
+      [20, 30, 75, confidenceWidth(3)], // B: 2004–2006
+    ]);
+  });
+
+  it("không vẽ khi tắt, ở bố cục toả tròn, hay ở trục phân kỳ", () => {
+    expect(ci(draw(scene(tree, "rect", 100)).recorder.lines)).toEqual([]);
+    expect(ci(draw(scene(tree, "radial", 100, { showConfidence: true })).recorder.lines)).toEqual([]);
+    const divergence = scene(tree, "rect", 100, { showConfidence: true });
+    divergence.positions = { ...divergence.positions, axis: "div" };
+    expect(ci(draw(divergence).recorder.lines)).toEqual([]);
+  });
+
+  it("node bị lọc ra không có thanh", () => {
+    const { recorder } = draw(
+      scene(tree, "rect", 100, { showConfidence: true, tipVisible: Uint8Array.from([1, 1, 0, 0, 0]) }),
+    );
+
+    expect(ci(recorder.lines).map((line) => close(line.y0))).not.toContain(75); // B
+  });
+});
+
+describe("nhãn nhánh", () => {
+  const labels: [number, string][] = [
+    [0, "gốc"],
+    [1, "1I"],
+    [5, "nhỏ"],
+  ];
+
+  it("căn phải, cách đầu cuối của nhánh 5 px về trái và 5 px lên trên; clade 14 px đậm", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { branchLabels: labels }));
+    const a = recorder.texts.find((text) => text.text === "1I");
+
+    expect(a).toMatchObject({ x: 45, y: 7.5, align: "right" });
+    expect(a!.font).toMatch(/^700 14px /);
+  });
+
+  it("chỉ hiện ở nhánh có hơn 3% số tip đang hiện trong khung nhìn; gốc chứa mọi tip nên nhãn của nó luôn hiện", () => {
+    // 40 tip, một nhãn trên một tip (1 tip = 2,5% < 3%) và một trên cụm hai tip (5%).
+    const big = parseTree(randomTree(40, 2));
+    const tip = big.tipNode[0];
+    const pair = big.parent[big.tipNode[0]];
+    // Lề 20 px như canvas thật, để nhãn của các nhánh gần gốc không rơi ra ngoài mép.
+    const padded = { view: { scaleX: 400, scaleY: 400, offsetX: 20, offsetY: 20 }, width: 440, height: 440 };
+    const shown = (kind: "clade" | "aa") =>
+      draw(
+        scene(big, "rect", 400, {
+          ...padded,
+          branchLabelKind: kind,
+          branchLabels: [
+            [0, "R"],
+            [tip, "T"],
+            [pair, "P"],
+          ],
+        }),
+      ).recorder.texts.map((text) => text.text);
+
+    expect(shown("clade").sort()).toEqual(["P", "R"]);
+    // Nhãn aa không có ngoại lệ cho gốc; gốc có mọi tip nên vẫn hiện theo quy tắc 3%.
+    expect(shown("aa").sort()).toEqual(["P", "R"]);
+    const aa = draw(scene(big, "rect", 400, { ...padded, branchLabelKind: "aa", branchLabels: [[pair, "E: K5R"]] }))
+      .recorder.texts[0];
+    expect(aa.font).toMatch(/^500 10px /);
+  });
+
+  it("không tip nào trong khung nhìn: ngưỡng 3% của 0 là 0, nên nhãn của nhánh đang hiện vẫn hiện (như Auspice)", () => {
+    // Gốc ở x = 30 trong khung rộng 40 px; mọi tip ở x ≥ 55, ngoài khung.
+    const aside = { view: { scaleX: 100, scaleY: 100, offsetX: 30, offsetY: 0 }, width: 40, height: 101 };
+    for (const kind of ["clade", "aa"] as const) {
+      const { recorder } = draw(
+        scene(tree, "rect", 100, { ...aside, branchLabelKind: kind, branchLabels: [[0, "gốc"]] }),
+      );
+      expect(
+        recorder.texts.map((text) => text.text),
+        kind,
+      ).toEqual(["gốc"]);
+    }
+  });
+
+  it("ngưỡng 3% tính trên số tip đang hiện trong khung nhìn, không trên cả cây", () => {
+    // 400 tip; phóng để khung nhìn cao khoảng 20 hàng, quanh cụm hai tip nằm cao nhất trong cây: cụm đó là 0,5% của
+    // cây nhưng khoảng 10% của khung nhìn.
+    const big = parseTree(randomTree(400, 2));
+    let pair = -1;
+    for (let i = 1; i < big.nodeCount; i++) {
+      if (big.descendants[i] === 2 && (pair < 0 || big.order[i] < big.order[pair])) pair = i;
+    }
+    const y = big.order[pair] / (big.tipCount - 1);
+    const zoomed = {
+      view: { scaleX: 400, scaleY: 4000, offsetX: 20, offsetY: 100 - y * 4000 },
+      width: 440,
+      height: 200,
+    };
+
+    const { recorder, stats } = draw(scene(big, "rect", 400, { ...zoomed, branchLabels: [[pair, "P"]] }));
+
+    expect(stats.tipsDrawn).toBeLessThan(30);
+    expect(recorder.texts.map((text) => text.text)).toEqual(["P"]);
+  });
+
+  it("mọi tip bị lọc ra thì không còn nhãn nào, kể cả ở gốc", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { branchLabels: labels, tipVisible: new Uint8Array(5) }));
+
+    expect(recorder.texts).toEqual([]);
+  });
+
+  it("nhánh bị lọc ra không có nhãn; bố cục toả tròn không vẽ nhãn nhánh", () => {
+    const filtered = draw(
+      scene(tree, "rect", 100, { branchLabels: labels, tipVisible: Uint8Array.from([0, 0, 1, 1, 1]) }),
+    );
+    expect(filtered.recorder.texts.map((text) => text.text)).not.toContain("1I");
+    expect(draw(scene(tree, "radial", 100, { branchLabels: labels })).recorder.texts).toEqual([]);
+  });
+});
+
+describe("nhãn tip", () => {
+  const names = ["a1", "a2", "b1", "b2", null];
+
+  it("khi ít hơn 75 tip đang hiện trong khung nhìn: chữ cách tip 8 px, cỡ theo số tip trong khung nhìn", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { tipLabels: names }));
+
+    // a1 ở (75, 0). Tip không có nhãn (b3) không có chữ.
+    expect(recorder.texts.map((text) => text.text).sort()).toEqual(["a1", "a2", "b1", "b2"]);
+    expect(recorder.texts.find((text) => text.text === "a1")).toMatchObject({ x: 83, y: 0, align: "left" });
+    expect(recorder.texts[0].font).toMatch(/^12px /); // dưới 25 tip
+  });
+
+  it("cỡ 10 px dưới 50 tip, 8 px dưới 75, không vẽ từ 75 tip", () => {
+    const fontWith = (tipCount: number) => {
+      const big = parseTree(randomTree(tipCount, 4));
+      const texts = draw(scene(big, "rect", 4000, { tipLabels: big.tipNames })).recorder.texts;
+      return texts.length === 0 ? null : texts[0].font.split(" ")[0];
+    };
+
+    expect(fontWith(30)).toBe("10px");
+    expect(fontWith(60)).toBe("8px");
+    expect(fontWith(80)).toBeNull();
+  });
+
+  it("chỉ tip đang hiện và nằm trong khung nhìn", () => {
+    const { recorder } = draw(
+      scene(tree, "rect", 100, { tipLabels: names, tipVisible: Uint8Array.from([1, 0, 1, 1, 1]) }),
+    );
+
+    expect(recorder.texts.map((text) => text.text)).not.toContain("a2");
+  });
+});

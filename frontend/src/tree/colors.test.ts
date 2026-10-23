@@ -1,60 +1,107 @@
 import { describe, expect, it } from "vitest";
 
-import { colorize, OTHER_COLOR, PALETTE } from "./colors";
-import { parseColumn } from "./columns";
+import { colorize, UNKNOWN_COLOR } from "./colors";
+import { parseColumn, type ColumnFile } from "./columns";
 import { randomTree, smallTree } from "./fixtures";
+import { AUSPICE_COLORS } from "./palette";
 import { parseTree } from "./parse";
 
+// 0 gốc → 1 A (2 a1, 3 a2), 4 B (5 b1, 6 b2, 7 b3); tip theo thứ tự a1, a2, b1, b2, b3.
 const tree = parseTree(smallTree());
+const column = (file: Partial<ColumnFile> & Pick<ColumnFile, "values" | "codes">) =>
+  parseColumn({ key: "country", scope: "tip", type: "categorical", ...file }, tree);
+const colorOf = (coloring: ReturnType<typeof colorize>, value: number) => coloring.colors[coloring.slotOfValue[value]];
 
-describe("colorize", () => {
-  it("gives each value its own colour, in the order of the column, when there are few values", () => {
-    const column = parseColumn({ key: "country", scope: "tip", values: ["A", "B"], codes: [1, 1, 1, 0, -1] }, tree);
-
-    const coloring = colorize(column);
-
-    // B có nhiều tip hơn nhưng A vẫn đứng trước: ít giá trị thì giữ thứ tự của cột.
-    expect(coloring.order).toEqual([0, 1]);
-    expect(coloring.colors).toEqual([PALETTE[0], PALETTE[1]]);
-    expect(Array.from(coloring.tipSlots)).toEqual([1, 1, 1, 0, -1]);
-    expect(coloring.nodeSlots).toBeNull();
-  });
-
-  it("colours the branches too for a column that has a value at every node", () => {
-    const column = parseColumn(
-      { key: "clade", scope: "node", values: ["I", "II"], codes: [-1, 0, 0, 0, 1, 1, 1, 1] },
-      tree,
+describe("colorize, như calcColorScale của Auspice", () => {
+  it("giá trị có trong scale của workflow mang đúng màu đó, theo thứ tự của scale", () => {
+    const coloring = colorize(
+      column({
+        values: ["Thailand", "Vietnam"],
+        codes: [0, 1, 1, 1, -1],
+        colors: { Vietnam: "#aa0000", Thailand: "#00bb00" },
+      }),
     );
 
-    expect(Array.from(colorize(column).nodeSlots!)).toEqual([-1, 0, 0, 0, 1, 1, 1, 1]);
+    expect(coloring.order).toEqual([1, 0]); // Vietnam trước, như trong scale
+    expect([colorOf(coloring, 0), colorOf(coloring, 1)]).toEqual(["#00bb00", "#aa0000"]);
+    expect(Array.from(coloring.tipSlots)).toEqual([0, 1, 1, 1, -1]);
   });
 
-  it("keeps the eight most common values and folds the rest into one grey, never a ninth hue", () => {
-    // 12 giá trị; giá trị v xuất hiện (v + 1) lần trong mỗi chu kỳ 78 tip, nên giá trị 11 nhiều nhất.
-    const big = parseTree(randomTree(156, 5));
-    const cycle = Array.from({ length: 12 }, (_, value) => Array<number>(value + 1).fill(value)).flat();
-    const codes = Array.from({ length: 156 }, (_, tip) => cycle[tip % cycle.length]);
-    const column = parseColumn(
-      { key: "country", scope: "tip", values: Array.from({ length: 12 }, (_, v) => `c${v}`), codes },
-      big,
+  it("giá trị ngoài scale xếp sau, theo thứ tự xuất hiện trong cây, mang dải xám", () => {
+    // Laos xuất hiện ở tip a1, Cambodia ở b1: Laos trước.
+    const coloring = colorize(
+      column({
+        values: ["Cambodia", "Laos", "Vietnam"],
+        codes: [1, 2, 0, 2, 2],
+        colors: { Vietnam: "#aa0000" },
+      }),
     );
 
-    const coloring = colorize(column);
-
-    expect(coloring.distinct).toBe(8);
-    expect(coloring.colors).toEqual([...PALETTE, OTHER_COLOR]);
-    expect(coloring.order.slice(0, 8)).toEqual([11, 10, 9, 8, 7, 6, 5, 4]);
-    expect(Array.from(coloring.slotOfValue.slice(0, 4))).toEqual([8, 8, 8, 8]);
-    expect(coloring.slotOfValue[11]).toBe(0);
+    expect(coloring.order).toEqual([2, 1, 0]);
+    // Dải từ #BDC3C6 tới #868992 chia theo số giá trị ngoài scale (`createListOfColors`).
+    expect(colorOf(coloring, 1)).toBe("#bdc3c6");
+    expect(colorOf(coloring, 0)).toBe("#a2a6ac");
   });
 
-  it("breaks ties by the order of the column, so the assignment is the same on every load", () => {
-    const column = parseColumn(
-      { key: "x", scope: "tip", values: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], codes: [9, 9, 3, -1, -1] },
-      tree,
+  it("cột không có scale: bảng màu colors[n] của Auspice, xếp theo số node mang giá trị (nhiều trước)", () => {
+    const coloring = colorize(column({ values: ["a", "b", "c"], codes: [2, 1, 2, 2, 1] }));
+
+    expect(coloring.order).toEqual([2, 1, 0]);
+    expect(coloring.order.map((value) => colorOf(coloring, value))).toEqual(AUSPICE_COLORS[3]);
+  });
+
+  it("đếm cả node trong với cột theo node, và hoà thì theo thứ tự chữ", () => {
+    // y có ở gốc, A và a1 (3 node); x có ở B và ba tip của B (4 node); z có ở a2 (1 node).
+    const coloring = colorize(
+      parseColumn(
+        { key: "region", scope: "node", type: "categorical", values: ["x", "y", "z"], codes: [1, 1, 1, 2, 0, 0, 0, 0] },
+        tree,
+      ),
     );
 
-    // "j" có 2 tip, "d" có 1 tip, các giá trị còn lại 0 tip và xếp theo thứ tự của cột.
-    expect(colorize(column).order).toEqual([9, 3, 0, 1, 2, 4, 5, 6, 7, 8]);
+    expect(coloring.order).toEqual([0, 1, 2]);
+    expect(Array.from(coloring.nodeSlots!)).toEqual([1, 1, 1, 2, 0, 0, 0, 0]);
+    const tied = colorize(column({ values: ["b", "a"], codes: [0, 1, -1, -1, -1] }));
+    expect(tied.order).toEqual([1, 0]);
+  });
+
+  it("genotype (clade) theo thứ tự chữ, không theo số mẫu", () => {
+    const coloring = colorize(
+      parseColumn(
+        {
+          key: "clade",
+          scope: "node",
+          type: "categorical",
+          values: ["I", "II", "III"],
+          codes: [0, 2, 2, 2, 1, 2, 2, 2],
+        },
+        tree,
+      ),
+    );
+
+    expect(coloring.order).toEqual([0, 1, 2]);
+  });
+
+  it("không gộp giá trị: 40 giá trị đều có màu, lặp bảng 36 màu cuối", () => {
+    const big = parseTree(randomTree(400, 5));
+    const values = Array.from({ length: 40 }, (_, v) => `c${String(v).padStart(2, "0")}`);
+    const codes = Array.from({ length: 400 }, (_, tip) => tip % 40);
+    const coloring = colorize(parseColumn({ key: "country", scope: "tip", type: "categorical", values, codes }, big));
+
+    expect(coloring.order).toHaveLength(40);
+    const last = AUSPICE_COLORS[AUSPICE_COLORS.length - 1];
+    expect(coloring.order.map((value) => colorOf(coloring, value))).toEqual(
+      Array.from({ length: 40 }, (_, rank) => last[rank % last.length]),
+    );
+  });
+
+  it("boolean: giá trị đúng xanh, giá trị khác vàng", () => {
+    const coloring = colorize(column({ type: "boolean", values: ["false", "true", "yes"], codes: [0, 1, 2, -1, 0] }));
+
+    expect([0, 1, 2].map((value) => colorOf(coloring, value))).toEqual(["#cbb742", "#4c90c0", "#4c90c0"]);
+  });
+
+  it("màu của giá trị thiếu là màu không rõ của Auspice", () => {
+    expect(UNKNOWN_COLOR).toBe("#adb1b3");
   });
 });

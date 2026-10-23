@@ -132,6 +132,7 @@ test("the colour columns and the legend counts agree with the manifest and the c
   await expect(select.locator("option")).toHaveText([
     "Không tô màu",
     ...data.manifest.columns.map((column) => column.title.vi),
+    "Ngày (trên cây)",
   ]);
   // Mặc định tô màu theo genotype.
   await expect(select).toHaveValue("clade");
@@ -146,9 +147,9 @@ test("the colour columns and the legend counts agree with the manifest and the c
     })),
   );
   expect(Object.fromEntries(shown.map((row) => [row.label, row.count]))).toEqual(expected);
-  // Tối đa tám giá trị có màu riêng; mỗi giá trị trong số đó một màu khác nhau.
-  const distinct = Math.min(8, labels.length);
-  expect(new Set(shown.slice(0, distinct).map((row) => row.color)).size).toBe(distinct);
+  // Mỗi giá trị một màu riêng, không gộp "Khác" (như Auspice).
+  const valued = shown.filter((row) => row.label !== "Không có thông tin");
+  expect(new Set(valued.map((row) => row.color)).size).toBe(labels.length);
 });
 
 test("hovering and selecting 100 random tips gives the right sample each time (criterion 3c)", async ({

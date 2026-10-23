@@ -1,0 +1,107 @@
+import { useEffect, useId, useMemo, useState } from "react";
+
+import type { Manifest } from "../data/load";
+import { formatNumber } from "../i18n";
+import { useT, useUi } from "../state/store";
+import type { Column } from "../tree/columns";
+import { visibleCounts } from "../tree/filter";
+
+/** Khoá của cột "Tác giả", dựng ở trình duyệt từ `tips.json` (không phải một cột của bản publish). */
+export const AUTHORS_KEY = "authors";
+/** Số giá trị hiện ra cùng lúc; gõ để tìm những giá trị khác. */
+const SHOWN = 30;
+
+interface Props {
+  manifest: Manifest;
+  columns: ReadonlyMap<string, Column>;
+  tipVisible: Uint8Array;
+  /** Yêu cầu tải một cột của bản publish khi người xem chọn nó để lọc. */
+  onNeedColumn(key: string): void;
+}
+
+/**
+ * Lọc theo mọi thuộc tính (như `f_<key>` của Auspice): chọn một thuộc tính, tìm giá trị, bấm để thêm vào bộ lọc.
+ * Nhiều giá trị của một thuộc tính là "hoặc"; các thuộc tính với nhau là "và" (`tipMask`).
+ */
+export function FilterPanel({ manifest, columns, tipVisible, onNeedColumn }: Props) {
+  const t = useT();
+  const lang = useUi((state) => state.lang);
+  const selected = useUi((state) => state.filters.values);
+  const toggleValue = useUi((state) => state.toggleValue);
+  const traitId = useId();
+  const queryId = useId();
+  const [key, setKey] = useState(manifest.columns[0]?.key ?? AUTHORS_KEY);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    if (key !== AUTHORS_KEY) onNeedColumn(key);
+  }, [key, onNeedColumn]);
+
+  const column = columns.get(key) ?? null;
+  const shown = useMemo(() => (column ? visibleCounts(column, tipVisible) : null), [column, tipVisible]);
+  const matches = useMemo(() => {
+    if (!column) return [];
+    const needle = query.trim().toLocaleLowerCase();
+    const codes = column.labels
+      .map((label, code) => ({ label, code }))
+      .filter(({ label }) => label.toLocaleLowerCase().includes(needle))
+      .map(({ code }) => code);
+    // Giá trị đang được chọn trước, rồi theo số mẫu.
+    const chosen = new Set(selected[key] ?? []);
+    return codes.sort((a, b) => Number(chosen.has(b)) - Number(chosen.has(a)) || column.counts[b] - column.counts[a]);
+  }, [column, query, selected, key]);
+
+  return (
+    <section className="filter-panel" aria-label={t("filterByTrait")}>
+      <label htmlFor={traitId}>{t("filterByTrait")}</label>
+      <select
+        id={traitId}
+        value={key}
+        onChange={(event) => {
+          setKey(event.target.value);
+          setQuery("");
+        }}
+      >
+        {manifest.columns.map((info) => (
+          <option key={info.key} value={info.key}>
+            {info.title[lang]}
+          </option>
+        ))}
+        <option value={AUTHORS_KEY}>{t("authors")}</option>
+      </select>
+      <label htmlFor={queryId} className="visually-hidden">
+        {t("filterValueSearch")}
+      </label>
+      <input
+        id={queryId}
+        type="search"
+        value={query}
+        placeholder={t("filterValueSearch")}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {!column && <p className="hint">{t("loading")}</p>}
+      {column && matches.length === 0 && <p className="hint">{t("searchNone")}</p>}
+      {column && shown && matches.length > 0 && (
+        <ul className="filter-panel__values">
+          {matches.slice(0, SHOWN).map((code) => (
+            <li key={code}>
+              <button
+                type="button"
+                aria-pressed={selected[key]?.includes(code) ?? false}
+                onClick={() => toggleValue(key, code)}
+              >
+                <span className="filter-panel__label">{column.labels[code]}</span>
+                <span className="filter-panel__count">
+                  {formatNumber(lang, shown.counts[code])} / {formatNumber(lang, column.counts[code])}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {matches.length > SHOWN && <p className="hint">{t("searchMore", { count: matches.length - SHOWN })}</p>}
+    </section>
+  );
+}

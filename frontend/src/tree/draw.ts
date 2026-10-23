@@ -49,6 +49,15 @@ export interface Scene {
   hoverTip: number;
   selectedTip: number;
   guides: Guides | null;
+  /** Vẽ thanh khoảng tin cậy của ngày ở node (chỉ trục thời gian, bố cục chữ nhật). */
+  showConfidence: boolean;
+  /** Nhãn nhánh của loại đang chọn (`[node, nhãn]`); `null` là tắt nhãn nhánh. */
+  branchLabels: readonly (readonly [number, string])[] | null;
+  branchLabelKind: "clade" | "aa";
+  /** Nhãn của từng tip (theo thứ tự tip, `null` là không nhãn); `null` là tắt nhãn tip. */
+  tipLabels: readonly (string | null)[] | null;
+  /** Mã màu đang được rê chuột trong legend: các tip mang mã đó được vẽ to (`tipRadiusOnLegendMatch`). */
+  emphasisCode: number | null;
 }
 
 export interface DrawStats {
@@ -76,6 +85,7 @@ export type Surface = Pick<
   | "fillStyle"
   | "strokeStyle"
   | "lineWidth"
+  | "globalAlpha"
   | "lineCap"
   | "font"
   | "textAlign"
@@ -88,7 +98,6 @@ export interface Scratch {
   cells: Int16Array;
   /** Danh sách đang gom (tip, hoặc đoạn ô liền nhau) và thứ tự của nó sau khi xếp theo màu. */
   items: Int32Array;
-  lengths: Int32Array;
   sorted: Int32Array;
   bucket: Int32Array;
   /** Với mỗi node trong: khoảng (theo chiều xếp tip) mà các con đang xét của nó trải ra. */
@@ -105,13 +114,16 @@ export interface Scratch {
   /** Các node xếp theo mã màu của nhánh, và vị trí kết thúc của từng mã trong danh sách đó. */
   byCode: Int32Array;
   codeEnd: Int32Array;
+  /** Số tip đang hiện dưới mỗi node, độ dày nhánh, và khoá nhóm (độ dày, màu) của từng node. */
+  visibleBelow: Int32Array;
+  widths: Float32Array;
+  keys: Int32Array;
 }
 
 export function createScratch(): Scratch {
   return {
     cells: new Int16Array(0),
     items: new Int32Array(0),
-    lengths: new Int32Array(0),
     sorted: new Int32Array(0),
     bucket: new Int32Array(0),
     low: new Float32Array(0),
@@ -123,6 +135,9 @@ export function createScratch(): Scratch {
     pass: 0,
     byCode: new Int32Array(0),
     codeEnd: new Int32Array(0),
+    visibleBelow: new Int32Array(0),
+    widths: new Float32Array(0),
+    keys: new Int32Array(0),
   };
 }
 
@@ -132,21 +147,62 @@ const QUARTER_TURN = Math.PI / 2;
 const TINY = 0.25;
 /** Nét nằm ngoài khung nhìn quá mức này (pixel) thì không hiện ra, kể cả khi tính bề dày của nét. */
 const OUTSIDE = 2;
-/** Tô màu nhánh theo cột chỉ khi cột có ít giá trị: mỗi màu là một lượt duyệt qua mọi node. */
-export const MAX_BRANCH_COLORS = 32;
+/**
+ * Số màu tối đa khi tô nhánh theo cột. Node được gom theo màu trước khi vẽ nên mỗi màu chỉ duyệt các node của nó;
+ * giới hạn chỉ chặn trường hợp bất thường (cột `country` của DENV1 có 90 giá trị).
+ */
+export const MAX_BRANCH_COLORS = 512;
 /** Chiều cao dải ghi nhãn trục ở đáy canvas (bố cục chữ nhật). */
 export const AXIS_BAND = 24;
-/** Tip có bán kính dưới mức này được vẽ thành ô vuông trên lưới 2 × 2 pixel thay vì hình tròn. */
-const SMALL_TIP = 1.5;
+/**
+ * Bán kính tip, và bán kính của tip đang được rê chuột hay được chọn (`tipRadius`, `tipRadiusOnLegendMatch` của
+ * Auspice). Không đổi theo mức phóng: cây dày tip thì tip chồng lên nhau, như ở Auspice.
+ */
+export const TIP_RADIUS = 4;
+export const TIP_RADIUS_EMPHASIS = 7;
+/** Độ dày của nhánh không dẫn tới tip nào đang hiện. */
+const MUTED_WIDTH = 0.5;
+/** Độ dày được làm tròn tới 1 / WIDTH_STEPS pixel để gom lệnh vẽ; độ dày lớn nhất là 10 px. */
+const WIDTH_STEPS = 2;
+const WIDTH_BUCKETS = 10 * WIDTH_STEPS + 1;
+/** Nhãn nhánh hiện khi nhánh có hơn tỉ lệ này của số tip đang hiện trong khung nhìn (Auspice: 0,03). */
+const BRANCH_LABEL_SHARE = 0.03;
+/** Nhãn tip hiện khi số tip đang hiện trong khung nhìn ít hơn mức này (Auspice: `tipLabelBreakL1`). */
+const TIP_LABEL_LIMIT = 75;
 
-/** Bán kính của tip theo khoảng cách giữa hai tip kề nhau trên màn hình. */
-export function tipRadius(scene: Pick<Scene, "tree" | "positions" | "view">): number {
-  const { tree, positions, view } = scene;
-  const spacing =
-    positions.layout === "rect"
-      ? view.scaleY / Math.max(1, tree.tipCount - 1)
-      : (Math.PI * view.scaleX) / Math.max(1, tree.tipCount);
-  return Math.min(4.5, Math.max(1, spacing * 0.4));
+/** Số tip đang hiện dưới mỗi node. Cha đứng trước con, nên duyệt ngược là cộng xong các con trước khi tới cha. */
+function countVisibleBelow(tree: Tree, tipVisible: Uint8Array, out: Int32Array): Int32Array {
+  const { parent, tipOfNode, nodeCount } = tree;
+  out.fill(0, 0, nodeCount);
+  for (let i = nodeCount - 1; i >= 0; i--) {
+    const tip = tipOfNode[i];
+    if (tip >= 0 && tipVisible[tip]) out[i] += 1;
+    if (parent[i] >= 0) out[parent[i]] += out[i];
+  }
+  return out;
+}
+
+/**
+ * Độ dày nhánh như `calcBranchThickness` của Auspice: `1 + 9 × sqrt((n + 5) / (N + 5))` pixel, `n` là số tip đang
+ * hiện dưới node, `N` là số tip đang hiện của cả cây; nhánh không dẫn tới tip nào đang hiện dày 0,5 px.
+ */
+export function branchWidths(
+  tree: Tree,
+  tipVisible: Uint8Array,
+  out: Float32Array = new Float32Array(tree.nodeCount),
+  below: Int32Array = new Int32Array(tree.nodeCount),
+): Float32Array {
+  countVisibleBelow(tree, tipVisible, below);
+  const total = below[0];
+  for (let i = 0; i < tree.nodeCount; i++) {
+    out[i] = below[i] > 0 ? 1 + 9 * Math.sqrt((below[i] + 5) / (total + 5)) : MUTED_WIDTH;
+  }
+  return out;
+}
+
+/** Độ dày của thanh CI theo độ dày nhánh (`calcConfidenceWidth` của Auspice). */
+function confidenceWidth(width: number): number {
+  return width === 1 ? 0 : width > 6 ? width + 6 : width * 2;
 }
 
 /**
@@ -201,7 +257,7 @@ export function claimBits(bits: Uint32Array, base: number, first: number, last: 
 }
 
 /** Chuẩn bị các dãy bit cho một lượt vẽ nhánh mới trên canvas `columns` × `rows` pixel; trả về số của lượt. */
-function beginCoverage(scratch: Scratch, rows: number, columns: number): number {
+function beginCoverage(scratch: Scratch, rows: number, columns: number, fresh: boolean): number {
   const rowWords = (columns + 31) >> 5;
   const columnWords = (rows + 31) >> 5;
   if (scratch.rowBits.length < rows * rowWords) scratch.rowBits = new Uint32Array(rows * rowWords);
@@ -209,8 +265,8 @@ function beginCoverage(scratch: Scratch, rows: number, columns: number): number 
   if (scratch.columnBits.length < columns * columnWords) scratch.columnBits = new Uint32Array(columns * columnWords);
   if (scratch.columnPass.length < columns) scratch.columnPass = new Int32Array(columns);
   // Không xoá cả bảng ở mỗi lượt (mỗi màu nhánh là một lượt): hàng nào được dùng tới mới xoá, khi số lượt ghi
-  // ở hàng đó khác lượt hiện tại.
-  scratch.pass += 1;
+  // ở hàng đó khác lượt hiện tại. `fresh = false` tiếp tục lượt trước (các độ dày của cùng một màu).
+  if (fresh) scratch.pass += 1;
   return scratch.pass;
 }
 
@@ -260,28 +316,19 @@ function turnFrom(angle: number, from: number): number {
 }
 
 /**
- * Xếp các node theo mã màu vào `scratch.byCode` (cùng mã thì giữ thứ tự trong cây), để mỗi lượt màu chỉ duyệt
- * các node của màu đó thay vì cả cây. Trả về mảng mốc: các node mang mã `code` nằm từ `ends[code]` (hoặc 0 với mã
- * -1) tới trước `ends[code + 1]`. Node có mã ngoài bảng màu không được xếp vào đâu.
+ * Xếp các node theo khoá vào `scratch.byCode` (cùng khoá thì giữ thứ tự trong cây), để mỗi lượt vẽ chỉ duyệt các
+ * node của khoá đó thay vì cả cây. Trả về mảng mốc: các node mang khoá k nằm từ `ends[k]` tới trước `ends[k + 1]`.
+ * Node có khoá -1 không được xếp vào đâu.
  */
-function groupByCode(scene: Scene, scratch: Scratch, nodeCodes: Int32Array): Int32Array {
-  const { nodeCount } = scene.tree;
-  // Mã -1 (không có giá trị) đứng ở ngăn 0, mã c ở ngăn c + 1.
-  const slots = scene.colors.length + 1;
+function groupByKey(scratch: Scratch, keys: Int32Array, nodeCount: number, keyCount: number): Int32Array {
   if (scratch.byCode.length < nodeCount) scratch.byCode = new Int32Array(nodeCount);
-  if (scratch.codeEnd.length < slots + 1) scratch.codeEnd = new Int32Array(slots + 1);
+  if (scratch.codeEnd.length < keyCount + 1) scratch.codeEnd = new Int32Array(keyCount + 1);
   const { byCode, codeEnd } = scratch;
-  codeEnd.fill(0, 0, slots + 1);
-  for (let i = 0; i < nodeCount; i++) {
-    const slot = nodeCodes[i] + 1;
-    if (slot >= 0 && slot < slots) codeEnd[slot + 1]++;
-  }
-  for (let slot = 1; slot <= slots; slot++) codeEnd[slot] += codeEnd[slot - 1];
-  // Lúc này `codeEnd[s]` là vị trí bắt đầu của ngăn s; sau vòng dưới nó thành vị trí kết thúc.
-  for (let i = 0; i < nodeCount; i++) {
-    const slot = nodeCodes[i] + 1;
-    if (slot >= 0 && slot < slots) byCode[codeEnd[slot]++] = i;
-  }
+  codeEnd.fill(0, 0, keyCount + 1);
+  for (let i = 0; i < nodeCount; i++) if (keys[i] >= 0) codeEnd[keys[i] + 1]++;
+  for (let key = 1; key <= keyCount; key++) codeEnd[key] += codeEnd[key - 1];
+  // Lúc này `codeEnd[k + 1]` là vị trí bắt đầu của khoá k + 1; sau vòng dưới nó thành vị trí kết thúc của khoá k.
+  for (let i = 0; i < nodeCount; i++) if (keys[i] >= 0) byCode[codeEnd[keys[i]]++] = i;
   return codeEnd;
 }
 
@@ -289,7 +336,8 @@ function groupByCode(scene: Scene, scratch: Scratch, nodeCodes: Int32Array): Int
  * Đưa vào path các nhánh có trạng thái `visible` của các node `nodes[start]` tới `nodes[end - 1]` (của các node
  * từ `start` tới `end - 1` khi `nodes` là `null`): thân nhánh của từng node rồi tới đoạn nối của từng node trong.
  * Thân nhánh mang màu của node con, đoạn nối mang màu của node cha. Phải gọi `childExtents` cho cùng trạng thái
- * `visible` trước đó.
+ * `visible` trước đó. `fresh = false`: đoạn nào chỉ phủ lại pixel mà lượt trước đã phủ thì bỏ (cùng màu, nét dày
+ * hơn đã vẽ ở đó).
  */
 function traceBranches(
   ctx: Surface,
@@ -299,6 +347,7 @@ function traceBranches(
   nodes: Int32Array | null,
   start: number,
   end: number,
+  fresh = true,
 ): number {
   const { tree, positions, view, width, height, nodeVisible } = scene;
   const { parent } = tree;
@@ -314,7 +363,7 @@ function traceBranches(
     const columns = Math.max(1, Math.ceil(width));
     const rowWords = (columns + 31) >> 5;
     const columnWords = (rows + 31) >> 5;
-    const pass = beginCoverage(scratch, rows, columns);
+    const pass = beginCoverage(scratch, rows, columns, fresh);
     const { rowBits, rowPass, columnBits, columnPass } = scratch;
 
     // Thân nhánh: đoạn ngang từ vị trí của cha tới vị trí của node, ở hàng của node.
@@ -379,7 +428,7 @@ function traceBranches(
   const rings = Math.ceil(farthest - nearest) + 1;
   const rayWords = (rings + 31) >> 5;
   const ringWords = (rays + 31) >> 5;
-  const pass = beginCoverage(scratch, rays, rings);
+  const pass = beginCoverage(scratch, rays, rings, fresh);
   const { rowBits: rayBits, rowPass: rayPass, columnBits: ringBits, columnPass: ringPass } = scratch;
   // Hình quạt rộng hơn khung nhìn (nó là cả vòng tròn khi tâm cây nằm trong khung nhìn). Khi cây không nằm trọn
   // trong khung nhìn, từng nét còn được so với bốn cạnh của khung nhìn, nới ra `OUTSIDE` pixel.
@@ -482,9 +531,34 @@ function traceBranches(
   return count;
 }
 
+/** Đưa vào path thanh CI của các node `nodes[start]` tới `nodes[end - 1]` đang hiện; trả về số thanh. */
+function traceConfidence(ctx: Surface, scene: Scene, nodes: Int32Array, start: number, end: number): number {
+  const { tree, positions, view, width, height, nodeVisible } = scene;
+  const span = positions.max - positions.min;
+  if (!(span > 0)) return 0;
+  const toX = (value: number) => view.offsetX + ((value - positions.min) / span) * view.scaleX;
+  let count = 0;
+  ctx.beginPath();
+  for (let k = start; k < end; k++) {
+    const i = nodes[k];
+    if (nodeVisible[i] !== 1) continue;
+    const lower = tree.numDateLower[i];
+    const upper = tree.numDateUpper[i];
+    if (!(upper > lower)) continue;
+    const py = view.offsetY + positions.y[i] * view.scaleY;
+    const x0 = toX(lower);
+    const x1 = toX(upper);
+    if (py < -OUTSIDE || py > height + OUTSIDE || x1 < 0 || x0 > width || x1 - x0 < TINY) continue;
+    ctx.moveTo(x0, py);
+    ctx.lineTo(x1, py);
+    count++;
+  }
+  return count;
+}
+
 function drawBranches(ctx: Surface, scene: Scene, scratch: Scratch): number {
-  const { nodeCodes, colors, theme } = scene;
-  const { nodeCount } = scene.tree;
+  const { tree, positions, nodeCodes, colors, theme } = scene;
+  const { nodeCount } = tree;
   // Đầu vuông để chỗ đoạn dọc gặp đoạn ngang không hở một góc.
   ctx.lineCap = "square";
 
@@ -492,28 +566,59 @@ function drawBranches(ctx: Surface, scene: Scene, scratch: Scratch): number {
   childExtents(scene, scratch, 0);
   let count = traceBranches(ctx, scene, scratch, 0, null, 0, nodeCount);
   ctx.strokeStyle = theme.branchMuted;
-  ctx.lineWidth = 0.75;
+  ctx.lineWidth = MUTED_WIDTH;
   ctx.stroke();
 
+  // Nhánh đang hiện: gom theo (độ dày, màu). Thân nhánh mang độ dày và màu của node, đoạn nối của node trong.
   childExtents(scene, scratch, 1);
-  ctx.lineWidth = 1;
-  if (nodeCodes !== null && colors.length <= MAX_BRANCH_COLORS) {
-    // Mỗi màu một lượt vẽ, bắt đầu từ các nhánh không có giá trị (mã -1).
-    const ends = groupByCode(scene, scratch, nodeCodes);
-    let start = 0;
-    for (let code = -1; code < colors.length; code++) {
-      const end = ends[code + 1];
-      const traced = end > start ? traceBranches(ctx, scene, scratch, 1, scratch.byCode, start, end) : 0;
-      start = end;
+  if (scratch.keys.length < nodeCount) scratch.keys = new Int32Array(nodeCount);
+  const { keys, widths } = scratch;
+  const coloured = nodeCodes !== null && colors.length <= MAX_BRANCH_COLORS;
+  // Ngăn màu 0 là nhánh không có giá trị (hoặc không tô màu), ngăn c + 1 là mã màu c.
+  const slots = coloured ? colors.length + 1 : 1;
+  for (let i = 0; i < nodeCount; i++) {
+    const slot = coloured ? nodeCodes[i] + 1 : 0;
+    const bucket = Math.min(WIDTH_BUCKETS - 1, Math.round(widths[i] * WIDTH_STEPS));
+    keys[i] = slot >= 0 && slot < slots ? bucket * slots + slot : -1;
+  }
+  const ends = groupByKey(scratch, keys, nodeCount, WIDTH_BUCKETS * slots);
+  const styleOf = (slot: number) => (slot === 0 ? theme.branch : colors[slot - 1]);
+  // `ends[k]` là vị trí kết thúc của khoá k, nên khoá k nằm từ `ends[k - 1]` (0 với k = 0) tới trước `ends[k]`.
+  const first = (key: number) => (key === 0 ? 0 : ends[key - 1]);
+  // Từng màu theo thứ tự mã; trong một màu, nét dày trước. Các độ dày của một màu dùng chung bảng pixel: đoạn mảnh
+  // nằm trọn trên pixel mà một đoạn dày hơn cùng màu đã phủ thì không thấy được, nên được bỏ.
+  for (let slot = 0; slot < slots; slot++) {
+    let fresh = true;
+    for (let bucket = WIDTH_BUCKETS - 1; bucket >= 0; bucket--) {
+      const key = bucket * slots + slot;
+      if (ends[key] <= first(key)) continue;
+      const traced = traceBranches(ctx, scene, scratch, 1, scratch.byCode, first(key), ends[key], fresh);
+      fresh = false;
       if (traced === 0) continue;
       count += traced;
-      ctx.strokeStyle = code < 0 ? theme.branch : colors[code];
+      ctx.strokeStyle = styleOf(slot);
+      ctx.lineWidth = bucket / WIDTH_STEPS;
       ctx.stroke();
     }
-  } else {
-    count += traceBranches(ctx, scene, scratch, 1, null, 0, nodeCount);
-    ctx.strokeStyle = theme.branch;
-    ctx.stroke();
+  }
+
+  if (scene.showConfidence && positions.layout === "rect" && positions.axis === "time") {
+    // Thanh CI nằm trên mọi nhánh, mờ một nửa, như Auspice.
+    ctx.lineCap = "butt";
+    ctx.globalAlpha = 0.5;
+    for (let bucket = WIDTH_BUCKETS - 1; bucket >= 0; bucket--) {
+      const barWidth = confidenceWidth(bucket / WIDTH_STEPS);
+      if (barWidth === 0) continue;
+      for (let slot = 0; slot < slots; slot++) {
+        const key = bucket * slots + slot;
+        if (ends[key] <= first(key)) continue;
+        if (traceConfidence(ctx, scene, scratch.byCode, first(key), ends[key]) === 0) continue;
+        ctx.strokeStyle = styleOf(slot);
+        ctx.lineWidth = barWidth;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
   return count;
 }
@@ -529,107 +634,161 @@ function sortBySlot(scratch: Scratch, count: number, slots: number, slotOf: (n: 
   return bucket;
 }
 
-function drawTips(ctx: Surface, scene: Scene, scratch: Scratch, radius: number): [visible: number, drawn: number] {
-  const { tree, positions, view, width, height, tipVisible, tipCodes, colors, theme } = scene;
+interface TipCounts {
+  visible: number;
+  drawn: number;
+  /** Tip nằm trong khung nhìn: mọi tip, và chỉ tip đang hiện. */
+  inView: number;
+  visibleInView: number;
+}
+
+function tipColor(scene: Scene, tip: number): string {
+  const { tipCodes, colors, theme } = scene;
+  if (tipCodes === null) return theme.branch;
+  const code = tipCodes[tip];
+  return code >= 0 && code < colors.length ? colors[code] : theme.missing;
+}
+
+function drawTips(ctx: Surface, scene: Scene, scratch: Scratch): TipCounts {
+  const { tree, positions, view, width, height, tipVisible, tipCodes, colors } = scene;
   const { tipNode, tipCount } = tree;
   const { x, y } = positions;
   const { scaleX, scaleY, offsetX, offsetY } = view;
 
-  // Mỗi ô của lưới nhiều nhất một tip. Tip nhỏ được vẽ thành ô vuông 2 pixel nên ô là 2 × 2 pixel; tip lớn hơn
-  // nằm thưa, mỗi ô là một pixel.
-  const small = radius < SMALL_TIP;
-  const shift = small ? 1 : 0;
-  const gridWidth = (Math.ceil(width) >> shift) + 1;
-  const gridHeight = (Math.ceil(height) >> shift) + 1;
+  // Mỗi ô 2 × 2 pixel nhiều nhất một tip: tip bán kính 4 px lệch nhau dưới 2 px thì gần như trùng nhau, nên cây
+  // lớn chỉ vẽ theo số ô của canvas chứ không theo số tip. Tip được vẽ ở đúng vị trí của nó.
+  const gridWidth = (Math.ceil(width) >> 1) + 1;
+  const gridHeight = (Math.ceil(height) >> 1) + 1;
   // Mã màu cộng 2 làm "ngăn": ngăn 1 là tip không có giá trị (mã -1), ngăn 0 để trống cho ô không có tip.
   const slots = colors.length + 2;
   if (scratch.cells.length < gridWidth * gridHeight) scratch.cells = new Int16Array(gridWidth * gridHeight);
   else scratch.cells.fill(0, 0, gridWidth * gridHeight);
   if (scratch.items.length < tipCount) {
     scratch.items = new Int32Array(tipCount);
-    scratch.lengths = new Int32Array(tipCount);
     scratch.sorted = new Int32Array(tipCount);
   }
   if (scratch.bucket.length < slots + 1) scratch.bucket = new Int32Array(slots + 1);
-  const { cells, items, lengths, sorted } = scratch;
+  const { cells, items, sorted } = scratch;
+  const slotOfTip = (k: number) => {
+    const code = tipCodes === null ? -1 : tipCodes[k];
+    return code >= 0 && code < colors.length ? code + 2 : 1;
+  };
 
-  let tipsVisible = 0;
-  let tipsDrawn = 0;
+  const counts: TipCounts = { visible: 0, drawn: 0, inView: 0, visibleInView: 0 };
   for (let k = 0; k < tipCount; k++) {
-    if (!tipVisible[k]) continue;
-    tipsVisible++;
+    const shown = tipVisible[k] === 1;
+    if (shown) counts.visible++;
     const node = tipNode[k];
     const px = offsetX + x[node] * scaleX;
     const py = offsetY + y[node] * scaleY;
     if (px < 0 || py < 0 || px >= width || py >= height) continue;
-    const at = (py >> shift) * gridWidth + (px >> shift);
+    counts.inView++;
+    if (!shown) continue;
+    counts.visibleInView++;
+    const at = (py >> 1) * gridWidth + (px >> 1);
     if (cells[at] !== 0) continue;
-    cells[at] = (tipCodes === null ? -1 : tipCodes[k]) + 2;
-    items[tipsDrawn++] = k;
-  }
-  const colorOf = (slot: number) =>
-    slot === 1 ? (tipCodes === null ? theme.branch : theme.missing) : colors[slot - 2];
-
-  if (!small) {
-    // Tip đủ lớn: mỗi tip một hình tròn ở đúng vị trí của nó, gom theo màu để mỗi màu tô một lần.
-    const ends = sortBySlot(scratch, tipsDrawn, slots, (n) => (tipCodes === null ? -1 : tipCodes[items[n]]) + 2);
-    let from = 0;
-    for (let slot = 1; slot < slots; slot++) {
-      const to = ends[slot];
-      if (to > from) {
-        ctx.fillStyle = colorOf(slot);
-        ctx.beginPath();
-        for (let n = from; n < to; n++) {
-          const node = tipNode[items[sorted[n]]];
-          const px = offsetX + x[node] * scaleX;
-          const py = offsetY + y[node] * scaleY;
-          ctx.moveTo(px + radius, py);
-          ctx.arc(px, py, radius, 0, FULL_TURN);
-        }
-        ctx.fill();
-      }
-      from = to;
-    }
-    return [tipsVisible, tipsDrawn];
+    cells[at] = slotOfTip(k);
+    items[counts.drawn++] = k;
   }
 
-  // Tip nhỏ: quét lưới theo từng hàng, mỗi dãy ô liền nhau cùng màu thành một hình chữ nhật. Số lệnh vẽ vì thế
-  // bị chặn bởi số ô của lưới chứ không theo số tip.
-  let runs = 0;
-  for (let row = 0; row < gridHeight; row++) {
-    let at = row * gridWidth;
-    const end = at + gridWidth;
-    while (at < end) {
-      const slot = cells[at];
-      if (slot === 0) {
-        at++;
-        continue;
-      }
-      let stop = at + 1;
-      while (stop < end && cells[stop] === slot) stop++;
-      items[runs] = at;
-      lengths[runs] = stop - at;
-      runs++;
-      at = stop;
-    }
-  }
-  const ends = sortBySlot(scratch, runs, slots, (n) => cells[items[n]]);
-  const side = 1 << shift;
+  // Gom theo màu để mỗi màu tô một lần.
+  const ends = sortBySlot(scratch, counts.drawn, slots, (n) => slotOfTip(items[n]));
   let from = 0;
   for (let slot = 1; slot < slots; slot++) {
     const to = ends[slot];
     if (to > from) {
-      ctx.fillStyle = colorOf(slot);
+      ctx.fillStyle = tipColor(scene, items[sorted[from]]);
+      ctx.beginPath();
       for (let n = from; n < to; n++) {
-        const run = sorted[n];
-        const at = items[run];
-        const column = at % gridWidth;
-        ctx.fillRect(column << shift, ((at - column) / gridWidth) << shift, lengths[run] << shift, side);
+        const node = tipNode[items[sorted[n]]];
+        const px = offsetX + x[node] * scaleX;
+        const py = offsetY + y[node] * scaleY;
+        ctx.moveTo(px + TIP_RADIUS, py);
+        ctx.arc(px, py, TIP_RADIUS, 0, FULL_TURN);
       }
+      ctx.fill();
     }
     from = to;
   }
-  return [tipsVisible, tipsDrawn];
+  return counts;
+}
+
+/** Tip đang được rê chuột hay được chọn: vẽ lại to hơn, trong màu của nó. */
+function emphasize(ctx: Surface, scene: Scene, tip: number): void {
+  if (tip < 0 || tip >= scene.tree.tipCount) return;
+  const node = scene.tree.tipNode[tip];
+  const px = scene.view.offsetX + scene.positions.x[node] * scene.view.scaleX;
+  const py = scene.view.offsetY + scene.positions.y[node] * scene.view.scaleY;
+  ctx.fillStyle = tipColor(scene, tip);
+  ctx.beginPath();
+  ctx.moveTo(px + TIP_RADIUS_EMPHASIS, py);
+  ctx.arc(px, py, TIP_RADIUS_EMPHASIS, 0, FULL_TURN);
+  ctx.fill();
+}
+
+/** Các tip đang hiện, nằm trong khung nhìn, mang mã màu đang được rê chuột trong legend: vẽ lại to hơn. */
+function emphasizeLegendMatch(ctx: Surface, scene: Scene): void {
+  const { emphasisCode, tipCodes, tree, positions, view, tipVisible, width, height } = scene;
+  if (emphasisCode === null || tipCodes === null) return;
+  ctx.fillStyle = tipColor(scene, tipCodes.indexOf(emphasisCode));
+  ctx.beginPath();
+  for (let k = 0; k < tree.tipCount; k++) {
+    if (tipCodes[k] !== emphasisCode || !tipVisible[k]) continue;
+    const node = tree.tipNode[k];
+    const px = view.offsetX + positions.x[node] * view.scaleX;
+    const py = view.offsetY + positions.y[node] * view.scaleY;
+    if (px < -TIP_RADIUS_EMPHASIS || py < -TIP_RADIUS_EMPHASIS || px > width + TIP_RADIUS_EMPHASIS || py > height) {
+      continue;
+    }
+    ctx.moveTo(px + TIP_RADIUS_EMPHASIS, py);
+    ctx.arc(px, py, TIP_RADIUS_EMPHASIS, 0, FULL_TURN);
+  }
+  ctx.fill();
+}
+
+/** Phần chữ của `theme.font` sau cỡ chữ, để dựng font với cỡ và độ đậm khác. */
+function fontFamily(theme: Theme): string {
+  return theme.font.replace(/^\s*\d+(\.\d+)?px\s+/, "");
+}
+
+/** Nhãn nhánh như `createBranchLabelVisibility` của Auspice; chỉ ở bố cục chữ nhật. */
+function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, visibleInView: number): void {
+  const { branchLabels, branchLabelKind, positions, view, width, height, theme } = scene;
+  if (branchLabels === null || positions.layout !== "rect") return;
+  const aa = branchLabelKind === "aa";
+  ctx.font = `${aa ? 500 : 700} ${aa ? 10 : 14}px ${fontFamily(theme)}`;
+  ctx.fillStyle = theme.highlight;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "alphabetic";
+  for (const [node, label] of branchLabels) {
+    // Auspice còn luôn hiện nhãn clade ở gốc cây; ở đây gốc luôn qua ngưỡng (nó chứa mọi tip đang hiện), và node bị
+    // lọc ra có 0 tip đang hiện nên không bao giờ qua, nên một phép so là đủ.
+    if (!(visibleBelow[node] > BRANCH_LABEL_SHARE * visibleInView)) continue;
+    const px = view.offsetX + positions.x[node] * view.scaleX - 5;
+    const py = view.offsetY + positions.y[node] * view.scaleY - 5;
+    if (px < 0 || py < 0 || px > width + 5 || py > height) continue;
+    ctx.fillText(label, px, py);
+  }
+}
+
+/** Nhãn tip như `updateTipLabels` của Auspice: chỉ khi khung nhìn có ít tip đang hiện. */
+function drawTipLabels(ctx: Surface, scene: Scene, counts: TipCounts): void {
+  const { tipLabels, tree, positions, view, tipVisible, width, height, theme } = scene;
+  if (tipLabels === null || counts.visibleInView >= TIP_LABEL_LIMIT) return;
+  const size = counts.inView < 25 ? 12 : counts.inView < 50 ? 10 : 8;
+  ctx.font = `${size}px ${fontFamily(theme)}`;
+  ctx.fillStyle = theme.highlight;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (let k = 0; k < tree.tipCount; k++) {
+    const label = tipLabels[k];
+    if (!tipVisible[k] || !label) continue;
+    const node = tree.tipNode[k];
+    const px = view.offsetX + positions.x[node] * view.scaleX;
+    const py = view.offsetY + positions.y[node] * view.scaleY;
+    if (px < 0 || py < 0 || px >= width || py >= height) continue;
+    ctx.fillText(label, px + 8, py);
+  }
 }
 
 function ring(ctx: Surface, scene: Scene, tip: number, radius: number, lineWidth: number): void {
@@ -702,18 +861,28 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
   drawGuides(ctx, scene);
 
   const started = performance.now();
+  const { nodeCount } = scene.tree;
+  if (scratch.widths.length < nodeCount) {
+    scratch.widths = new Float32Array(nodeCount);
+    scratch.visibleBelow = new Int32Array(nodeCount);
+  }
+  branchWidths(scene.tree, scene.tipVisible, scratch.widths, scratch.visibleBelow);
   const branchesDrawn = drawBranches(ctx, scene, scratch);
   const branchesDone = performance.now();
-  const radius = tipRadius(scene);
-  const [tipsVisible, tipsDrawn] = drawTips(ctx, scene, scratch, radius);
+  const tips = drawTips(ctx, scene, scratch);
   const tipsDone = performance.now();
 
-  ring(ctx, scene, scene.selectedTip, radius + 4, 2.5);
-  if (scene.hoverTip !== scene.selectedTip) ring(ctx, scene, scene.hoverTip, radius + 3, 1.5);
+  emphasizeLegendMatch(ctx, scene);
+  emphasize(ctx, scene, scene.selectedTip);
+  if (scene.hoverTip !== scene.selectedTip) emphasize(ctx, scene, scene.hoverTip);
+  ring(ctx, scene, scene.selectedTip, TIP_RADIUS_EMPHASIS + 2, 2.5);
+  if (scene.hoverTip !== scene.selectedTip) ring(ctx, scene, scene.hoverTip, TIP_RADIUS_EMPHASIS + 1.5, 1.5);
+  drawBranchLabels(ctx, scene, scratch.visibleBelow, tips.visibleInView);
+  drawTipLabels(ctx, scene, tips);
   drawAxisBand(ctx, scene);
   return {
-    tipsVisible,
-    tipsDrawn,
+    tipsVisible: tips.visible,
+    tipsDrawn: tips.drawn,
     branchesDrawn,
     branchMilliseconds: branchesDone - started,
     tipMilliseconds: tipsDone - branchesDone,

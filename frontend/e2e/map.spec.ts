@@ -412,13 +412,13 @@ test("the map can be hidden; a filter set on it stays and the tree takes the roo
   const canvas = page.getByRole("img", { name: /Cây phát sinh loài/ });
   const narrow = (await canvas.boundingBox())!.width;
 
-  await page.locator(".sidebar").getByText("Ẩn", { exact: true }).click();
+  await page.getByRole("group", { name: "Bản đồ" }).getByText("Ẩn", { exact: true }).click();
 
   await expect(page.locator(".map")).toHaveCount(0);
   await expect(page.getByText(`Đang hiện ${vi(inArea)} trong ${vi(data.tipCount)} mẫu`)).toBeVisible();
   await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(narrow + 200);
 
-  await page.locator(".sidebar").getByText("Hiện", { exact: true }).click();
+  await page.getByRole("group", { name: "Bản đồ" }).getByText("Hiện", { exact: true }).click();
   await expect(page.locator(`.map__area[data-code="${code}"]`)).toHaveAttribute("aria-pressed", "true");
 });
 

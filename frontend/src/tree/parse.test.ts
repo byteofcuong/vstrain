@@ -63,3 +63,45 @@ describe("parseTree", () => {
     expect(rows).toEqual(Array.from({ length: 5000 }, (_, k) => k));
   });
 });
+
+describe("parseTree, extra arrays of format 2", () => {
+  it("counts the tips below every node", () => {
+    const tree = parseTree(smallTree());
+
+    expect(Array.from(tree.descendants)).toEqual([5, 2, 1, 1, 3, 1, 1, 1]);
+  });
+
+  it("checks the published tip counts against the tree instead of trusting them", () => {
+    const file = { ...smallTree(), descendants: [5, 2, 1, 1, 3, 1, 1, 1] };
+    expect(() => parseTree(file)).not.toThrow();
+
+    file.descendants[4] = 2;
+    expect(() => parseTree(file)).toThrow(TreeFormatError);
+  });
+
+  it("reads clade and amino acid labels of branches", () => {
+    const file = {
+      ...smallTree(),
+      branchLabels: { clade: [[1, "1I"]] as [number, string][], aa: [[4, "E: K5R"]] as [number, string][] },
+    };
+
+    const tree = parseTree(file);
+
+    expect(tree.branchLabels.clade).toEqual([[1, "1I"]]);
+    expect(tree.branchLabels.aa).toEqual([[4, "E: K5R"]]);
+  });
+
+  it("has no branch labels when the file has none", () => {
+    expect(parseTree(smallTree()).branchLabels).toEqual({ clade: [], aa: [] });
+  });
+
+  it.each([
+    ["a node outside the tree", { clade: [[8, "x"]] }],
+    ["a label that is not text", { aa: [[1, 5]] }],
+    ["an entry that is not a pair", { clade: [1] }],
+  ])("rejects a branch label with %s", (_name, branchLabels) => {
+    const file = { ...smallTree(), branchLabels } as unknown as ReturnType<typeof smallTree>;
+
+    expect(() => parseTree(file)).toThrow(TreeFormatError);
+  });
+});

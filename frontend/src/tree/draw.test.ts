@@ -11,6 +11,8 @@ const horizontal = (lines: Line[]) => lines.filter((line) => line.y0 === line.y1
 const vertical = (lines: Line[]) => lines.filter((line) => line.x0 === line.x1 && line.y0 !== line.y1);
 const span = (line: Line) => [Math.min(line.x0, line.x1), Math.max(line.x0, line.x1), line.y0].map(close);
 const rise = (line: Line) => [line.x0, Math.min(line.y0, line.y1), Math.max(line.y0, line.y1)].map(close);
+/** Xếp các bộ số theo thứ tự từ điển: thứ tự vẽ (nét dày trước) không phải điều các test này kiểm. */
+const sorted = (rows: number[][]) => [...rows].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
 
 /** Các pixel mà một tập đoạn đi qua, dạng "hàng:vị trí"; mỗi đoạn là [from, to, hàng], tính cả hai đầu. */
 function pixels(segments: [number, number, number][]): Set<string> {
@@ -28,20 +30,24 @@ describe("drawTree, rectangular layout", () => {
     const { recorder, stats } = draw(scene(tree, "rect", 100));
 
     // Thân nhánh: từ vị trí của cha tới vị trí của node, ở hàng của node. b3 không có ngày nên không có thân.
-    expect(horizontal(recorder.lines).map(span)).toEqual([
-      [0, 50, 12.5], // A
-      [50, 75, 0], // a1
-      [50, 100, 25], // a2
-      [0, 25, 75], // B
-      [25, 60, 50], // b1
-      [25, 90, 75], // b2
-    ]);
+    expect(sorted(horizontal(recorder.lines).map(span))).toEqual(
+      sorted([
+        [0, 50, 12.5], // A
+        [50, 75, 0], // a1
+        [50, 100, 25], // a2
+        [0, 25, 75], // B
+        [25, 60, 50], // b1
+        [25, 90, 75], // b2
+      ]),
+    );
     // Đoạn nối: ở vị trí của node trong, phủ từ con trên cùng tới con dưới cùng.
-    expect(vertical(recorder.lines).map(rise)).toEqual([
-      [0, 12.5, 75], // gốc: từ A tới B
-      [50, 0, 25], // A: từ a1 tới a2
-      [25, 50, 100], // B: từ b1 tới b3
-    ]);
+    expect(sorted(vertical(recorder.lines).map(rise))).toEqual(
+      sorted([
+        [0, 12.5, 75], // gốc: từ A tới B
+        [50, 0, 25], // A: từ a1 tới a2
+        [25, 50, 100], // B: từ b1 tới b3
+      ]),
+    );
     expect(stats.branchesDrawn).toBe(9);
     expect(new Set(recorder.lines.map((line) => line.style))).toEqual(new Set(["branch"]));
   });
@@ -317,7 +323,7 @@ describe("drawTree, level of detail on a tree much larger than the canvas", () =
     ]);
   });
 
-  it("marks exactly the 2 by 2 pixel cells that hold a tip, in the colour of the first tip of each cell", () => {
+  it("draws one circle per 2 by 2 pixel cell that holds a tip, at the first tip of the cell, in its colour", () => {
     // Màu xen kẽ theo từng cụm 7 tip liền nhau trong cây, để các ô kề nhau có lúc cùng màu, có lúc khác màu.
     const tipCodes = Int32Array.from({ length: tree.tipCount }, (_, tip) => Math.floor(tip / 7) % 3);
     const coloured = draw(scene(tree, "rect", size, { tipCodes, colors: ["red", "green", "blue"] }));
@@ -329,21 +335,19 @@ describe("drawTree, level of detail on a tree much larger than the canvas", () =
     }
 
     const actual = new Map<string, string>();
-    const tips = coloured.recorder.rects.filter((rect) => rect.style !== "background");
-    for (const rect of tips) {
-      expect(rect.height).toBe(2);
-      for (let column = rect.x / 2; column < (rect.x + rect.width) / 2; column++) {
-        const cell = `${rect.y / 2}:${column}`;
-        expect(actual.has(cell), `cell ${cell} is drawn once`).toBe(false);
-        actual.set(cell, rect.style);
-      }
+    const tips = coloured.recorder.arcs.filter((arc) => arc.kind === "fill");
+    for (const arc of tips) {
+      expect(arc.radius).toBe(4);
+      const cell = `${Math.floor(arc.y / 2)}:${Math.floor(arc.x / 2)}`;
+      expect(actual.has(cell), `cell ${cell} is drawn once`).toBe(false);
+      actual.set(cell, arc.style);
     }
 
     expect(actual).toEqual(expected);
     expect(coloured.stats.tipsDrawn).toBe(expected.size);
     expect(coloured.stats.tipsVisible).toBe(3000);
-    // Các ô kề nhau cùng màu được gộp, nên số hình chữ nhật ít hơn số ô.
-    expect(tips.length).toBeLessThan(expected.size);
+    // Nhiều tip chung một ô, nên số hình tròn ít hơn số tip.
+    expect(tips.length).toBeLessThan(3000);
   });
 });
 
@@ -356,10 +360,12 @@ describe("drawTree, radial layout", () => {
 
     // Gốc ở tâm nên không có cung. A ở bán kính 25, từ a1 (góc 0) tới a2; B ở bán kính 12,5, từ b1 tới b3.
     const arcs = recorder.arcs.filter((arc) => arc.kind === "stroke");
-    expect(arcs.map((arc) => [arc.radius, arc.from, arc.to].map(close))).toEqual([
-      [25, 0, close(turn)],
-      [12.5, close(2 * turn), close(4 * turn)],
-    ]);
+    expect(sorted(arcs.map((arc) => [arc.radius, arc.from, arc.to].map(close)))).toEqual(
+      sorted([
+        [25, 0, close(turn)],
+        [12.5, close(2 * turn), close(4 * turn)],
+      ]),
+    );
     // Thân của a2: từ vòng tròn của A (bán kính 25) ra tới bán kính 50, cùng một góc.
     const a2 = recorder.lines.find((line) => close(Math.hypot(line.x1 - 50, line.y1 - 50)) === 50);
     expect(a2).toBeDefined();

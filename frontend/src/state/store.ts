@@ -12,6 +12,10 @@ import type { Axis, Layout } from "../tree/layout";
 /** Cấp địa bàn như người xem chọn: miền, vùng hoặc tỉnh (bộ tỉnh nào thì chọn riêng). */
 export type MapGrain = "macro" | "region" | "province";
 export type ProvinceSet = "vn34" | "vn63";
+/** Nhãn nhánh như tham số `label` của Auspice: nhãn clade, nhãn đột biến aa, hoặc tắt. */
+export type BranchLabel = "clade" | "aa" | "none";
+/** Panel tần suất tính trên tip Việt Nam hay trên mọi tip đang hiện. */
+export type FrequencyScope = "home" | "all";
 
 interface UiState {
   lang: Lang;
@@ -22,16 +26,29 @@ interface UiState {
   filters: Filters;
   /** Tip đang được chọn (chỉ số tip), -1 là không chọn. */
   selectedTip: number;
+  /** Lần gần nhất có yêu cầu đưa một tip vào giữa khung nhìn (chọn từ ô tìm kiếm); `version` tăng mỗi lần. */
+  focus: { tip: number; version: number } | null;
+  /** Giá trị của cột đang tô màu mà người xem đang rê chuột trong legend (mã của cột; -1 là thiếu). */
+  legendHover: number | null;
   /** Tip tạm đang được chọn (mã nội bộ của mẫu); chọn một tip của build thì bỏ chọn tip tạm, và ngược lại. */
   selectedProvisional: string | null;
   /** Có vẽ các tip tạm (mẫu vừa nộp, chưa qua build) lên cây không. */
   showProvisional: boolean;
   /** Bảng bản đồ có đang mở không. */
   mapOpen: boolean;
+  /** Panel tần suất có đang mở không; `frequencies.json` chỉ được tải khi panel mở lần đầu. */
+  frequenciesOpen: boolean;
+  /** Panel tần suất tính trên tip Việt Nam (`home`) hay trên mọi tip đang hiện. */
+  frequencyScope: FrequencyScope;
   /** Cấp địa bàn người xem đã chọn cho bản đồ; `null` là chưa chọn, bản đồ tự lấy cấp hợp với dữ liệu. */
   mapGrain: MapGrain | null;
   /** Bộ đơn vị cấp tỉnh dùng khi xem theo tỉnh: 34 đơn vị hiện hành hoặc 63 tỉnh trước 1/7/2025. */
   provinceSet: ProvinceSet;
+  branchLabel: BranchLabel;
+  /** Nhãn tip: `name` là tên hiển thị của mẫu, `none` là tắt, còn lại là khoá của một cột. */
+  tipLabel: string;
+  /** Vẽ thanh khoảng tin cậy của ngày ở các node (tham số `ci` của Auspice). */
+  showConfidence: boolean;
 
   setLang(lang: Lang): void;
   setLayout(layout: Layout): void;
@@ -47,9 +64,17 @@ interface UiState {
   clearArea(): void;
   clearFilters(): void;
   setMapOpen(open: boolean): void;
+  setFrequenciesOpen(open: boolean): void;
+  setFrequencyScope(scope: FrequencyScope): void;
   setMapGrain(grain: MapGrain): void;
   setProvinceSet(set: ProvinceSet): void;
+  setBranchLabel(label: BranchLabel): void;
+  setTipLabel(label: string): void;
+  setShowConfidence(show: boolean): void;
   selectTip(tip: number): void;
+  /** Chọn một tip và phóng tới nó. */
+  focusTip(tip: number): void;
+  setLegendHover(code: number | null): void;
   selectProvisional(internalId: string | null): void;
   setShowProvisional(show: boolean): void;
   /** Về trạng thái ban đầu khi mở một dataset khác (giữ ngôn ngữ). */
@@ -75,11 +100,18 @@ export const useUi = create<UiState>((set) => ({
   colorKey: null,
   filters: NO_FILTERS,
   selectedTip: -1,
+  focus: null,
+  legendHover: null,
   selectedProvisional: null,
   showProvisional: true,
   mapOpen: true,
+  frequenciesOpen: false,
+  frequencyScope: "home",
   mapGrain: null,
   provinceSet: "vn34",
+  branchLabel: "clade",
+  tipLabel: "name",
+  showConfidence: false,
 
   setLang(lang) {
     try {
@@ -91,7 +123,8 @@ export const useUi = create<UiState>((set) => ({
   },
   setLayout: (layout) => set({ layout }),
   setAxis: (axis) => set({ axis }),
-  setColorKey: (colorKey) => set({ colorKey }),
+  setColorKey: (colorKey) => set({ colorKey, legendHover: null }),
+  setLegendHover: (legendHover) => set({ legendHover }),
   setDateRange: (dateFrom, dateTo) => set((state) => ({ filters: { ...state.filters, dateFrom, dateTo } })),
   toggleValue: (key, code) =>
     set((state) => {
@@ -113,9 +146,20 @@ export const useUi = create<UiState>((set) => ({
   clearArea: () => set((state) => ({ filters: { ...state.filters, area: null } })),
   clearFilters: () => set({ filters: NO_FILTERS }),
   setMapOpen: (mapOpen) => set({ mapOpen }),
+  setFrequenciesOpen: (frequenciesOpen) => set({ frequenciesOpen }),
+  setFrequencyScope: (frequencyScope) => set({ frequencyScope }),
   setMapGrain: (mapGrain) => set({ mapGrain }),
   setProvinceSet: (provinceSet) => set({ provinceSet }),
+  setBranchLabel: (branchLabel) => set({ branchLabel }),
+  setTipLabel: (tipLabel) => set({ tipLabel }),
+  setShowConfidence: (showConfidence) => set({ showConfidence }),
   selectTip: (selectedTip) => set({ selectedTip, selectedProvisional: null }),
+  focusTip: (tip) =>
+    set((state) => ({
+      selectedTip: tip,
+      selectedProvisional: null,
+      focus: { tip, version: (state.focus?.version ?? 0) + 1 },
+    })),
   selectProvisional: (selectedProvisional) =>
     set((state) => ({ selectedProvisional, selectedTip: selectedProvisional === null ? state.selectedTip : -1 })),
   // Ẩn các tip tạm thì tip tạm đang chọn cũng thôi được chọn: không để bảng chi tiết nói về thứ không còn thấy.
@@ -129,8 +173,13 @@ export const useUi = create<UiState>((set) => ({
       colorKey: null,
       filters: NO_FILTERS,
       selectedTip: -1,
+      focus: null,
+      legendHover: null,
       selectedProvisional: null,
       mapGrain: null,
+      branchLabel: "clade",
+      tipLabel: "name",
+      showConfidence: false,
     }),
 }));
 

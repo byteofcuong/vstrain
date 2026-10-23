@@ -1,20 +1,33 @@
 import { useId, useMemo, useState } from "react";
 
 import type { TipInfo } from "../data/load";
-import { MIN_QUERY_LENGTH, searchTips } from "../data/search";
+import { MIN_QUERY_LENGTH, searchTips, searchTraits } from "../data/search";
 import { useT, useUi } from "../state/store";
+import type { Column } from "../tree/columns";
 
 const MAX_RESULTS = 12;
 
-export function Search({ tips }: { tips: TipInfo | null }) {
+interface Props {
+  tips: TipInfo | null;
+  /** Các cột đã tải (kể cả tác giả) để tìm theo giá trị; `titles` là tên của từng cột. */
+  columns: readonly Column[];
+  titles: ReadonlyMap<string, string>;
+}
+
+/** Tìm theo tên, accession, rồi theo giá trị của các cột đã tải; chọn một kết quả thì cây phóng tới mẫu đó. */
+export function Search({ tips, columns, titles }: Props) {
   const t = useT();
   const id = useId();
   const [query, setQuery] = useState("");
-  const selectTip = useUi((state) => state.selectTip);
-  const result = useMemo(
-    () => (tips ? searchTips(tips, query, MAX_RESULTS) : { matches: [], total: 0 }),
-    [tips, query],
-  );
+  const focusTip = useUi((state) => state.focusTip);
+  const named = useMemo(() => (tips ? searchTips(tips, query, MAX_RESULTS) : { matches: [], total: 0 }), [tips, query]);
+  // Theo giá trị: chỉ những tip chưa có trong kết quả theo tên, và còn chỗ trong danh sách.
+  const traits = useMemo(() => {
+    const found = searchTraits(columns, query, MAX_RESULTS + named.matches.length);
+    const shown = new Set(named.matches);
+    return found.matches.filter((match) => !shown.has(match.tip)).slice(0, MAX_RESULTS - named.matches.length);
+  }, [columns, query, named]);
+  const result = { matches: named.matches, total: named.total + traits.length };
   const searching = query.trim().length >= MIN_QUERY_LENGTH;
 
   return (
@@ -31,11 +44,11 @@ export function Search({ tips }: { tips: TipInfo | null }) {
       />
       {searching && !tips && <p className="hint">{t("searchLoading")}</p>}
       {searching && tips && result.total === 0 && <p className="hint">{t("searchNone")}</p>}
-      {tips && result.matches.length > 0 && (
+      {tips && named.matches.length > 0 && (
         <ul className="search__results">
           {result.matches.map((tip) => (
             <li key={tip}>
-              <button type="button" onClick={() => selectTip(tip)}>
+              <button type="button" onClick={() => focusTip(tip)}>
                 <span className="search__name">{tips.displayName[tip]}</span>
                 {tips.accession[tip] && <span className="search__accession">{tips.accession[tip]}</span>}
               </button>
@@ -43,8 +56,22 @@ export function Search({ tips }: { tips: TipInfo | null }) {
           ))}
         </ul>
       )}
-      {result.total > result.matches.length && (
-        <p className="hint">{t("searchMore", { count: result.total - result.matches.length })}</p>
+      {tips && traits.length > 0 && (
+        <ul className="search__results">
+          {traits.map((match) => (
+            <li key={match.tip}>
+              <button type="button" onClick={() => focusTip(match.tip)}>
+                <span className="search__name">{tips.displayName[match.tip]}</span>
+                <span className="search__accession">
+                  {titles.get(match.key) ?? match.key}: {match.label}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {named.total > named.matches.length && (
+        <p className="hint">{t("searchMore", { count: named.total - named.matches.length })}</p>
       )}
     </div>
   );

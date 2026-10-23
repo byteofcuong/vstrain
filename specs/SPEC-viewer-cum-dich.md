@@ -1,0 +1,73 @@
+# Spec: viewer, việc 1 "cụm dịch" (Phase 28, nhóm 1)
+
+Trạng thái: **đang triển khai** (Phase 28). Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md` (V1.1–V1.7); dữ liệu từ publish định dạng 2 (`specs/SPEC-publish-v2.md`).
+
+## Objective
+
+Người xem mở cây để trả lời: mẫu Việt Nam nằm trong cụm nào, cụm đó có từ bao giờ (ngày và khoảng tin cậy của tổ tiên), khác cụm bên cạnh ở đột biến nào. Auspice trả lời được bằng tooltip của nhánh, nhãn nhánh, thanh CI và bảng đột biến của tip; viewer của webapp hiện chỉ có tooltip của tip, tip khoảng 1 px ở 2.000 tip, và nhánh không bấm được.
+
+Đo theo việc, không theo nút: mỗi chức năng dưới đây ứng với một dòng V1.x của `SPEC-parity.md`. Chức năng của Auspice không phục vụ việc này (ví dụ đổi gốc cây khi bấm nhánh) thì ghi rõ là không làm và vì sao.
+
+## Thiết kế
+
+### Dữ liệu (tải và tính một lần)
+
+- `tree.json`: đọc thêm `descendants` (số tip dưới mỗi node trong toàn cây) và `branchLabels` (`clade`, `aa`: cặp `[node, nhãn]`).
+- `col.<key>.json`: đọc thêm `confidence` (theo node, của giá trị được gán) khi có.
+- `mutations.json` **tải lười**: lần đầu rê chuột vào nhánh hay mở bảng chi tiết của tip. Từ đó tính một lần:
+  - số lần mỗi đột biến (`gen:A123G`) xuất hiện trên cây, để biết đột biến nào là homoplasy;
+  - đột biến của từng node, theo gen.
+- Phân loại như Auspice (`categoriseMutations`, `categoriseSeqChanges` trong `auspice/src/util/treeMiscHelpers.js`):
+  - **đột biến trên nhánh**, theo thứ tự ưu tiên: undeletion (`-` → base), gap (→ `-`), N (nt, → `N`), homoplasy (xuất hiện hơn một lần trên cây), duy nhất; cộng thêm cờ "trở về gốc" (vị trí mà đường từ gốc tới node có trạng thái cuối bằng trạng thái ở gốc);
+  - **thay đổi từ gốc tới tip** (bảng của tip): gom mọi đột biến trên đường từ gốc, trạng thái đầu là trạng thái ở gốc, trạng thái cuối là trạng thái ở tip; xếp vào gap, N, trở về gốc (đầu = cuối), thay đổi. Đột biến aa kết thúc bằng `X` không hiện.
+- Duyệt từ node lên gốc bằng mảng `parent`, không đệ quy.
+
+### Vẽ
+
+- **Tip:** bán kính 4 px; 7 px khi đang được rê chuột, được chọn, hoặc khớp dòng legend đang được rê chuột (dòng legend: nhóm 2). Tip chồng nhau trong cùng ô 2 × 2 pixel và cùng màu chỉ vẽ một lần (giữ cách gom hiện có, đổi ngưỡng).
+- **Nhánh:** độ dày như Auspice: `1 + 9 × sqrt((n + 5) / (N + 5))` pixel, `n` là số tip **đang hiện** dưới node, `N` là số tip đang hiện của cả cây; nhánh không dẫn tới tip nào đang hiện dày 0,5 px (màu mờ như hiện nay). Độ dày làm tròn tới 0,5 px để gom lệnh vẽ theo (màu, độ dày); việc bỏ đoạn trùng pixel chỉ so trong cùng một nhóm.
+- **Thanh CI** (công tắc `ci`, chỉ ở trục thời gian, bố cục chữ nhật): đoạn ngang từ `numDateLower` tới `numDateUpper` ở hàng của node, màu của nhánh, độ mờ 0,5; dày như `calcConfidenceWidth` của Auspice (`phyloTree/confidence.js`): nhánh dày 1 px thì không vẽ, dày hơn 6 px thì cộng 6, còn lại gấp đôi. Node không có CI thì không vẽ. Bố cục toả tròn: không vẽ (Auspice cũng chỉ vẽ ở chữ nhật).
+- **Nhãn nhánh** (`clade` / `aa` / tắt; mặc định `clade` nếu dataset có, như `display_defaults.branch_label` của Auspice). Như `createBranchLabelVisibility` của Auspice (`phyloTree/labels.js`): nhãn hiện khi node đang hiện và số tip đang hiện dưới nó lớn hơn 3% số tip đang hiện nằm trong khung nhìn; nhãn `clade` ở gốc cây luôn hiện. Chữ căn phải, kết thúc cách đầu cuối của nhánh 5 px về bên trái và 5 px phía trên; `clade` 14 px đậm 700, `aa` 10 px đậm 500. Bố cục toả tròn: không vẽ nhãn.
+- **Nhãn tip** (`tl`, mặc định tên hiển thị; chọn được mọi cột từ điển). Như `updateTipLabels` của Auspice: hiện khi số tip đang hiện nằm trong khung nhìn dưới 75; cỡ chữ theo số tip nằm trong khung nhìn (dưới 25: 12 px, dưới 50: 10 px, còn lại 8 px); cách tip 8 px sang phải. Bố cục toả tròn: cùng quy tắc, chữ đặt theo hướng của tia.
+
+### Tương tác
+
+- **Tìm thứ dưới con trỏ:** tip trước (bán kính 8 px như hiện nay), không có tip thì nhánh: thân nhánh gần nhất trong 6 px. Lưới cho thân nhánh như lưới của tip (`tree/grid.ts`): mỗi thân nhánh được ghi vào mọi ô nó đi qua; dựng lại khi đổi bố cục hay trục.
+- **Tooltip của nhánh:** số tip đang hiện dưới nhánh (và tổng nếu khác); ngày suy luận + CI (95%, `numDateLower`–`numDateUpper`) ở trục thời gian, độ phân kỳ ở trục phân kỳ; giá trị màu của node, kèm độ tin cậy nếu là trait; đột biến nt (tối đa 5 mỗi loại: duy nhất, homoplasy; số trở về gốc; gap, N, undeletion thành số vùng và số base) và aa (tối đa 7 gen, 3 đột biến mỗi gen). Khi `mutations.json` đang tải: "Đang tải đột biến…".
+- **Tooltip của tip** (thêm vào phần hiện có, như `TipMutations`, `AttributionInfo` của Auspice): số thay đổi nt và aa so với gốc cây (kèm số trở về gốc, gap, N), tác giả của bản ghi GenBank. Khi `mutations.json` chưa tải xong thì bỏ dòng đột biến.
+- **Bấm nhánh:** phóng vào clade của nhánh đó: vừa khít các tip dưới nó (chiều dọc) và từ vị trí của cha tới tip xa nhất (chiều ngang). Mỗi lần phóng vào clade đẩy khung nhìn trước vào một ngăn xếp; **Esc** quay lại khung nhìn trước (ngăn xếp rỗng thì Esc bỏ chọn tip như hiện nay); "Về gốc" (nút hiện có, đổi tên) về khung nhìn cả cây và xoá ngăn xếp.
+  - Không làm như Auspice ở chỗ đổi gốc cây (ẩn phần ngoài clade): ở đây phóng là đổi khung nhìn, phần ngoài clade vẫn ở đó khi kéo. Lý do: giữ mọi tính toán theo cả cây (lọc, tần suất, bản đồ) không đổi theo phóng; việc "khoanh vùng cụm" đã có bộ lọc.
+- **"Phóng vào phần đang lọc":** nút mới, phóng tới clade nhỏ nhất chứa mọi tip đang hiện (tổ tiên chung gần nhất). Không có bộ lọc thì nút tắt.
+- **Bố cục toả tròn:** bấm nhánh và "phóng vào phần đang lọc" phóng tới hộp bao của các tip và node trong clade.
+
+### Bảng của tip (`SamplePanel`)
+
+Thêm mục "Đột biến so với gốc cây": theo gen, nt trước rồi aa theo thứ tự gen trong `mutations.json`; mỗi loại (thay đổi, trở về gốc, gap, N) một dòng, liệt kê tối đa 50 đột biến rồi "+ n nữa". Thêm mục "Ghi công" (tác giả, cơ sở) cho bản ghi GenBank từ `tips.json`.
+
+### Thanh bên
+
+Nhóm "Hiển thị cây" có thêm: nhãn nhánh (clade / aa / tắt), nhãn tip (cột), công tắc CI (chỉ khi trục thời gian). Trạng thái nằm trong store; đưa lên URL là việc của nhóm 3.
+
+### Quyết định khi làm
+
+- **Gom lệnh vẽ nhánh:** theo màu trước (thứ tự mã như trước), trong mỗi màu từ nét dày tới nét mảnh, và các độ dày của một màu dùng chung bảng pixel: đoạn mảnh nằm trọn trên pixel mà một đoạn dày hơn cùng màu đã phủ thì không thấy được và được bỏ. Giữ được cách bỏ đoạn trùng pixel của viewer (số lệnh vẽ bị chặn theo số pixel) khi nhánh có nhiều độ dày.
+- **Tip:** luôn vẽ thành hình tròn bán kính 4 px, mỗi ô 2 × 2 pixel nhiều nhất một tip (tip đầu tiên của ô, ở đúng vị trí của nó). Cách vẽ tip nhỏ thành dải hình chữ nhật trước đây bị bỏ, vì tip không còn nhỏ.
+- **Nhãn nhánh:** chỉ một phép so "số tip đang hiện dưới nhánh > 3% số tip đang hiện trong khung nhìn". Ngoại lệ "nhãn clade ở gốc luôn hiện" của Auspice không cần riêng: gốc chứa mọi tip đang hiện nên luôn qua; nhánh bị lọc ra có 0 tip đang hiện nên không bao giờ qua. Không có tip nào trong khung nhìn thì ngưỡng là 0 và mọi nhãn của nhánh đang hiện đều hiện, như Auspice.
+- **Tooltip:** đặt sau khi đo kích thước thật: bên phải tip, không vừa thì bên trái, không vừa cả hai (khung cây hẹp khi bản đồ mở) thì sát mép phải; theo chiều dọc kẹp vào trong khung. Tooltip của nhánh cao tới khoảng 12 dòng nên căn giữa con trỏ như trước sẽ bị cắt ở mép trên.
+- **Tip trước nhánh:** điểm giữa thân của một nhánh có thể trùng một tip của nhánh khác; khi đó rê chuột trúng tip (như thiết kế). Cửa nhìn e2e `branchPoint` trả điểm giữa thân nhánh; test chọn clade đủ lớn.
+
+## Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| C1 | Tip 4 px, 7 px khi rê chuột hay được chọn; độ dày nhánh đúng công thức ở gốc, tip, nhánh ẩn; đổi theo bộ lọc | test `draw.test.ts`; ảnh 1280/390 |
+| C2 | Phân loại đột biến khớp Auspice trên cây tính tay: homoplasy, duy nhất, gap, N, undeletion, trở về gốc; thay đổi từ gốc tới tip gom đúng chuỗi đột biến nhiều bước | test đơn vị (`tree/mutations.test.ts`) |
+| C3 | Rê chuột vào nhánh hiện số tip, ngày + CI, giá trị màu + độ tin cậy, đột biến; tip được ưu tiên hơn nhánh | test lưới nhánh; e2e kịch bản 1 |
+| C4 | Bấm nhánh phóng vào clade (mọi tip của clade nằm trong khung nhìn); Esc lùi đúng một bước; "Về gốc" về khung nhìn cả cây | test `view`; e2e kịch bản 1 |
+| C5 | "Phóng vào phần đang lọc" đưa mọi tip đang hiện vào khung nhìn | test; e2e |
+| C6 | Nhãn nhánh clade/aa/tắt; nhãn tip chỉ hiện khi đủ chỗ; thanh CI chỉ ở trục thời gian | test lệnh vẽ; ảnh |
+| C7 | Bảng của tip có đột biến so với gốc và ghi công | e2e kịch bản 4 (phần bảng) |
+| C8 | `mutations.json` chỉ được tải khi cần, và một lần | test đơn vị (fetch giả); e2e đếm request |
+| C9 | Không chậm đi rõ rệt: vẽ một khung hình DENV1 (≈2.000 tip) dưới 16 ms trên máy phát triển; cây tổng hợp 35.000 tip vẫn mở và phóng được | `__vietstrain.drawMilliseconds`; harness W5 |
+| C10 | Mutation check | `do-dac/scripts/mutation/` (runner `.mjs`) |
+| C11 | Mọi e2e hiện có qua | `npm run e2e`, `npm run e2e:web` |

@@ -4,6 +4,7 @@ import { getSample, type SampleDetail } from "../api";
 import { useT } from "../state/store";
 import type { Column } from "../tree/columns";
 import { isoDate } from "../tree/dates";
+import type { ChangeCategories } from "../tree/mutations";
 
 interface Props {
   internalId: string;
@@ -12,7 +13,19 @@ interface Props {
   treeDate: number;
   unitColumn: Column | null;
   onClose(): void;
+  /** Ghi công của bản ghi GenBank (`tips.json`); `null` với mẫu nộp. */
+  authors: string | null;
+  institution: string | null;
+  /** Thay đổi từ gốc cây tới tip này, theo gen; `null` khi đột biến chưa tải. */
+  changes: Record<string, ChangeCategories> | null;
+  /** Thứ tự gen để liệt kê (nt trước). */
+  genes: string[];
+  mutationsFailed: boolean;
+  onNeedMutations(): void;
 }
+
+/** Số đột biến tối đa liệt kê cho mỗi loại, phần còn lại thành "+ n nữa". */
+const LISTED = 50;
 
 type Loaded = { id: string; sample: SampleDetail | null; failed: boolean };
 
@@ -22,8 +35,23 @@ function genBankUrl(sample: SampleDetail): string | null {
   return typeof url === "string" && url.startsWith("https://www.ncbi.nlm.nih.gov/") ? url : null;
 }
 
-export function SamplePanel({ internalId, displayName, treeDate, unitColumn, onClose }: Props) {
+export function SamplePanel({
+  internalId,
+  displayName,
+  treeDate,
+  unitColumn,
+  onClose,
+  authors,
+  institution,
+  changes,
+  genes,
+  mutationsFailed,
+  onNeedMutations,
+}: Props) {
   const t = useT();
+
+  // Bảng đột biến cần `mutations.json`: mở bảng của một tip là lúc tải nó (một lần cho cả cây).
+  useEffect(() => onNeedMutations(), [onNeedMutations]);
   const [loaded, setLoaded] = useState<Loaded>({ id: "", sample: null, failed: false });
 
   useEffect(() => {
@@ -61,8 +89,28 @@ export function SamplePanel({ internalId, displayName, treeDate, unitColumn, onC
           sample.sequenceLength === null ? null : t("nucleotides", { count: sample.sequenceLength }),
         ],
         [t("source"), sample.source],
+        ...(authors ? [[t("authors"), authors] as [string, string]] : []),
+        ...(institution ? [[t("institution"), institution] as [string, string]] : []),
         [t("internalId"), sample.internalId],
       ]
+    : [];
+
+  const kinds: [keyof ChangeCategories, string][] = [
+    ["changes", t("changesKind")],
+    ["reversionsToRoot", t("reversionsKind")],
+    ["gaps", t("gapsKind")],
+    ["ns", t("nsKind")],
+  ];
+  const mutationRows = changes
+    ? genes.flatMap((gene) =>
+        kinds
+          .map(([kind, label]) => {
+            // Đột biến aa kết thúc bằng X (codon không xác định) không được liệt kê, như Auspice.
+            const list = (changes[gene]?.[kind] ?? []).filter((one) => gene === "nuc" || !one.endsWith("X"));
+            return { key: `${gene}-${kind}`, name: `${gene} · ${label}`, list };
+          })
+          .filter((row) => row.list.length > 0),
+      )
     : [];
 
   return (
@@ -93,6 +141,25 @@ export function SamplePanel({ internalId, displayName, treeDate, unitColumn, onC
           )}
         </>
       )}
+
+      <section className="sample__mutations" aria-label={t("mutationsFromRoot")}>
+        <h3>{t("mutationsFromRoot")}</h3>
+        {mutationsFailed && <p className="notice">{t("mutationsFailed")}</p>}
+        {!changes && !mutationsFailed && <p className="hint">{t("loadingMutations")}</p>}
+        {changes && (
+          <dl className="sample__facts">
+            {mutationRows.map((row) => (
+              <div key={row.key}>
+                <dt>{row.name}</dt>
+                <dd className="mutation-list">
+                  {row.list.slice(0, LISTED).join(", ")}
+                  {row.list.length > LISTED && ` ${t("moreCount", { count: row.list.length - LISTED })}`}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
     </aside>
   );
 }
