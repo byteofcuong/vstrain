@@ -116,11 +116,13 @@ tasks/todo.md         → danh sách task, tiêu chí nghiệm thu, checkpoint
 docs/decisions/       → ADR: lý do của các quyết định kiến trúc
 deploy/               → docker-compose.yml, Dockerfile, nginx.conf (service `web`)
 backend/app/          → mã backend, mỗi module một gói con (geo/, samples/, ...)
+backend/app/pathogens/ → cấu hình mầm bệnh: <id>/pathogen.toml (reference cho mẫu nộp, workflow, dataset mặc định)
 backend/migrations/   → migration Alembic
 backend/tests/        → pytest
 frontend/             → React: src/tree (cây, tip tạm), src/map (bản đồ), src/submit (form nộp mẫu), src/components, e2e
 frontend/map-data/    → hai file đường biên và nguồn, giấy phép của chúng (NGUON.md)
 frontend/scripts/     → script dựng file hình học của bản đồ
+vendor/               → workflow của Nextstrain chép vào repo ở commit đã ghim (VENDORED.md, SHA256SUMS); gắn chỉ đọc vào /srv/vendor
 data/                 → dữ liệu cục bộ và file build; không đưa vào git
 ```
 

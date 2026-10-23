@@ -14,10 +14,11 @@ from sqlalchemy import delete, func, select
 
 from app.build.inputs import start_build, write_inputs
 from app.build.publish import publish_build, store_tree
+from app.build.selection import require_tree_lineage
 from app.config import settings
 from app.jobs.steps import JobContext
 from app.models import Build, BuildSample, DatasetDef, Sample
-from app.pathogens import Lineage, get_lineage
+from app.pathogens import Lineage
 
 # Cây lớn làm Bio.Phylo vượt giới hạn đệ quy mặc định của Python (như ở phép đo P1).
 _AUGUR_ENV = {"AUGUR_RECURSION_LIMIT": "100000"}
@@ -156,7 +157,8 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none()
     if dataset is None:
         raise LookupError(f"No dataset with slug {slug!r}")
-    lineage = get_lineage(dataset.pathogen, dataset.lineage)
+    # Trước bước đầu tiên: một job đã nằm sẵn trong hàng đợi cũng không để lại build hay bước dở nào.
+    lineage = require_tree_lineage(dataset)
 
     with context.step("select") as step:
         build = start_build(session, dataset, context.job.id)

@@ -138,6 +138,80 @@ def test_datasets_without_a_schedule_get_one_of_24_hours_and_the_others_keep_the
         drop_database(name)
 
 
+def test_datasets_name_the_serotype_and_gene_they_build_and_only_a_genome_tree_of_one_serotype_keeps_a_lineage():
+    name = f"{TEST_DATABASE}_pathogens"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    columns = "slug, title, pathogen, lineage, max_samples, build_interval_hours"
+    try:
+        schema.upgrade(url, "0013")
+        with engine.begin() as connection:
+            for slug, lineage, hours in [("dengue-denv1", "denv1", 24), ("edited", "denv3", None)]:
+                connection.execute(
+                    text(f"INSERT INTO dataset_def ({columns}) VALUES (:slug, 'x', 'dengue', :lineage, 777, :hours)"),
+                    {"slug": slug, "lineage": lineage, "hours": hours},
+                )
+
+        schema.upgrade(url)
+
+        def rows() -> list[tuple]:
+            with engine.begin() as connection:
+                found = connection.execute(
+                    text(
+                        "SELECT slug, lineage, serotype, gene, min_length, max_samples, build_interval_hours "
+                        "FROM dataset_def ORDER BY slug"
+                    )
+                )
+                return [tuple(row) for row in found]
+
+        # Dòng có sẵn là cây genome của serotype ghi ở `lineage`; các trường khác giữ nguyên.
+        assert rows() == [
+            ("dengue-denv1", "denv1", "denv1", "genome", 5000, 777, 24),
+            ("edited", "denv3", "denv3", "genome", 5000, 777, None),
+        ]
+
+        insert = (
+            "INSERT INTO dataset_def (slug, title, pathogen, lineage, serotype, gene, min_length, max_samples) "
+            "VALUES (:slug, 'x', 'dengue', :lineage, :serotype, :gene, 1000, 10)"
+        )
+        with engine.begin() as connection:
+            connection.execute(text(insert), {"slug": "e", "lineage": None, "serotype": "denv1", "gene": "E"})
+            connection.execute(text(insert), {"slug": "all", "lineage": None, "serotype": "all", "gene": "genome"})
+            for lineage, serotype, gene in [("denv1", "denv2", "genome"), ("denv1", "denv1", "E")]:
+                with pytest.raises(IntegrityError, match="lineage_is_the_serotype_of_a_genome_tree"):
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(insert), {"slug": "bad", "lineage": lineage, "serotype": serotype, "gene": gene}
+                        )
+            for missing in ("serotype", "gene", "min_length"):
+                with pytest.raises(IntegrityError, match="not-null"):
+                    with connection.begin_nested():
+                        connection.execute(text(f"UPDATE dataset_def SET {missing} = NULL WHERE slug = 'e'"))
+
+        # Schema cũ bắt buộc có lineage: không tự xoá dataset (xoá dataset là xoá theo mọi build của nó).
+        with pytest.raises(RuntimeError, match="2 datasets"):
+            schema.downgrade(url, "0013")
+        assert [row[0] for row in rows()] == ["all", "dengue-denv1", "e", "edited"]
+
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM dataset_def WHERE lineage IS NULL"))
+        schema.downgrade(url, "0013")
+        with engine.begin() as connection:
+            assert "serotype" not in {column["name"] for column in inspect(connection).get_columns("dataset_def")}
+            with pytest.raises(IntegrityError, match="not-null"):
+                with connection.begin_nested():
+                    connection.execute(text("UPDATE dataset_def SET lineage = NULL"))
+
+        schema.upgrade(url)
+        assert [row[:5] for row in rows()] == [
+            ("dengue-denv1", "denv1", "denv1", "genome", 5000),
+            ("edited", "denv3", "denv3", "genome", 5000),
+        ]
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
 def test_models_match_the_migrated_schema(engine):
     # Nếu sửa model mà quên viết migration (hoặc ngược lại), danh sách khác biệt sẽ không rỗng.
     with engine.connect() as connection:

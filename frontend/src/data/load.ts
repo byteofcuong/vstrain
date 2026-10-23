@@ -4,7 +4,7 @@ import { parseTree, type Tree, type TreeFile } from "../tree/parse";
 /** `manifest.json` của một bản publish (định dạng 1). */
 export interface Manifest {
   format: number;
-  dataset: { slug: string; title: string; pathogen: string; lineage: string };
+  dataset: { slug: string; title: string; pathogen: string; lineage: string | null };
   build: { id: number; createdAt: string };
   counts: { nodes: number; tips: number };
   /** `auspice` là cây gốc dạng Auspice v2, để tương thích; viewer không đọc nó. */

@@ -14,7 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import DatasetDef, Sample, SampleAlignment, SampleStatus
-from app.pathogens import get_lineage
+from app.pathogens import Lineage
+from app.pathogens.registry import GENOME, PATHOGENS
+
+
+class NotBuildable(RuntimeError):
+    """Đường dựng cây hiện có không dựng được dataset này (cây gen E, cây gộp các serotype)."""
 
 
 @dataclass(frozen=True)
@@ -44,15 +49,37 @@ def _round_robin(groups: dict[Hashable, list[int]], budget: int, salt: str) -> l
     return taken
 
 
+def tree_lineage(dataset: DatasetDef) -> Lineage | None:
+    """Reference mà đường dựng cây hiện có gióng mẫu theo, hoặc `None` nếu nó không dựng được dataset này.
+
+    Đường hiện có gióng từng mẫu theo reference genome của một serotype, nên chỉ dựng được cây genome của một
+    serotype. Cây gen E và cây gộp các serotype chờ đường dựng cây bằng workflow của Nextstrain (ADR-011).
+    """
+    pathogen = PATHOGENS.get(dataset.pathogen)  # dataset của mầm bệnh không có cấu hình: không dựng được
+    if pathogen is None or dataset.gene != GENOME:
+        return None
+    return pathogen.lineages.get(dataset.serotype)
+
+
+def require_tree_lineage(dataset: DatasetDef) -> Lineage:
+    lineage = tree_lineage(dataset)
+    if lineage is None:
+        raise NotBuildable(
+            f"Dataset {dataset.slug} ({dataset.serotype}, {dataset.gene}) cannot be built by the current build path"
+        )
+    return lineage
+
+
 def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
-    lineage = get_lineage(dataset.pathogen, dataset.lineage)
+    """Mẫu cho một lần build; `NotBuildable` nếu đường dựng cây hiện có không dựng được dataset."""
+    lineage = require_tree_lineage(dataset)
     candidates = session.execute(
         select(Sample.id, Sample.country, Sample.date_min, Sample.admin_unit_code, Sample.region_code)
         .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
         .where(
             Sample.pathogen == dataset.pathogen,
             Sample.status == SampleStatus.ACCEPTED.value,
-            SampleAlignment.lineage == dataset.lineage,
+            SampleAlignment.lineage == lineage.key,
             SampleAlignment.status == "aligned",
             SampleAlignment.valid_nt >= lineage.min_valid_nt,
             Sample.date_min.is_not(None),  # cây theo thời gian cần ít nhất năm lấy mẫu

@@ -14,7 +14,11 @@ export interface DatasetInfo {
   slug: string;
   title: string;
   pathogen: string;
-  lineage: string;
+  /** Lineage của mẫu nộp được gắn tạm vào cây này; `null` với cây gen E và cây gộp các serotype. */
+  lineage: string | null;
+  /** Đích của workflow: serotype (hay "all") × gen ("genome", "E"). */
+  serotype: string;
+  gene: string;
   maxSamples: number;
   /** Số giờ giữa hai lần build tự động; `null` là không có lịch. */
   buildIntervalHours: number | null;

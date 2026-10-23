@@ -28,7 +28,7 @@ from app.models import (
     SamplePlacement,
     Submission,
 )
-from app.pathogens import DENGUE
+from app.pathogens import get_pathogen
 from app.samples.importer import import_genbank, read_fasta
 from app.submissions import service
 from app.submissions.ingest import ingest_sample
@@ -117,7 +117,7 @@ def test_the_serotype_is_found_without_the_lab_naming_it(session, lab, tmp_path)
         "placed_on": [],  # chưa có dataset DENV2 nào để đặt lên
     }
     assert (sample.status, alignment.lineage, alignment.status) == ("accepted", "denv2", "aligned")
-    assert alignment.valid_nt >= DENGUE["denv2"].min_valid_nt
+    assert alignment.valid_nt >= get_pathogen("dengue").lineages["denv2"].min_valid_nt
     # Mỗi reference được thử một lần, mỗi lần là một bước có số đo.
     steps = session.scalars(select(JobStep.name).order_by(JobStep.position)).all()
     assert steps == ["nextclade-version", "align-denv1", "align-denv2", "align-denv3", "align-denv4"]
@@ -160,7 +160,7 @@ def test_a_genome_with_too_few_readable_positions_after_alignment_is_rejected(se
     alignment = session.get(SampleAlignment, sample.id)
     assert (result["status"], result["reject_code"]) == ("rejected", "TOO_FEW_VALID_SITES")
     assert (alignment.lineage, alignment.status) == ("denv1", "aligned")
-    assert alignment.valid_nt < DENGUE["denv1"].min_valid_nt
+    assert alignment.valid_nt < get_pathogen("dengue").lineages["denv1"].min_valid_nt
     assert str(alignment.valid_nt) in submission.reject_message
     # Mẫu bị từ chối không được chọn vào build dù có kết quả gióng.
     assert sample.status == "rejected"
@@ -185,6 +185,9 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         title="DENV1 Việt Nam",
         pathogen="dengue",
         lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
         # Thấp hơn số genome đủ điều kiện một đơn vị: luôn có một bản ghi GenBank đứng ngoài build.
         max_samples=eligible - 1,
         min_context_share=0.0,

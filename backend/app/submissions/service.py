@@ -34,7 +34,7 @@ from app.models import (
     UnitLevel,
     UserRole,
 )
-from app.pathogens import DENGUE
+from app.pathogens import get_pathogen
 from app.submissions.validate import (
     CollectionDate,
     InvalidSubmission,
@@ -108,7 +108,8 @@ def today_in_vietnam() -> dt.date:
 
 def sequence_limits() -> SequenceLimits:
     """Khoảng độ dài của một genome đủ để vào cây, tính từ cấu hình các lineage của pathogen."""
-    lineages = DENGUE.values()
+    # Mẫu nộp hiện chỉ nhận dengue (`PATHOGEN` ở trên).
+    lineages = get_pathogen(PATHOGEN).lineages.values()
     return SequenceLimits(
         min_length=min(lineage.min_valid_nt for lineage in lineages),
         # Rộng hơn reference dài nhất 10%: đủ cho đoạn chèn và phần đầu mồi còn sót ở hai đầu.

@@ -193,13 +193,24 @@ class DatasetDef(Base):
         CheckConstraint(
             "build_interval_hours IS NULL OR build_interval_hours BETWEEN 1 AND 8760", name="build_interval_in_range"
         ),
+        CheckConstraint(
+            "lineage IS NULL OR (lineage = serotype AND gene = 'genome')",
+            name="lineage_is_the_serotype_of_a_genome_tree",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     slug: Mapped[str] = mapped_column(String(60), unique=True)  # tên trong URL, ví dụ 'dengue-denv1'
     title: Mapped[str] = mapped_column(String(200))
     pathogen: Mapped[str] = mapped_column(String(40))
-    lineage: Mapped[str] = mapped_column(String(40))
+    # Đích của workflow mà dataset dựng: `serotype` (hay "all") × `gene` (ví dụ "genome", "E").
+    serotype: Mapped[str] = mapped_column(String(40))
+    gene: Mapped[str] = mapped_column(String(40))
+    # Số A, C, G, T tối thiểu của một chuỗi để được chọn vào cây (`filter.min_length` của workflow).
+    min_length: Mapped[int] = mapped_column(Integer)
+    # Chỉ để tương thích: serotype của cây genome một serotype, `None` với cây khác. Mẫu nộp được gắn tạm vào cây
+    # genome cùng serotype (`app/submissions/placement.py`).
+    lineage: Mapped[str | None] = mapped_column(String(40))
     max_samples: Mapped[int] = mapped_column(Integer)
     home_country: Mapped[str] = mapped_column(String(100), server_default="Vietnam")
     # Phần tối thiểu dành cho mẫu bối cảnh thế giới, để cây vẫn cho thấy mẫu trong nước nằm ở đâu.

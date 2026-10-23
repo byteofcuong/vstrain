@@ -656,6 +656,10 @@ const MESSAGES = {
     vi: "Bộ dữ liệu này đang có một việc dựng cây chờ hoặc đang chạy.",
     en: "A build of this dataset is already waiting or running.",
   },
+  adminError_DATASET_NOT_BUILDABLE: {
+    vi: "Cây này (gen E hoặc gộp các serotype) chưa dựng được bằng cách dựng cây hiện có.",
+    en: "This tree (E gene or all serotypes) cannot be built yet by the current build path.",
+  },
   adminError_ALIAS_EXISTS: {
     vi: "Cách viết này đã được gán cho một đơn vị.",
     en: "This spelling is already mapped to a unit.",

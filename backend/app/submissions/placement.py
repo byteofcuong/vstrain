@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.build.align import RawSequence, is_nucleotide_text, raw_sequences
 from app.build.publish import build_folder, builds_root
+from app.build.selection import tree_lineage
 from app.config import settings
 from app.jobs.steps import JobContext
 from app.models import (
@@ -26,6 +27,7 @@ from app.models import (
     SampleStatus,
 )
 from app.pathogens import Lineage, get_lineage
+from app.pathogens.registry import GENOME
 
 _TIMEOUT_SECONDS = 600
 
@@ -163,13 +165,18 @@ def place_on_build(
 
 
 def _current_builds(context: JobContext, pathogen: str, lineage: str, slug: str | None = None) -> list[Any]:
-    """Các dataset của một lineage đang có build hiện hành đã publish, kèm build đó."""
+    """Các dataset cây genome của một lineage đang có build hiện hành đã publish, kèm build đó.
+
+    Chỉ cây genome cùng serotype: mẫu được gióng theo reference genome của lineage, nên toạ độ không khớp cây gen
+    E, và cây gộp các serotype không phải của riêng lineage nào.
+    """
     query = (
         select(DatasetDef, Build)
         .join(Build, Build.dataset_id == DatasetDef.id)
         .where(
             DatasetDef.pathogen == pathogen,
-            DatasetDef.lineage == lineage,
+            DatasetDef.serotype == lineage,
+            DatasetDef.gene == GENOME,
             Build.is_current,
             Build.path.is_not(None),
         )
@@ -241,11 +248,12 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none() if isinstance(slug, str) else None
     if dataset is None:
         raise LookupError(f"No dataset with slug {slug!r}")
-    current = _current_builds(context, dataset.pathogen, dataset.lineage, dataset.slug)
+    # Chỉ cây genome của một lineage nhận mẫu gắn tạm (xem `_current_builds`).
+    lineage = tree_lineage(dataset)
+    current = _current_builds(context, dataset.pathogen, lineage.key, dataset.slug) if lineage else []
     if not current:
         return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0}
     _, build = current[0]
-    lineage = get_lineage(dataset.pathogen, dataset.lineage)
 
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
     already = select(SamplePlacement.sample_id).where(SamplePlacement.build_id == build.id)
@@ -256,7 +264,7 @@ def place_pending(context: JobContext) -> dict[str, Any]:
             Sample.source == "submission",
             Sample.pathogen == dataset.pathogen,
             Sample.status == SampleStatus.ACCEPTED.value,
-            SampleAlignment.lineage == dataset.lineage,
+            SampleAlignment.lineage == lineage.key,
             SampleAlignment.status == "aligned",
             Sample.id.not_in(in_build),
             Sample.id.not_in(already),

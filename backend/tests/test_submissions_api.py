@@ -646,7 +646,16 @@ def data_dir(tmp_path, monkeypatch) -> Path:
 
 
 def make_dataset(session, slug: str = "dengue-denv1", lineage: str = "denv1") -> DatasetDef:
-    dataset = DatasetDef(slug=slug, title=f"Dengue {lineage}", pathogen="dengue", lineage=lineage, max_samples=2000)
+    dataset = DatasetDef(
+        slug=slug,
+        title=f"Dengue {lineage}",
+        pathogen="dengue",
+        lineage=lineage,
+        serotype=lineage,
+        gene="genome",
+        min_length=5000,
+        max_samples=2000,
+    )
     session.add(dataset)
     session.flush()
     return dataset
@@ -929,6 +938,35 @@ def test_a_tool_that_breaks_on_every_sample_fails_the_job_after_trying_them_all(
     assert [(name, status) for name, status, _ in steps] == [("place-0001", "failed"), ("place-0002", "failed")]
     assert all("ToolNotAllowed" in log_tail for _, _, log_tail in steps)
     assert session.scalar(select(func.count()).select_from(SamplePlacement)) == 0
+
+
+def test_a_sample_is_placed_only_on_the_genome_tree_of_its_serotype(
+    session, client, lab, data_dir, tmp_path, monkeypatch
+):
+    # Mẫu được gióng theo reference genome: toạ độ không khớp cây gen E, và cây gộp bốn serotype không phải của nó.
+    genome = make_dataset(session)
+    others = [make_dataset(session, "dengue-denv2", "denv2")]
+    for slug, serotype, gene in [("dengue-denv1-e", "denv1", "E"), ("dengue-all", "all", "genome")]:
+        dataset = DatasetDef(
+            slug=slug, title=slug, pathogen="dengue", serotype=serotype, gene=gene, min_length=1000, max_samples=2000
+        )
+        session.add(dataset)
+        others.append(dataset)
+    session.flush()
+    for dataset in [genome, *others]:
+        published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = submitted(session, client)
+    aligned(session, sample)
+    tried: list[str] = []
+    fake_placing(monkeypatch, lambda dataset, sample: tried.append(dataset.slug) and False)
+
+    placed = placement.place_sample(placing(session, tmp_path / "1", "place_pending", {"dataset": "x"}), sample.id)
+
+    assert (placed, tried) == (["dengue-denv1"], ["dengue-denv1"])
+    for slug in ("dengue-denv1-e", "dengue-all"):
+        context = placing(session, tmp_path / slug, "place_pending", {"dataset": slug})
+        assert placement.place_pending(context) == {"dataset": slug, "build_id": None, "placed": 0, "unplaced": 0}
+    assert tried == ["dengue-denv1"]
 
 
 def test_a_tree_that_cannot_take_a_new_sample_does_not_stop_the_other_trees(

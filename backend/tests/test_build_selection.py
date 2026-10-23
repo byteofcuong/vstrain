@@ -1,3 +1,4 @@
+import dataclasses
 import datetime as dt
 from collections import Counter
 
@@ -6,8 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.build.datasets import seed_datasets
-from app.build.selection import select_samples
+from app.build.selection import NotBuildable, select_samples, tree_lineage
 from app.models import Build, DatasetDef, Sample, SampleAlignment
+from app.pathogens import get_pathogen
 from tests.support import add_sample
 
 
@@ -37,6 +39,9 @@ def make_dataset(session, **fields) -> DatasetDef:
         "title": "Dengue virus 1",
         "pathogen": "dengue",
         "lineage": "denv1",
+        "serotype": "denv1",
+        "gene": "genome",
+        "min_length": 5000,
         "max_samples": 100,
         "min_context_share": 0.0,
     }
@@ -124,7 +129,7 @@ def test_everything_is_taken_when_there_is_less_than_the_cap(session):
 
 def test_a_dataset_has_at_most_one_current_build(session):
     first = make_dataset(session)
-    second = make_dataset(session, slug="dengue-denv2", lineage="denv2")
+    second = make_dataset(session, slug="dengue-denv2", serotype="denv2", lineage="denv2")
     session.add_all(
         [
             Build(dataset_id=first.id, is_current=True),
@@ -139,31 +144,79 @@ def test_a_dataset_has_at_most_one_current_build(session):
         session.flush()
 
 
-def test_default_datasets_are_created_once_and_later_edits_are_kept(session):
+def test_default_datasets_are_created_once_from_the_pathogen_config_and_later_edits_are_kept(session):
     created_first = seed_datasets(session)
     denv1 = session.scalars(select(DatasetDef).filter_by(slug="dengue-denv1")).one()
     denv1.max_samples = 3000
+    denv1.title = "Đã sửa"
+    denv1.build_interval_hours = None
     session.flush()
 
     created_again = seed_datasets(session)
 
     session.expire_all()
-    slugs = sorted(session.scalars(select(DatasetDef.slug)))
-    assert slugs == ["dengue-denv1", "dengue-denv2", "dengue-denv3", "dengue-denv4"]
-    assert (denv1.lineage, denv1.home_country, denv1.max_samples) == ("denv1", "Vietnam", 3000)
-    assert (created_first, created_again) == (4, 0)
+    datasets = {dataset.slug: dataset for dataset in session.scalars(select(DatasetDef))}
+    assert (created_first, created_again) == (10, 0)
+    assert len(datasets) == 10
+    for spec in get_pathogen("dengue").datasets:
+        dataset = datasets[spec.slug]
+        if spec.slug == "dengue-denv1":
+            continue
+        assert (dataset.title, dataset.pathogen, dataset.serotype, dataset.gene) == (
+            spec.title_vi,
+            "dengue",
+            spec.serotype,
+            spec.gene,
+        )
+        assert (dataset.min_length, dataset.max_samples, dataset.min_context_share) == (
+            spec.min_length,
+            spec.max_samples,
+            spec.min_context_share,
+        )
+        assert (dataset.build_interval_hours, dataset.home_country) == (24, "Vietnam")
+    # Dataset đã có giữ nguyên mọi chỗ đã sửa, kể cả lịch đã tắt.
+    denv1 = datasets["dengue-denv1"]
+    assert (denv1.title, denv1.max_samples, denv1.build_interval_hours) == ("Đã sửa", 3000, None)
+    assert (denv1.lineage, denv1.serotype, denv1.gene, denv1.min_length) == ("denv1", "denv1", "genome", 5000)
 
 
-def test_default_datasets_are_rebuilt_every_24_hours_when_their_inputs_change(session):
+def test_only_a_default_genome_tree_of_one_serotype_keeps_a_lineage(session):
     seed_datasets(session)
 
-    hours = set(session.scalars(select(DatasetDef.build_interval_hours)))
-    assert hours == {24}
+    lineages = dict(session.execute(select(DatasetDef.slug, DatasetDef.lineage)).all())
+    assert lineages == {
+        "dengue-all": None,
+        "dengue-all-e": None,
+        **{f"dengue-denv{n}": f"denv{n}" for n in range(1, 5)},
+        **{f"dengue-denv{n}-e": None for n in range(1, 5)},
+    }
+
+
+def test_a_seeded_dataset_takes_its_schedule_and_context_share_from_the_config(session):
+    # Giá trị khác mặc định của bảng (`min_context_share` 0.25), để thấy chúng đến từ cấu hình.
+    dengue = get_pathogen("dengue")
+    changed = tuple(dataclasses.replace(spec, interval_hours=None, min_context_share=0.1) for spec in dengue.datasets)
+
+    seed_datasets(session, [dataclasses.replace(dengue, datasets=changed)])
+
+    assert set(session.scalars(select(DatasetDef.build_interval_hours))) == {None}
+    assert set(session.scalars(select(DatasetDef.min_context_share))) == {0.1}
 
 
 @pytest.mark.parametrize("slug", ["../secrets", "Dengue-DENV1", "dengue denv1", "dengue/denv1", "-dengue", ""])
 def test_a_dataset_slug_must_be_safe_to_use_as_a_folder_name(session, slug):
-    session.add(DatasetDef(slug=slug, title="x", pathogen="dengue", lineage="denv1", max_samples=10))
+    session.add(
+        DatasetDef(
+            slug=slug,
+            title="x",
+            pathogen="dengue",
+            lineage="denv1",
+            serotype="denv1",
+            gene="genome",
+            min_length=1,
+            max_samples=10,
+        )
+    )
 
     with pytest.raises(IntegrityError):
         session.flush()
@@ -177,3 +230,27 @@ def test_only_accepted_samples_are_chosen(session, status):
     session.flush()
 
     assert set(picked(session, make_dataset(session))) == {kept.id}
+
+
+# --- Dataset mà đường dựng cây hiện có chưa dựng được ---
+
+
+@pytest.mark.parametrize(
+    ("serotype", "gene", "lineage"), [("denv1", "E", None), ("all", "genome", None), ("all", "E", None)]
+)
+def test_choosing_samples_for_a_tree_the_current_build_path_cannot_make_is_refused(session, serotype, gene, lineage):
+    add_genome(session, "Vietnam", 2019)
+    dataset = make_dataset(session, slug="other", serotype=serotype, gene=gene, lineage=lineage, min_length=1000)
+
+    assert tree_lineage(dataset) is None
+    with pytest.raises(NotBuildable, match="other"):
+        select_samples(session, dataset)
+
+
+def test_the_lineage_of_a_genome_tree_comes_from_its_serotype(session):
+    wanted = add_genome(session, "Vietnam", 2019, lineage="denv2")
+    add_genome(session, "Vietnam", 2019, lineage="denv1")
+    dataset = make_dataset(session, slug="dengue-denv2", serotype="denv2", lineage="denv2")
+
+    assert tree_lineage(dataset) is get_pathogen("dengue").lineages["denv2"]
+    assert picked(session, dataset) == {wanted.id: "home"}

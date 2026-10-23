@@ -19,8 +19,8 @@ export function createEmptyDataset() {
   const tag = randomBytes(4).toString("hex");
   const dataset = { tag, slug: `e2e-${tag}`, title: `Bộ thử ${tag}` };
   sql(
-    `INSERT INTO dataset_def (slug, title, pathogen, lineage, max_samples)
-     VALUES ('${dataset.slug}', '${dataset.title}', 'dengue', 'denv1', 0)`,
+    `INSERT INTO dataset_def (slug, title, pathogen, lineage, serotype, gene, min_length, max_samples)
+     VALUES ('${dataset.slug}', '${dataset.title}', 'dengue', 'denv1', 'denv1', 'genome', 5000, 0)`,
   );
   return dataset;
 }
@@ -33,8 +33,8 @@ export function createSmallDataset() {
   const tag = randomBytes(4).toString("hex");
   const dataset = { tag, slug: `e2e-${tag}`, title: `Bộ nhỏ ${tag}` };
   sql(
-    `INSERT INTO dataset_def (slug, title, pathogen, lineage, max_samples)
-     VALUES ('${dataset.slug}', '${dataset.title}', 'dengue', 'denv1', 400)`,
+    `INSERT INTO dataset_def (slug, title, pathogen, lineage, serotype, gene, min_length, max_samples)
+     VALUES ('${dataset.slug}', '${dataset.title}', 'dengue', 'denv1', 'denv1', 'genome', 5000, 400)`,
   );
   return dataset;
 }

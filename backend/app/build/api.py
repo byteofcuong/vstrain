@@ -34,7 +34,10 @@ class DatasetInfo(ApiModel):
     slug: str
     title: str
     pathogen: str
-    lineage: str
+    # Lineage của mẫu nộp được gắn tạm vào cây này; `null` với cây gen E và cây gộp các serotype.
+    lineage: str | None
+    serotype: str  # đích của workflow: serotype (hay "all") × gen
+    gene: str
     max_samples: int
     build_interval_hours: int | None  # số giờ giữa hai lần build tự động; `null` là không có lịch
     current_build: CurrentBuild | None
@@ -79,6 +82,8 @@ def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
         "title": dataset.title,
         "pathogen": dataset.pathogen,
         "lineage": dataset.lineage,
+        "serotype": dataset.serotype,
+        "gene": dataset.gene,
         "max_samples": dataset.max_samples,
         "build_interval_hours": dataset.build_interval_hours,
         "current_build": _current_build(current),

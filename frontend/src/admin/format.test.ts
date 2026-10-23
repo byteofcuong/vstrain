@@ -126,6 +126,7 @@ describe("adminErrorMessage", () => {
       "JOB_ALREADY_RETRIED",
       "JOB_ALREADY_FINISHED",
       "BUILD_ALREADY_WAITING",
+      "DATASET_NOT_BUILDABLE",
       "ALIAS_EXISTS",
       "EMPTY_PLACE",
       "PLACE_TOO_LONG",

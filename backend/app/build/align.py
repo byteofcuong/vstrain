@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleAlignment, SampleSequence
-from app.pathogens import DENGUE, Lineage
+from app.pathogens import Lineage, get_pathogen
 from app.samples.importer import read_fasta
 
 _TIMEOUT_SECONDS = 1800
@@ -217,7 +217,9 @@ def align_pending(context: JobContext) -> dict[str, dict[str, int]]:
     """
     context.check_params("lineage", "batch_size", "retry_failed")
     requested = context.params.get("lineage")
-    if requested is not None and requested not in DENGUE:
+    # Bản ghi GenBank hiện chỉ có của dengue (`app.cli import-genbank`).
+    lineages = get_pathogen("dengue").lineages
+    if requested is not None and requested not in lineages:
         raise ValueError(f"Unknown lineage {requested!r}")
     batch_size = int(context.params.get("batch_size", 1000))
     # Mỗi mẫu là 13 tham số trong câu lệnh ghi kết quả; PostgreSQL nhận tối đa 65.535 tham số một câu lệnh.
@@ -226,7 +228,7 @@ def align_pending(context: JobContext) -> dict[str, dict[str, int]]:
 
     version: str | None = None
     totals: dict[str, dict[str, int]] = {}
-    for lineage in [DENGUE[requested]] if requested else DENGUE.values():
+    for lineage in [lineages[requested]] if requested else lineages.values():
         pending = _pending(context, lineage, retry_failed=context.params.get("retry_failed") is True)
         counts = {"aligned": 0, "failed": 0}
         for number, start in enumerate(range(0, len(pending), batch_size), start=1):

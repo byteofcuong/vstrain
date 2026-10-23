@@ -13,6 +13,7 @@ x-backend: &backend
     VS_WORK_DIR: /work
   volumes:
     - ../backend:/srv/backend      # mã nguồn mount thẳng để sửa không cần build lại image
+    - ../vendor:/srv/vendor:ro     # workflow của Nextstrain đã chép vào repo (vendor/*/VENDORED.md)
     - ../data:/data
 
 services:
@@ -66,6 +67,7 @@ services:
       dockerfile: ../deploy/worker.Dockerfile
     volumes:
       - ../backend:/srv/backend
+      - ../vendor:/srv/vendor:ro
       - ../data:/data
       - work:/work                   # thư mục làm việc của job nằm trên volume của Docker, nhanh hơn ổ Windows
     depends_on:

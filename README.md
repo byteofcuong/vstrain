@@ -191,5 +191,6 @@ backups/            bản sao lưu; không nằm trong git
 
 - Chuỗi và metadata dengue: GenBank (NCBI), lấy qua workflow `ingest` của Nextstrain.
 - Reference, chú giải gen và định nghĩa genotype dengue: chép từ [nextstrain/dengue](https://github.com/nextstrain/dengue); nguồn của từng file ở [`backend/app/pathogens/dengue/NGUON.md`](backend/app/pathogens/dengue/NGUON.md). Repo đó không có file giấy phép; chuỗi reference là bản ghi RefSeq công khai.
+- Workflow dựng cây dengue của Nextstrain (`phylogenetic/`, `shared/`): chép nguyên vẹn vào [`vendor/nextstrain-dengue/`](vendor/nextstrain-dengue/VENDORED.md) ở một commit đã ghim; test so từng file với `SHA256SUMS`. Cấu hình mầm bệnh của webapp ở `backend/app/pathogens/dengue/pathogen.toml`.
 - Augur, Nextclade, IQ-TREE, TreeTime: chạy nguyên bản trong image `nextstrain/base`.
 - Đường biên tỉnh: OCHA COD-AB trên Humanitarian Data Exchange (34 đơn vị, CC BY-IGO) và geoBoundaries (63 tỉnh). Chi tiết, giấy phép và các thay đổi đã làm ở [`frontend/map-data/NGUON.md`](frontend/map-data/NGUON.md).

@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from app.accounts.api import AdminUser
 from app.accounts.service import record
 from app.apimodel import ApiModel
+from app.build.selection import NotBuildable
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
 from app.jobs.schedule import BuildAlreadyWaiting, request_build
@@ -236,6 +237,8 @@ def retry_job(job_id: JobId, admin: AdminUser, session: SessionDep) -> JobRef:
         raise ApiError(409, "JOB_ALREADY_RETRIED", "This job has already been retried") from None
     except BuildAlreadyWaiting:
         raise _build_waiting() from None
+    except NotBuildable:
+        raise _not_buildable() from None
     except LookupError:
         raise ApiError(409, "DATASET_GONE", "The dataset of this build no longer exists") from None
     session.commit()
@@ -261,6 +264,10 @@ def cancel_job(job_id: JobId, admin: AdminUser, session: SessionDep) -> JobSumma
 
 def _build_waiting() -> ApiError:
     return ApiError(409, "BUILD_ALREADY_WAITING", "A build of this dataset is already waiting or running")
+
+
+def _not_buildable() -> ApiError:
+    return ApiError(409, "DATASET_NOT_BUILDABLE", "This tree cannot be built yet by the current build path")
 
 
 def _dataset_not_found(slug: str) -> ApiError:
@@ -294,6 +301,8 @@ def build_now(slug: str, admin: AdminUser, session: SessionDep) -> JobRef:
         raise _dataset_not_found(slug) from None
     except BuildAlreadyWaiting:
         raise _build_waiting() from None
+    except NotBuildable:
+        raise _not_buildable() from None
     record(session, admin.id, "build_requested", f"dataset:{slug}", job=job.id)
     session.commit()
     return JobRef(id=job.id)

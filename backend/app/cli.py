@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app import schema
 from app.accounts import service as accounts
 from app.build.datasets import seed_datasets
+from app.build.selection import NotBuildable
 from app.db import SessionLocal
 from app.geo.seed import seed_geo
 from app.jobs import queue
@@ -72,7 +73,7 @@ def run_enqueue(args: argparse.Namespace) -> None:
         with SessionLocal.begin() as session:
             job = enqueue_job(session, args.kind, json.loads(args.params), priority=args.priority)
             print(job.id)
-    except (LookupError, ValueError, BuildAlreadyWaiting) as refused:
+    except (LookupError, ValueError, BuildAlreadyWaiting, NotBuildable) as refused:
         raise SystemExit(str(refused)) from None
 
 

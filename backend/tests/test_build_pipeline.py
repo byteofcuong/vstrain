@@ -8,18 +8,19 @@ from sqlalchemy import func, select
 
 from app.build.align import align_pending
 from app.build.pipeline import build_dataset, republish_build, tip_names, tree_command
+from app.build.selection import NotBuildable
 from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.jobs.steps import JobContext
 from app.jobs.tools import run_tool
 from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleAlignment, SampleSequence
-from app.pathogens import DENGUE
+from app.pathogens import get_pathogen
 from app.samples.importer import import_genbank
 from tests.support import add_sample, make_build
 
 FIXTURES = Path(__file__).parent / "fixtures"
-DENV1 = DENGUE["denv1"]
+DENV1 = get_pathogen("dengue").lineages["denv1"]
 HOSTILE_NAME = "Hà_Nội/01/2024; touch pwned"
 
 
@@ -47,6 +48,26 @@ def test_a_build_for_an_unknown_dataset_fails_without_running_anything(session, 
     assert session.scalars(select(Build)).all() == []
 
 
+@pytest.mark.parametrize(("serotype", "gene"), [("denv1", "E"), ("all", "genome")])
+def test_a_tree_the_current_build_path_cannot_make_fails_before_anything_is_recorded(session, tmp_path, serotype, gene):
+    # Job đã nằm sẵn trong hàng đợi (xếp trước khi dataset bị đổi, hay xếp bằng tay vào bảng job) cũng phải dừng.
+    slug = f"dengue-{serotype}-{gene.lower()}"
+    session.add(
+        DatasetDef(
+            slug=slug, title="x", pathogen="dengue", serotype=serotype, gene=gene, min_length=1000, max_samples=10
+        )
+    )
+    add_sample(session, country="Vietnam")
+    context = new_context(session, tmp_path, "build_dataset", {"dataset": slug})
+
+    with pytest.raises(NotBuildable, match=slug):
+        build_dataset(context)
+
+    assert list(tmp_path.iterdir()) == []
+    assert session.scalars(select(Build)).all() == []
+    assert session.scalars(select(JobStep)).all() == []
+
+
 @pytest.mark.tools
 def test_a_small_dataset_is_built_from_stored_alignments_step_by_step(session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "tool_threads", 2)
@@ -64,6 +85,9 @@ def test_a_small_dataset_is_built_from_stored_alignments_step_by_step(session, t
             title="DENV1; touch pwned",
             pathogen="dengue",
             lineage="denv1",
+            serotype="denv1",
+            gene="genome",
+            min_length=5000,
             max_samples=eligible - 1,
             min_context_share=0.0,
         )
@@ -154,7 +178,16 @@ def test_a_small_dataset_is_built_from_stored_alignments_step_by_step(session, t
 def test_a_published_build_can_be_published_again_as_a_job(session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", str(tmp_path))
     seed_geo(session)
-    dataset = DatasetDef(slug="dengue-denv1", title="DENV1", pathogen="dengue", lineage="denv1", max_samples=10)
+    dataset = DatasetDef(
+        slug="dengue-denv1",
+        title="DENV1",
+        pathogen="dengue",
+        lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=10,
+    )
     session.add(dataset)
     session.flush()
     sample = add_sample(session, country="Thailand")

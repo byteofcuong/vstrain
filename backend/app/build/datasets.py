@@ -1,30 +1,35 @@
-"""Các dataset mặc định, tạo cùng lúc khởi tạo database."""
+"""Các dataset mặc định, tạo cùng lúc khởi tạo database, theo `[[datasets]]` của từng `pathogen.toml`."""
+
+from collections.abc import Iterable
 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import DatasetDef
-from app.pathogens import DENGUE
-
-# 2.000 là cỡ đã đo ở baseline P1 (771 giây khi dựng lại toàn bộ bằng pipeline của Nextstrain).
-DEFAULT_MAX_SAMPLES = 2000
-# Lịch chỉ dựng lại khi đầu vào đổi (ADR-010): 24 giờ là độ trễ tối đa để mẫu mới thành tip chính thức.
-DEFAULT_BUILD_INTERVAL_HOURS = 24
+from app.pathogens.registry import PATHOGENS, Pathogen
 
 
-def seed_datasets(session: Session) -> int:
-    """Tạo dataset cho từng lineage nếu chưa có; dataset đã có được giữ nguyên, kể cả khi đã bị chỉnh."""
+def seed_datasets(session: Session, pathogens: Iterable[Pathogen] | None = None) -> int:
+    """Tạo các dataset trong cấu hình nếu chưa có; dataset đã có được giữ nguyên, kể cả khi đã bị chỉnh."""
     rows = [
         {
-            "slug": f"{lineage.pathogen}-{lineage.key}",
-            "title": f"{lineage.title}: Việt Nam và bối cảnh thế giới",
-            "pathogen": lineage.pathogen,
-            "lineage": lineage.key,
-            "max_samples": DEFAULT_MAX_SAMPLES,
-            "build_interval_hours": DEFAULT_BUILD_INTERVAL_HOURS,
+            "slug": spec.slug,
+            "title": spec.title_vi,
+            "pathogen": pathogen.id,
+            "serotype": spec.serotype,
+            "gene": spec.gene,
+            "min_length": spec.min_length,
+            "lineage": pathogen.lineage_of(spec),
+            "max_samples": spec.max_samples,
+            "min_context_share": spec.min_context_share,
+            # Lịch chỉ dựng lại khi đầu vào đổi (ADR-010): là độ trễ tối đa để mẫu mới thành tip chính thức.
+            "build_interval_hours": spec.interval_hours,
         }
-        for lineage in DENGUE.values()
+        for pathogen in (PATHOGENS.values() if pathogens is None else pathogens)
+        for spec in pathogen.datasets
     ]
+    if not rows:
+        return 0
     statement = insert(DatasetDef).values(rows).on_conflict_do_nothing(index_elements=[DatasetDef.slug])
     # Đếm bằng RETURNING: rowcount không đáng tin với lệnh chèn nhiều dòng.
     return len(session.execute(statement.returning(DatasetDef.id)).all())

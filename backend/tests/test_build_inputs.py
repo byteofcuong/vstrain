@@ -8,10 +8,10 @@ from sqlalchemy import select
 from app.build.inputs import augur_date, clade_definitions, start_build, write_inputs
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef, Sample, SampleAlignment
-from app.pathogens import DENGUE
+from app.pathogens import get_pathogen
 from tests.support import add_sample
 
-DENV1 = DENGUE["denv1"]
+DENV1 = get_pathogen("dengue").lineages["denv1"]
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,14 @@ def add_genome(session, name: str, aligned: str, **fields) -> Sample:
 @pytest.fixture
 def dataset(session) -> DatasetDef:
     dataset = DatasetDef(
-        slug="dengue-denv1", title="DENV1; touch pwned", pathogen="dengue", lineage="denv1", max_samples=10
+        slug="dengue-denv1",
+        title="DENV1; touch pwned",
+        pathogen="dengue",
+        lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=10,
     )
     session.add(dataset)
     session.flush()

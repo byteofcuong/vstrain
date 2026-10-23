@@ -1,0 +1,193 @@
+# Cấu hình mầm bệnh dengue. Đọc bằng app/pathogens/registry.py; trường lạ hay thiếu đều là lỗi khi khởi động.
+# Nguồn của các file reference: NGUON.md cùng thư mục.
+
+id = "dengue"
+name_vi = "Sốt xuất huyết Dengue"
+name_en = "Dengue virus"
+
+[source]
+# Dữ liệu GenBank đã qua ingest của Nextstrain (đã duyệt tải hằng ngày).
+metadata_url = "https://data.nextstrain.org/files/workflows/dengue/metadata_all.tsv.zst"
+sequences_url = "https://data.nextstrain.org/files/workflows/dengue/sequences_all.fasta.zst"
+required_columns = ["accession", "strain", "date", "region", "country", "division", "location", "host", "serotype_genbank"]
+
+[workflow]
+# Đường dẫn tính từ gốc repo. Bản chép phải khớp vendor/nextstrain-dengue/SHA256SUMS.
+path = "vendor/nextstrain-dengue/phylogenetic"
+commit = "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"
+output_pattern = "auspice/dengue_{serotype}_{gene}.json"
+lineage_column = "serotype_genbank"
+# Wildcard của workflow (defaults/config_dengue.yaml).
+serotypes = ["all", "denv1", "denv2", "denv3", "denv4"]
+genes = ["genome", "E"]
+
+[alignment]
+# Tham số gióng mẫu nộp, theo pathogen.json của dataset Nextclade dengue (như ingest của Nextstrain).
+nextclade_args = [
+    "--penalty-gap-open=8",
+    "--penalty-gap-open-in-frame=12",
+    "--penalty-gap-open-out-of-frame=14",
+    "--gap-alignment-side=left",
+    "--min-seed-cover=0.1",
+    "--min-length=1000",
+]
+
+[[lineages]]
+key = "denv1"
+title = "Dengue virus 1"
+reference_fasta = "denv1/reference.fasta"
+reference_genbank = "denv1/reference.gb"
+annotation = "denv1/genome_annotation.gff3"
+# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
+min_valid_nt = 10000
+# Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
+# khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
+max_divergence = 0.25
+
+[[lineages]]
+key = "denv2"
+title = "Dengue virus 2"
+reference_fasta = "denv2/reference.fasta"
+reference_genbank = "denv2/reference.gb"
+annotation = "denv2/genome_annotation.gff3"
+# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
+min_valid_nt = 10000
+# Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
+# khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
+max_divergence = 0.25
+
+[[lineages]]
+key = "denv3"
+title = "Dengue virus 3"
+reference_fasta = "denv3/reference.fasta"
+reference_genbank = "denv3/reference.gb"
+annotation = "denv3/genome_annotation.gff3"
+# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
+min_valid_nt = 10000
+# Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
+# khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
+max_divergence = 0.25
+
+[[lineages]]
+key = "denv4"
+title = "Dengue virus 4"
+reference_fasta = "denv4/reference.fasta"
+reference_genbank = "denv4/reference.gb"
+annotation = "denv4/genome_annotation.gff3"
+# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
+min_valid_nt = 10000
+# Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
+# khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
+max_divergence = 0.25
+
+# Dataset: mỗi mục là một đích của workflow (serotype x gene). Slug genome một serotype giữ như trước Phase 23.
+# min_length theo filter.min_length của workflow: genome 5000, gen E 1000.
+[[datasets]]
+slug = "dengue-all"
+title_vi = "Dengue, cả bốn serotype: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue, all serotypes: Viet Nam and global context"
+serotype = "all"
+gene = "genome"
+min_length = 5000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-all-e"
+title_vi = "Dengue, cả bốn serotype, gen E: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue, all serotypes, E gene: Viet Nam and global context"
+serotype = "all"
+gene = "E"
+min_length = 1000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv1"
+title_vi = "Dengue virus 1: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 1: Viet Nam and global context"
+serotype = "denv1"
+gene = "genome"
+min_length = 5000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv1-e"
+title_vi = "Dengue virus 1, gen E: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 1, E gene: Viet Nam and global context"
+serotype = "denv1"
+gene = "E"
+min_length = 1000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv2"
+title_vi = "Dengue virus 2: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 2: Viet Nam and global context"
+serotype = "denv2"
+gene = "genome"
+min_length = 5000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv2-e"
+title_vi = "Dengue virus 2, gen E: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 2, E gene: Viet Nam and global context"
+serotype = "denv2"
+gene = "E"
+min_length = 1000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv3"
+title_vi = "Dengue virus 3: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 3: Viet Nam and global context"
+serotype = "denv3"
+gene = "genome"
+min_length = 5000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv3-e"
+title_vi = "Dengue virus 3, gen E: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 3, E gene: Viet Nam and global context"
+serotype = "denv3"
+gene = "E"
+min_length = 1000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv4"
+title_vi = "Dengue virus 4: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 4: Viet Nam and global context"
+serotype = "denv4"
+gene = "genome"
+min_length = 5000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24
+
+[[datasets]]
+slug = "dengue-denv4-e"
+title_vi = "Dengue virus 4, gen E: Việt Nam và bối cảnh thế giới"
+title_en = "Dengue virus 4, E gene: Viet Nam and global context"
+serotype = "denv4"
+gene = "E"
+min_length = 1000
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24

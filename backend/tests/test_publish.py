@@ -21,7 +21,14 @@ AWKWARD_NAME = 'Hà_Nội/01/2024 "mẫu" <b>'
 def dataset(session) -> DatasetDef:
     seed_geo(session)
     dataset = DatasetDef(
-        slug="dengue-denv1", title="DENV1 Việt Nam", pathogen="dengue", lineage="denv1", max_samples=10
+        slug="dengue-denv1",
+        title="DENV1 Việt Nam",
+        pathogen="dengue",
+        lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=10,
     )
     session.add(dataset)
     session.flush()

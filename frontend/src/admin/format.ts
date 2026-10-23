@@ -97,6 +97,7 @@ const ADMIN_ERRORS: ReadonlyMap<string, MessageKey> = new Map([
   ["JOB_ALREADY_RETRIED", "adminError_JOB_ALREADY_RETRIED"],
   ["JOB_ALREADY_FINISHED", "adminError_JOB_ALREADY_FINISHED"],
   ["BUILD_ALREADY_WAITING", "adminError_BUILD_ALREADY_WAITING"],
+  ["DATASET_NOT_BUILDABLE", "adminError_DATASET_NOT_BUILDABLE"],
   ["ALIAS_EXISTS", "adminError_ALIAS_EXISTS"],
   ["EMPTY_PLACE", "adminError_EMPTY_PLACE"],
   ["PLACE_TOO_LONG", "adminError_PLACE_TOO_LONG"],

@@ -9,17 +9,17 @@ from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleAlignment, SampleSequence
-from app.pathogens import DENGUE, Lineage
+from app.pathogens import Lineage, get_pathogen
 from app.samples.importer import import_genbank, read_fasta
 from tests.support import add_sample
 
 FIXTURES = Path(__file__).parent / "fixtures"
-DENV1 = DENGUE["denv1"]
+DENV1 = get_pathogen("dengue").lineages["denv1"]
 
 
 @pytest.mark.parametrize("key", ["denv1", "denv2", "denv3", "denv4"])
 def test_each_dengue_lineage_has_a_consistent_set_of_reference_files(key):
-    lineage: Lineage = DENGUE[key]
+    lineage: Lineage = get_pathogen("dengue").lineages[key]
 
     with lineage.reference_fasta.open() as handle:
         ((name, fasta_sequence),) = list(read_fasta(handle))

@@ -31,7 +31,16 @@ def days_ago(days: float) -> dt.datetime:
 
 
 def make_dataset(session, slug: str = "dengue-denv1") -> DatasetDef:
-    dataset = DatasetDef(slug=slug, title=f"Dengue {slug}", pathogen="dengue", lineage="denv1", max_samples=2000)
+    dataset = DatasetDef(
+        slug=slug,
+        title=f"Dengue {slug}",
+        pathogen="dengue",
+        lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=2000,
+    )
     session.add(dataset)
     session.flush()
     return dataset

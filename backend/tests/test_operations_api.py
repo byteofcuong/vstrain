@@ -57,7 +57,15 @@ def data_dir(tmp_path, monkeypatch) -> Path:
 
 
 def make_dataset(session, slug: str = "dengue-denv1", **fields) -> DatasetDef:
-    values = {"title": f"Dengue {slug}", "pathogen": "dengue", "lineage": "denv1", "max_samples": 2000}
+    values = {
+        "title": f"Dengue {slug}",
+        "pathogen": "dengue",
+        "lineage": "denv1",
+        "serotype": "denv1",
+        "gene": "genome",
+        "min_length": 5000,
+        "max_samples": 2000,
+    }
     dataset = DatasetDef(slug=slug, **(values | fields))
     session.add(dataset)
     session.flush()
@@ -296,6 +304,16 @@ def test_a_failed_build_is_not_retried_while_another_build_of_the_dataset_is_wai
     assert client.post(f"/api/admin/jobs/{broken.id}/retry", headers=BROWSER).status_code == 201
 
 
+def test_a_failed_build_of_a_tree_the_current_build_path_cannot_make_is_not_retried(session, client, admin):
+    make_dataset(session, "dengue-all", lineage=None, serotype="all", min_length=5000)
+    broken = finished_job(session, "build_dataset", "failed", dataset="dengue-all")
+
+    refused = client.post(f"/api/admin/jobs/{broken.id}/retry", headers=BROWSER)
+
+    assert (refused.status_code, error_code(refused)) == (409, "DATASET_NOT_BUILDABLE")
+    assert [job.id for job in session.scalars(select(Job).where(Job.kind == "build_dataset"))] == [broken.id]
+
+
 def test_two_administrators_retrying_the_same_job_at_once_get_one_new_job(committed, engine, monkeypatch):
     # Hai lần bấm cùng lúc đều thấy "chưa ai chạy lại job này". Không khoá dòng của job thì cả hai cùng xếp job mới,
     # và ràng buộc duy nhất của `retry_of` biến lần thứ hai thành một lỗi 500 thay vì một lời từ chối.
@@ -398,6 +416,16 @@ def test_an_administrator_asks_for_a_build_now_but_not_for_two_at_once(session, 
         assert (missing.status_code, error_code(missing)) == (404, "DATASET_NOT_FOUND")
     unknown = client.patch("/api/admin/datasets/no-such-dataset", json={"buildIntervalHours": 24}, headers=BROWSER)
     assert (unknown.status_code, error_code(unknown)) == (404, "DATASET_NOT_FOUND")
+
+
+def test_a_build_now_of_a_tree_the_current_build_path_cannot_make_is_refused_without_a_job(session, client, admin):
+    make_dataset(session, "dengue-denv1-e", lineage=None, gene="E", min_length=1000)
+
+    response = client.post("/api/admin/datasets/dengue-denv1-e/builds", headers=BROWSER)
+
+    assert (response.status_code, error_code(response)) == (409, "DATASET_NOT_BUILDABLE")
+    assert session.scalars(select(Job).where(Job.kind == "build_dataset")).all() == []
+    assert "build_requested" not in [action for action, _ in audit(session)]
 
 
 # --- Địa danh ---

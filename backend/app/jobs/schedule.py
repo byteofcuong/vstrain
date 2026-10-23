@@ -11,7 +11,7 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.build.selection import inputs_hash, select_samples
+from app.build.selection import inputs_hash, require_tree_lineage, select_samples, tree_lineage
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef, Job, JobStatus
 
@@ -62,7 +62,8 @@ def enqueue_due_builds(session: Session, now: dt.datetime) -> list[int]:
     """Xếp một job dựng cây cho mỗi dataset có lịch đã tới hạn; trả về mã các job vừa xếp. Chỉ flush."""
     queued = []
     for dataset in _locked(session, DatasetDef.build_interval_hours.is_not(None)):
-        if _is_due(session, dataset, now):
+        # Dataset mà đường dựng cây hiện có không dựng được thì bỏ qua, không làm dừng việc xét các dataset khác.
+        if tree_lineage(dataset) is not None and _is_due(session, dataset, now):
             job = queue.enqueue(session, BUILD_JOB, {"dataset": dataset.slug})
             log.info("Scheduled build of %s as job %s", dataset.slug, job.id)
             queued.append(job.id)
@@ -72,11 +73,13 @@ def enqueue_due_builds(session: Session, now: dt.datetime) -> list[int]:
 def request_build(session: Session, slug: str, *, priority: int = 0) -> Job:
     """Xếp một job dựng cây theo yêu cầu của người vận hành, không xét hạn và không xét đầu vào. Chỉ flush.
 
-    `LookupError` nếu không có dataset; `BuildAlreadyWaiting` nếu nó đã có job dựng cây chưa xong.
+    `LookupError` nếu không có dataset; `NotBuildable` nếu đường dựng cây hiện có không dựng được nó;
+    `BuildAlreadyWaiting` nếu nó đã có job dựng cây chưa xong.
     """
     found = _locked(session, DatasetDef.slug == slug)
     if not found:
         raise LookupError(f"No dataset with slug {slug!r}")
+    require_tree_lineage(found[0])
     if _has_waiting_build(session, slug):
         raise BuildAlreadyWaiting(f"A build of {slug} is already waiting or running")
     return queue.enqueue(session, BUILD_JOB, {"dataset": slug}, priority=priority)

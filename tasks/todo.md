@@ -645,6 +645,20 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** lúc chạy "hỏng trước" test từ chối của `restore.sh`, bản đầu (chặn theo danh sách cấm) đã ghi đè database phát triển; đã khôi phục bằng chính bản sao lưu của service và thủ tục trong README. Test từ chối giờ chạy với công cụ giả. Migration 0013 bật lịch cho cả dataset admin cố ý để trống; ngay sau khi lên, worker dựng lại DENV1 và lần đầu dựng DENV2–4.
 
+## Phase 23: workflow chép vào repo, cấu hình mầm bệnh, dataset trỏ đích workflow
+
+Đặc tả: `specs/SPEC-pathogens.md`. Không thêm dependency (`tomllib` của thư viện chuẩn, pydantic có sẵn); migration 0014.
+
+- [x] T23.1 `vendor/nextstrain-dengue/`: `phylogenetic/`, `shared/`, `nextstrain-pathogen.yaml` ở commit `f6bb8a3` (69 file), `VENDORED.md`, `SHA256SUMS`; gắn chỉ đọc vào `/srv/vendor`. Kiểm chứng: `tests/test_vendor.py` (file sửa, đổi xuống dòng, thừa, thiếu; commit; đích của Snakefile; reference trùng byte)
+- [x] T23.2 `app/pathogens/dengue/pathogen.toml` + `app/pathogens/registry.py` (đọc lúc import, lỗi nêu file và trường); bỏ dict `DENGUE`. Kiểm chứng: `tests/test_pathogen_registry.py` (giá trị trùng bản cũ; 44 ca hỏng)
+- [x] T23.3 Migration 0014 (`serotype`, `gene`, `min_length`; `lineage` tuỳ chọn có ràng buộc; đi xuống từ chối khi có dataset không lineage); seed đủ 10 dataset từ TOML, không ghi đè dataset đã có. Kiểm chứng: `tests/test_migrations.py`, `tests/test_build_selection.py`; database phát triển 0013 → 0014
+- [x] T23.4 Một điều kiện `tree_lineage` cho mọi cửa: lịch bỏ qua dataset gen E và `all`; "Dựng ngay", "Chạy lại", `app.cli enqueue` bị từ chối (409 `DATASET_NOT_BUILDABLE`); job đã nằm trong hàng đợi hỏng trước khi tạo build. Gắn tạm chỉ vào cây genome cùng serotype. Kiểm chứng: `tests/test_schedule.py`, `tests/test_build_pipeline.py`, `tests/test_operations_api.py`, `tests/test_submissions_api.py`; e2e `admin.spec.ts`
+- [x] T23.5 Reviewer độc lập hai pha; sửa hai phát hiện (lệnh `enqueue` in traceback; dataset của mầm bệnh không có cấu hình làm hỏng lượt xét lịch), mỗi cái có test hỏng trước. Kiểm chứng: mục review của đặc tả
+
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 874 passed, 17 skipped; trong image worker → 891 passed; `ruff` sạch. Frontend: `npm run test` → 298 passed; `typecheck`, `lint` sạch; `npm run e2e:web` → 62 passed. Mutation check: 61 chỗ sửa thử, tất cả bị bắt. Ảnh 1280/390 px: `do-dac/results/P23-cau-hinh-mam-benh/anh/`.
+
+**Điều cần biết:** sáu dataset mới hiện "Chưa có bản dựng" cho tới Phase 24. Thư mục `vendor/` được gắn vào container chứ không nằm trong image; quên gắn thì `init`, `api`, `worker` dừng ngay với lỗi `workflow.path`. Chèn test mới sau dòng trống kết thúc test trước, không sau dòng cuối của nó (đã làm dòng cuối của một test cũ bị kéo sang test mới).
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

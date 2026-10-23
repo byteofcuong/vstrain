@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.build.align import align_sequences, nextclade_version, raw_sequences, store_alignments
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleStatus, Submission
-from app.pathogens import DENGUE, Lineage
+from app.pathogens import Lineage, get_pathogen
 from app.submissions.placement import place_sample
 
 # Mã lý do từ chối, để giao diện dịch.
@@ -20,9 +20,10 @@ TOO_FEW_VALID_SITES = "TOO_FEW_VALID_SITES"  # gióng được nhưng đọc đ�
 
 
 def _lineages(pathogen: str) -> list[Lineage]:
-    if pathogen != "dengue":
-        raise LookupError(f"No lineages configured for pathogen {pathogen!r}")
-    return list(DENGUE.values())
+    try:
+        return list(get_pathogen(pathogen).lineages.values())
+    except KeyError:
+        raise LookupError(f"No lineages configured for pathogen {pathogen!r}") from None
 
 
 def _closest(results: list[dict[str, Any]]) -> dict[str, Any]:

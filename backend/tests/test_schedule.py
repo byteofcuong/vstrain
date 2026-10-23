@@ -1,14 +1,17 @@
+import argparse
+import contextlib
 import datetime as dt
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select, text
 
 from app import cli
 from app.build.inputs import start_build
-from app.build.selection import Choice, inputs_hash, select_samples
+from app.build.selection import Choice, NotBuildable, inputs_hash, select_samples
 from app.jobs import queue, schedule
 from app.jobs.schedule import BuildAlreadyWaiting, enqueue_due_builds, request_build
 from app.models import Build, DatasetDef, Job, SampleAlignment
@@ -126,6 +129,45 @@ def test_a_dataset_without_a_schedule_is_never_built_on_its_own(session):
     assert build_jobs(session) == []
 
 
+def test_a_tree_the_current_build_path_cannot_make_is_left_out_of_the_schedule_without_stopping_it(session):
+    # Cây gen E và cây gộp bốn serotype chỉ dựng được bằng workflow; lịch bỏ qua chúng và vẫn xét các dataset khác.
+    for slug, serotype, gene in [("dengue-all", "all", "genome"), ("dengue-denv1-e", "denv1", "E")]:
+        scheduled(session, slug=slug, serotype=serotype, gene=gene, lineage=None, min_length=1000)
+    genome = scheduled(session, slug="dengue-denv1")
+    add_genome(session, "Vietnam", 2019)
+
+    queued = enqueue_due_builds(session, NOW)
+
+    (job,) = build_jobs(session)
+    assert (queued, job.params) == ([job.id], {"dataset": genome.slug})
+
+
+def test_a_dataset_of_a_pathogen_without_a_config_is_left_out_of_the_schedule_without_stopping_it(session):
+    # Sau review: một dòng `dataset_def` của mầm bệnh không có `pathogen.toml` (thêm tay, hay cấu hình bị gỡ) không
+    # được làm hỏng cả lượt xét lịch.
+    scheduled(session, slug="zika-all", pathogen="zika", serotype="all", lineage=None)
+    genome = scheduled(session, slug="dengue-denv1")
+    add_genome(session, "Vietnam", 2019)
+
+    queued = enqueue_due_builds(session, NOW)
+
+    (job,) = build_jobs(session)
+    assert (queued, job.params) == ([job.id], {"dataset": genome.slug})
+    with pytest.raises(NotBuildable, match="zika-all"):
+        request_build(session, "zika-all")
+
+
+def test_the_enqueue_command_refuses_a_tree_that_cannot_be_built_with_a_message(session, monkeypatch):
+    # Sau review: lệnh dòng lệnh in một dòng lý do (như với dataset không có), không in traceback.
+    scheduled(session, hours=None, slug="dengue-denv1-e", serotype="denv1", gene="E", lineage=None)
+    monkeypatch.setattr(cli, "SessionLocal", SimpleNamespace(begin=lambda: contextlib.nullcontext(session)))
+    args = argparse.Namespace(kind="build_dataset", params='{"dataset": "dengue-denv1-e"}', priority=0)
+
+    with pytest.raises(SystemExit, match="dengue-denv1-e .* cannot be built"):
+        cli.run_enqueue(args)
+    assert build_jobs(session) == []
+
+
 def test_nothing_is_queued_before_the_interval_has_passed(session):
     dataset = scheduled(session, hours=24)
     add_genome(session, "Vietnam", 2019)
@@ -170,7 +212,7 @@ def test_nothing_is_queued_while_the_tree_would_be_built_from_the_same_samples(s
 @pytest.mark.parametrize("status", ["queued", "running"])
 def test_a_build_that_is_waiting_or_running_is_not_doubled(session, status):
     dataset = scheduled(session)
-    other = scheduled(session, slug="dengue-denv2", lineage="denv2")
+    other = scheduled(session, slug="dengue-denv2", serotype="denv2", lineage="denv2")
     add_genome(session, "Vietnam", 2019)
     add_genome(session, "Vietnam", 2019, lineage="denv2")
     waiting = queue.enqueue(session, "build_dataset", {"dataset": dataset.slug})
@@ -248,6 +290,17 @@ def test_a_build_asked_for_by_hand_ignores_the_schedule_but_not_a_build_already_
     with pytest.raises(LookupError):
         request_build(session, "no-such-dataset")
     assert len([job for job in build_jobs(session) if job.status == "queued"]) == 1
+
+
+def test_a_tree_the_current_build_path_cannot_make_cannot_be_asked_for_by_hand(session):
+    dataset = scheduled(session, hours=None, slug="dengue-denv1-e", serotype="denv1", gene="E", lineage=None)
+    add_genome(session, "Vietnam", 2019)
+
+    with pytest.raises(NotBuildable, match="dengue-denv1-e"):
+        request_build(session, dataset.slug)
+    with pytest.raises(NotBuildable):
+        cli.enqueue_job(session, "build_dataset", {"dataset": dataset.slug}, priority=0)
+    assert build_jobs(session) == []
 
 
 def test_the_enqueue_command_cannot_double_a_build_either(session):

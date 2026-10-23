@@ -22,7 +22,14 @@ def data_dir(tmp_path, monkeypatch) -> Path:
 def dataset(session) -> DatasetDef:
     seed_geo(session)
     dataset = DatasetDef(
-        slug="dengue-denv1", title="DENV1 Việt Nam", pathogen="dengue", lineage="denv1", max_samples=2000
+        slug="dengue-denv1",
+        title="DENV1 Việt Nam",
+        pathogen="dengue",
+        lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=2000,
     )
     session.add(dataset)
     session.flush()
@@ -38,7 +45,17 @@ def published(session, dataset: DatasetDef, data_dir: Path, tip_count: int = 2) 
 
 
 def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(session, client, dataset, data_dir):
-    session.add(DatasetDef(slug="dengue-denv2", title="DENV2", pathogen="dengue", lineage="denv2", max_samples=2000))
+    session.add(
+        DatasetDef(
+            slug="dengue-denv1-e",
+            title="DENV1 E",
+            pathogen="dengue",
+            serotype="denv1",
+            gene="E",
+            min_length=1000,
+            max_samples=2000,
+        )
+    )
     build = published(session, dataset, data_dir)
 
     body = client.get("/api/datasets").json()
@@ -50,6 +67,8 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         "title": "DENV1 Việt Nam",
         "pathogen": "dengue",
         "lineage": "denv1",
+        "serotype": "denv1",
+        "gene": "genome",
         "maxSamples": 2000,
         "buildIntervalHours": None,
         "currentBuild": {
@@ -61,7 +80,9 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         },
     }
     assert first["currentBuild"]["publishedAt"] is not None
-    assert (second["slug"], second["currentBuild"]) == ("dengue-denv2", None)
+    # Cây gen E không có lineage: mẫu nộp không bao giờ được gắn vào nó.
+    assert (second["slug"], second["currentBuild"]) == ("dengue-denv1-e", None)
+    assert (second["lineage"], second["serotype"], second["gene"]) == (None, "denv1", "E")
 
 
 def test_the_manifest_address_serves_the_published_file_and_lets_it_be_cached_forever(
