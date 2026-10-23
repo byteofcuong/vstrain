@@ -702,7 +702,7 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 - [x] T27.7 Publish lại 10 build thật, round-trip 100% node. Kiểm chứng: `do-dac/results/P27-publish-v2/README.md`
 - [x] T27.8 Reviewer độc lập hai pha; 6 phát hiện (không có mức cao): sửa mã ở F1, F2, F6; thêm test ở F3, F5; ghi nhận F4. Kiểm chứng: mục review của đặc tả
 
-**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 1.092 passed, 14 skipped; trong image worker → 1.106 passed; `ruff` sạch. Frontend: `npm test` → 299 passed; `typecheck`, `lint` sạch; E2E_KET_QUA. Mutation check: 42 chỗ sửa thử, tất cả bị bắt. Ảnh 1280/390 px: `do-dac/results/P27-publish-v2/anh/`.
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 1.092 passed, 14 skipped; trong image worker → 1.106 passed; `ruff` sạch. Frontend: `npm test` → 299 passed; `typecheck`, `lint` sạch; `npm run e2e` → 56 passed, `npm run e2e:web` → 63 passed (2026-10-24). Mutation check: 42 chỗ sửa thử, tất cả bị bắt. Ảnh 1280/390 px: `do-dac/results/P27-publish-v2/anh/`.
 
 **Điều cần biết:** `region` nay là vùng (châu lục) của workflow; vùng Việt Nam là `vn_region`. Thứ tự chú giải của workflow nằm ở thứ tự khoá của `colors`, không ở `values`. Build dựng trước Phase 27 publish với `toolVersions: {}` và `workflow.commit: null` cho tới lần dựng lại. Đọc JSON cây bằng `load_json`, không `json.loads`.
 

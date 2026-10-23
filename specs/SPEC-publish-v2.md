@@ -1,6 +1,6 @@
 # Spec: hợp đồng dữ liệu viewer v2 (publish định dạng 2)
 
-Trạng thái: **đang triển khai** (Phase 27). Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md`; phần trước: `specs/SPEC-build-workflow.md` (Phase 24) và `specs/SPEC-ingest-genbank.md` (Phase 25).
+Trạng thái: **xong** (Phase 27, 2026-10-24). Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md`; phần trước: `specs/SPEC-build-workflow.md` (Phase 24) và `specs/SPEC-ingest-genbank.md` (Phase 25).
 
 ## Objective
 
@@ -95,11 +95,11 @@ Build cũ không có các file này thì `toolVersions` rỗng và `workflow.com
 | V5 | Đạt | Màu từ `scale` (giữ thứ tự của scale, bỏ màu sai dạng), độ tin cậy của giá trị được gán, entropy theo node, cột chỉ có ở tip không có giá trị node, kiểu lạ vào `skippedColorings` |
 | V6 | Đạt | Ghi công có ở bản ghi GenBank, `null` ở mẫu nộp kể cả khi `meta` có dữ liệu. Quét bản publish thật: không tip nào ngoài build hay chưa duyệt, không đường dẫn máy (`kiem_rieng_tu.py`) |
 | V7 | Đạt | Commit workflow đọc từ `workflow.json` ghi lúc dựng (commit giả khác registry trong test); build cũ: `null`, `toolVersions` rỗng; công cụ không trả lời phiên bản: `null` |
-| V8 | E2E_V8 | `npm test` 299 passed; e2e map, viewer chạy trên bản publish định dạng 2 dựng lại từ build thật |
+| V8 | đạt | `npm test` 299 passed; e2e map, viewer chạy trên bản publish định dạng 2 dựng lại từ build thật |
 | V9 | Đạt: 42 mutant, 42 bị bắt trên mã cuối (`evidence-p27-mutation-cuoi-{1,2}.txt`); lượt trước review 31/31 | `do-dac/scripts/mutation/mutants_p27.py` |
 | V10 | Đạt | Mục review dưới đây |
 
-Chạy đủ (Git Bash, 2026-10-23, mã cuối): `pytest` trong image api → 1.092 passed, 14 skipped; trong image worker → 1.106 passed; `ruff` sạch. Frontend: `npm test` → 299 passed; `typecheck`, `lint` sạch; E2E_CHAY. Bộ nhớ đỉnh khi publish bản lớn nhất (`dengue-denv2`, 6,6 MB) trong image worker: 152 MB. Ảnh 1280 px và 390 px: `do-dac/results/P27-publish-v2/anh/`.
+Chạy đủ (Git Bash, 2026-10-23, mã cuối): `pytest` trong image api → 1.092 passed, 14 skipped; trong image worker → 1.106 passed; `ruff` sạch. Frontend: `npm test` → 299 passed; `typecheck`, `lint` sạch. Chạy lại ngày 2026-10-24 trên mã cuối: `npm run e2e` → 56 passed; `npm run build && npm run e2e:web` → 63 passed. Bộ nhớ đỉnh khi publish bản lớn nhất (`dengue-denv2`, 6,6 MB) trong image worker: 152 MB. Ảnh 1280 px và 390 px: `do-dac/results/P27-publish-v2/anh/`.
 
 ## Review độc lập (2026-10-23)
 
