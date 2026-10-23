@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.jobs.tools import ToolFailed, ToolNotAllowed, ToolStopped, ToolTimeout, run_tool
+from app.jobs.tools import ToolFailed, ToolNotAllowed, ToolOutputTooLarge, ToolStopped, ToolTimeout, run_tool
 
 # Test dùng python3 làm "công cụ" để điều khiển được hành vi; danh sách cho phép thật nằm trong app.jobs.tools.
 TEST_TOOLS = frozenset({"python3"})
@@ -190,3 +190,37 @@ def test_a_tool_that_fails_on_its_own_while_it_could_be_stopped_is_a_failure_not
         run(tmp_path, "python3", "-c", "import sys; sys.exit(4)", stop=threading.Event())
 
     assert error.value.exit_code == 4
+
+
+def test_with_an_output_file_stdout_goes_there_byte_for_byte_and_stderr_to_the_log(tmp_path):
+    script = "import sys; sys.stdout.buffer.write(b'a\\tb\\r\\nc\\x00'); sys.stderr.write('ghi chu')"
+
+    run(tmp_path, "python3", "-c", script, stdout_path=tmp_path / "out.bin")
+
+    assert (tmp_path / "out.bin").read_bytes() == b"a\tb\r\nc\x00"
+    assert (tmp_path / "tool.log").read_text() == "ghi chu"
+
+
+def test_a_tool_that_fails_while_writing_an_output_file_still_fails(tmp_path):
+    script = "import sys; print('mot phan'); sys.exit(3)"
+
+    with pytest.raises(ToolFailed) as failure:
+        run(tmp_path, "python3", "-c", script, stdout_path=tmp_path / "out.txt")
+
+    assert failure.value.exit_code == 3
+
+
+def test_a_tool_whose_output_file_outgrows_its_limit_is_stopped(tmp_path):
+    # Một file nén nhỏ có thể bung ra hàng chục GB: công cụ bị dừng trước khi làm đầy đĩa.
+    script = (
+        "import sys, time\n"
+        "while True:\n"
+        "    sys.stdout.buffer.write(b'x' * 100_000)\n"
+        "    sys.stdout.flush()\n"
+        "    time.sleep(0.01)"
+    )
+
+    with pytest.raises(ToolOutputTooLarge):
+        run(tmp_path, "python3", "-c", script, stdout_path=tmp_path / "out.bin", max_output_bytes=1_000_000)
+
+    assert (tmp_path / "out.bin").stat().st_size < 50_000_000

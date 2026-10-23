@@ -72,7 +72,13 @@ npm run build
 cd ..
 ```
 
-**3. Nạp dữ liệu GenBank.** Repo không chứa dữ liệu. Chạy workflow `ingest` của [nextstrain/dengue](https://github.com/nextstrain/dengue), rồi chép `ingest/results/metadata_all.tsv` và `ingest/results/sequences_all.fasta` vào `data/genbank-dengue/`.
+**3. Nạp dữ liệu GenBank.** Repo không chứa dữ liệu. Mỗi ngày lúc 20 giờ UTC (3 giờ sáng ở Việt Nam), worker tự tải kết quả ingest mà Nextstrain công bố (`data.nextstrain.org/files/workflows/dengue/`, khoảng 7 MB), kiểm cột, nạp, và ẩn những bản ghi đã bị rút khỏi nguồn (`specs/SPEC-ingest-genbank.md`). Lần đầu thì không cần chờ, xếp ngay một lần nạp (khoảng 40 giây):
+
+```bash
+docker compose -f deploy/docker-compose.yml exec api python -m app.cli enqueue ingest_genbank --params '{"pathogen": "dengue"}'
+```
+
+Giờ nạp đặt bằng `VS_INGEST_HOUR_UTC` (0–23; để rỗng thì tắt). File tải về nằm ở `data/sources/dengue/<ngày>/`, giữ 7 ngày gần nhất. Nạp từ file của chính mình (ví dụ kết quả workflow `ingest` của [nextstrain/dengue](https://github.com/nextstrain/dengue) chạy ở nơi khác) vẫn được, nhưng cách này không ẩn bản ghi bị rút:
 
 ```bash
 MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec api \

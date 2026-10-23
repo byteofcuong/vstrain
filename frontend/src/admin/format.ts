@@ -50,6 +50,7 @@ export function intervalLabel(hours: number | null): { key: MessageKey; values?:
 const JOB_KINDS: ReadonlyMap<string, MessageKey> = new Map([
   ["align_pending", "jobKind_align_pending"],
   ["build_dataset", "jobKind_build_dataset"],
+  ["ingest_genbank", "jobKind_ingest_genbank"],
   ["ingest_sample", "jobKind_ingest_sample"],
   ["place_pending", "jobKind_place_pending"],
   ["publish_build", "jobKind_publish_build"],
@@ -64,11 +65,17 @@ export function jobKindLabel(kind: string, lang: Lang): string {
 
 const SUBJECT_CHARS = 60;
 
-/** Thứ một job làm việc trên đó, đọc từ tham số của nó: slug của dataset, mã mẫu, mã build, hay lineage. */
+/** Thứ một job làm việc trên đó, đọc từ tham số của nó: slug của dataset, mã mẫu, mã build, lineage, hay mầm bệnh. */
 export function jobSubject(params: Record<string, unknown>): string {
   const text = (value: unknown, prefix = "") =>
     typeof value === "string" || typeof value === "number" ? `${prefix}${value}`.slice(0, SUBJECT_CHARS) : "";
-  return text(params.dataset) || text(params.sample_id, "#") || text(params.build_id, "build ") || text(params.lineage);
+  return (
+    text(params.dataset) ||
+    text(params.sample_id, "#") ||
+    text(params.build_id, "build ") ||
+    text(params.lineage) ||
+    text(params.pathogen)
+  );
 }
 
 /**

@@ -523,8 +523,8 @@ const MESSAGES = {
   adminPlaces: { vi: "Địa danh", en: "Place names" },
 
   jobsIntro: {
-    vi: "Mọi việc chạy nền: dựng cây, kiểm tra mẫu vừa nộp, gắn mẫu, publish lại. Mới nhất ở trên.",
-    en: "Everything that runs in the background: builds, checks of submitted samples, placements, republishing. Newest first.",
+    vi: "Mọi việc chạy nền: nạp GenBank, dựng cây, kiểm tra mẫu vừa nộp, gắn mẫu, publish lại. Mới nhất ở trên.",
+    en: "Everything that runs in the background: GenBank updates, builds, checks of submitted samples, placements, republishing. Newest first.",
   },
   jobsFailedToLoad: { vi: "Không tải được danh sách công việc.", en: "Could not load the jobs." },
   noJobs: { vi: "Không có công việc nào.", en: "There are no jobs." },
@@ -551,6 +551,7 @@ const MESSAGES = {
   jobTook: { vi: "Chạy trong", en: "Took" },
   jobKind_align_pending: { vi: "Gióng mẫu đã nhập", en: "Align imported samples" },
   jobKind_build_dataset: { vi: "Dựng cây", en: "Build tree" },
+  jobKind_ingest_genbank: { vi: "Nạp GenBank hằng ngày", en: "Daily GenBank update" },
   jobKind_ingest_sample: { vi: "Kiểm tra mẫu nộp", en: "Check submitted sample" },
   jobKind_place_pending: { vi: "Gắn lại mẫu tạm", en: "Re-place provisional samples" },
   jobKind_publish_build: { vi: "Publish lại cây", en: "Republish tree" },

@@ -22,7 +22,7 @@ from app.accounts import service as accounts
 from app.build.prune import prune_builds
 from app.jobs import presence, queue
 from app.jobs.cleanup import purge_work_dirs
-from app.jobs.schedule import BUILD_JOB, enqueue_due_builds
+from app.jobs.schedule import BUILD_JOB, enqueue_due_builds, enqueue_due_ingests
 from app.jobs.steps import Handler, JobContext, JobStopped
 
 log = logging.getLogger(__name__)
@@ -218,6 +218,20 @@ def builds_trees(kinds: frozenset[str] | None) -> bool:
     return kinds is None or BUILD_JOB in kinds
 
 
+def check_schedules(session: Session, ingest_hour: int | None) -> None:
+    """Một lượt xét lịch của worker chung: dựng lại cây tới hạn, và nạp GenBank hằng ngày.
+
+    Hai lịch độc lập: lịch build hỏng (ví dụ một dataset lỗi) thì phần dở của nó bị huỷ, còn lịch nạp vẫn được xét.
+    """
+    now = dt.datetime.now(dt.UTC)
+    try:
+        with session.begin_nested():
+            enqueue_due_builds(session, now)
+    except Exception:
+        log.exception("Checking the build schedule failed")
+    enqueue_due_ingests(session, now, ingest_hour)
+
+
 def _housekeeping(*, audit_retention: dt.timedelta, publication_retention: dt.timedelta, keep_builds: int) -> Chore:
     def purge(session: Session) -> None:
         now = dt.datetime.now(dt.UTC)
@@ -265,7 +279,7 @@ def main(argv: list[str] | None = None) -> None:
         kinds=kinds,
         role=presence.role_of(kinds),
         presence_seconds=30,
-        schedule=(lambda session: enqueue_due_builds(session, dt.datetime.now(dt.UTC))) if general else None,
+        schedule=(lambda session: check_schedules(session, settings.ingest_hour_utc)) if general else None,
         housekeeping=_housekeeping(
             audit_retention=dt.timedelta(days=settings.audit_retention_days),
             publication_retention=dt.timedelta(days=settings.publication_retention_days),

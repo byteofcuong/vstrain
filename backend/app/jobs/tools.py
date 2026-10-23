@@ -5,6 +5,7 @@ Augur ghép lệnh thành một chuỗi rồi đưa cho bash (`augur/io/shell_co
 shell nào đứng giữa, và chỉ những công cụ có tên trong danh sách cho phép mới được chạy.
 """
 
+import contextlib
 import os
 import shutil
 import signal
@@ -61,6 +62,15 @@ class ToolFailed(ToolError):
         self.log_tail = log_tail
 
 
+class ToolOutputTooLarge(ToolFailed):
+    """File kết quả (`stdout_path`) vượt trần: công cụ bị dừng trước khi làm đầy đĩa."""
+
+    def __init__(self, tool: str, limit: int, log_tail: str) -> None:
+        ToolError.__init__(self, f"{tool} wrote more than {limit} bytes of output and was stopped")
+        self.exit_code = -signal.SIGKILL
+        self.log_tail = log_tail
+
+
 class ToolStopped(ToolError):
     """Công cụ bị dừng theo lệnh (job của nó đã bị huỷ), không phải tự hỏng."""
 
@@ -96,8 +106,14 @@ def run_tool(
     env: Mapping[str, str] | None = None,
     allowed: frozenset[str] = ALLOWED_TOOLS,
     stop: threading.Event | None = None,
+    stdout_path: Path | None = None,
+    max_output_bytes: int | None = None,
 ) -> ToolResult:
     """Chạy một công cụ và chờ nó xong; ghi stdout và stderr vào `log_path`.
+
+    Có `stdout_path` thì stdout là kết quả của công cụ (ví dụ `augur read-file`): nó được ghi nguyên byte vào file
+    đó, còn `log_path` chỉ nhận stderr. File đó lớn quá `max_output_bytes` thì công cụ bị dừng cùng các tiến trình
+    con và hàm ném `ToolOutputTooLarge`.
 
     Ném `ToolNotAllowed` trước khi chạy, `ToolTimeout` khi quá `timeout` giây, `ToolFailed` khi mã thoát khác 0.
     `stop` là lệnh dừng từ bên ngoài: khi nó được bật, công cụ bị dừng cùng các tiến trình con và hàm ném
@@ -117,16 +133,18 @@ def run_tool(
 
     timed_out = threading.Event()
     stopped = threading.Event()
+    too_large = threading.Event()
     ended = threading.Event()
     started = time.monotonic()
-    with log_path.open("wb") as log:
+    output_file = stdout_path.open("wb") if stdout_path is not None else contextlib.nullcontext()
+    with log_path.open("wb") as log, output_file as output:
         process = subprocess.Popen(  # noqa: S603 - danh sách đối số, không qua shell
             command,
             cwd=cwd,
             env=environment,
             stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
+            stdout=log if output is None else output,
+            stderr=subprocess.STDOUT if output is None else log,
             start_new_session=True,  # nhóm tiến trình riêng, để dừng được cả các tiến trình con
         )
 
@@ -146,10 +164,20 @@ def run_tool(
                     kill_group(stopped)
                     return
 
+        def watch_output_size() -> None:
+            while not ended.wait(_STOP_POLL_SECONDS):
+                if os.fstat(output.fileno()).st_size > max_output_bytes:
+                    kill_group(too_large)
+                    return
+
         watchdog = threading.Timer(timeout, kill_group, args=(timed_out,))
         watchdog.start()
-        watcher = threading.Thread(target=watch_for_stop, name="tool-stop", daemon=True) if stop is not None else None
-        if watcher is not None:
+        watchers = []
+        if stop is not None:
+            watchers.append(threading.Thread(target=watch_for_stop, name="tool-stop", daemon=True))
+        if output is not None and max_output_bytes is not None:
+            watchers.append(threading.Thread(target=watch_output_size, name="tool-output", daemon=True))
+        for watcher in watchers:
             watcher.start()
         try:
             # wait4 trả kèm số đo tài nguyên của đúng tiến trình này, thứ mà Popen.wait không có.
@@ -157,7 +185,7 @@ def run_tool(
         finally:
             ended.set()
             watchdog.cancel()
-            if watcher is not None:
+            for watcher in watchers:
                 watcher.join()
         process.returncode = os.waitstatus_to_exitcode(status)
 
@@ -176,6 +204,8 @@ def run_tool(
         raise ToolStopped(arguments[0], result.log_tail)
     if timed_out.is_set() and result.exit_code == -signal.SIGKILL:
         raise ToolTimeout(arguments[0], timeout, result.log_tail)
+    if too_large.is_set() and result.exit_code == -signal.SIGKILL:
+        raise ToolOutputTooLarge(arguments[0], max_output_bytes, result.log_tail)
     if result.exit_code != 0:
         raise ToolFailed(arguments[0], result.exit_code, result.log_tail)
     return result

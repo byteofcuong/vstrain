@@ -51,6 +51,7 @@ describe("jobs", () => {
     const kinds = [
       "align_pending",
       "build_dataset",
+      "ingest_genbank",
       "ingest_sample",
       "place_pending",
       "publish_build",
@@ -71,6 +72,7 @@ describe("jobs", () => {
     expect(jobSubject({ sample_id: 59552 })).toBe("#59552");
     expect(jobSubject({ build_id: 7 })).toBe("build 7");
     expect(jobSubject({ lineage: "denv2" })).toBe("denv2");
+    expect(jobSubject({ pathogen: "dengue" })).toBe("dengue");
     expect(jobSubject({})).toBe("");
     // Tham số lạ không được hiện như HTML hay làm vỡ bảng: chỉ chuỗi ngắn và số được nhận.
     expect(jobSubject({ dataset: { nested: true } })).toBe("");

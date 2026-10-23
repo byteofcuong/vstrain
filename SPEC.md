@@ -19,7 +19,7 @@ Thành công nghĩa là năm vấn đề đã đo được ở Nextstrain đều
 |---|---|---|---|
 | `platform` | Repo, Docker Compose, kết nối DB, health check, khung test | — | M0 |
 | `geo` | Đơn vị hành chính (63 tỉnh, 34 đơn vị, vùng), tên thay thế, chuẩn hoá địa danh | `platform` | M1 |
-| `samples` | Bản ghi mẫu và chuỗi, nhập từ GenBank, API tra cứu | `platform`, `geo` | M1 |
+| `samples` | Bản ghi mẫu và chuỗi, nạp GenBank hằng ngày từ nguồn Nextstrain công bố, API tra cứu | `platform`, `geo` | M1, P25 |
 | `job-queue` | Hàng đợi job trong PostgreSQL, worker, gọi công cụ ngoài an toàn | `platform` | M2 |
 | `build` | Chọn mẫu theo dataset, chạy workflow dựng cây của Nextstrain đã chép vào repo (`vendor/`), publish file build | `samples`, `job-queue` | M2, P24 |
 | `viewer` | Danh sách dataset, cây Canvas, lọc, tô màu, tooltip, song ngữ | `build` | M3 |
@@ -70,7 +70,7 @@ Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm 
 Test sao lưu:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/test-backup.sh
 ```
 
-Có hai worker: `worker` nhận mọi loại job; `ingest` chỉ nhận việc kiểm tra mẫu vừa nộp (`python -m app.jobs.worker --only ingest_sample`), để một mẫu nộp trong lúc `worker` đang dựng cây không phải chờ. `worker` còn tự xét lịch build của các dataset mỗi phút (ADR-010) và, lúc rảnh, dọn thư mục làm việc cũ, phiên đăng nhập hết hạn, nhật ký quá hạn (`VS_AUDIT_RETENTION_DAYS`, mặc định 365), bản publish đã bị thay thế và build cũ (`VS_PUBLICATION_RETENTION_DAYS`, mặc định 7; `VS_KEEP_BUILDS`, mặc định 5; xem `specs/SPEC-operations.md`). Chỉ chạy một worker chung. Mỗi worker ghi dấu hiệu còn sống theo vai (`worker_presence`); `/api/health` báo `degraded` khi một vai im quá 5 phút hoặc một vai được chờ (`VS_EXPECTED_WORKERS`) vắng mặt.
+Có hai worker: `worker` nhận mọi loại job; `ingest` chỉ nhận việc kiểm tra mẫu vừa nộp (`python -m app.jobs.worker --only ingest_sample`), để một mẫu nộp trong lúc `worker` đang dựng cây không phải chờ. `worker` còn tự xét lịch build của các dataset mỗi phút (ADR-010), xếp việc nạp GenBank mỗi ngày một lần sau `VS_INGEST_HOUR_UTC` (mặc định 20 giờ UTC; `specs/SPEC-ingest-genbank.md`) và, lúc rảnh, dọn thư mục làm việc cũ, phiên đăng nhập hết hạn, nhật ký quá hạn (`VS_AUDIT_RETENTION_DAYS`, mặc định 365), bản publish đã bị thay thế và build cũ (`VS_PUBLICATION_RETENTION_DAYS`, mặc định 7; `VS_KEEP_BUILDS`, mặc định 5; xem `specs/SPEC-operations.md`). Chỉ chạy một worker chung. Mỗi worker ghi dấu hiệu còn sống theo vai (`worker_presence`); `/api/health` báo `degraded` khi một vai im quá 5 phút hoặc một vai được chờ (`VS_EXPECTED_WORKERS`) vắng mặt.
 
 Service `backup` (image `postgres:16`) sao lưu database và thư mục bản dựng mỗi ngày vào `backups/`, giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); khôi phục chỉ vào database tên `*_restore`. Chi tiết: README, mục "Sao lưu và khôi phục", và `specs/SPEC-operations.md`.
 

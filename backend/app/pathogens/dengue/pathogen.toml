@@ -9,7 +9,20 @@ name_en = "Dengue virus"
 # Dữ liệu GenBank đã qua ingest của Nextstrain (đã duyệt tải hằng ngày).
 metadata_url = "https://data.nextstrain.org/files/workflows/dengue/metadata_all.tsv.zst"
 sequences_url = "https://data.nextstrain.org/files/workflows/dengue/sequences_all.fasta.zst"
-required_columns = ["accession", "strain", "date", "region", "country", "division", "location", "host", "serotype_genbank"]
+# Cột bắt buộc: thiếu một cột thì lần nạp hằng ngày hỏng, không ghi gì. `is_lab_host` và `E_coverage` là cột mà
+# việc chọn mẫu đọc; thiếu chúng thì điều kiện chọn mẫu lặng lẽ cho qua mọi bản ghi.
+required_columns = [
+    "accession", "strain", "date", "region", "country", "division", "location", "host", "serotype_genbank",
+    "is_lab_host", "E_coverage",
+]
+# Cột hệ thống biết nhưng không bắt buộc; cột không nằm trong hai danh sách được báo là cột lạ.
+known_columns = [
+    "accession_version", "length", "host_genus", "host_type", "date_released", "date_updated", "authors",
+    "full_authors", "institution", "url", "genotype_nextclade", "alignmentStart", "alignmentEnd",
+    "genome_coverage", "failedCdses", "C_coverage", "prM_coverage", "NS1_coverage", "NS2A_coverage",
+    "NS2B_coverage", "NS3_coverage", "NS4A_coverage", "2K_coverage", "NS4B_coverage", "NS5_coverage", "genotype",
+    "major_lineage", "minor_lineage",
+]
 
 [workflow]
 # Đường dẫn tính từ gốc repo. Bản chép phải khớp vendor/nextstrain-dengue/SHA256SUMS.

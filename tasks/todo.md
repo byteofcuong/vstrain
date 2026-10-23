@@ -674,6 +674,21 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** cây `all/E` mất khoảng 14% mẫu ở rule cắt gen E của workflow gốc (Nextclade theo reference DENV4); các cây khác mất 0,4–1,8% ở bộ lọc đồng hồ của `refine`. Lên P24 làm lịch dựng lại cả mười cây một lần. Ba lỗi chỉ lộ ra khi chạy thật (overlay JSON, thiếu `MAFFT_BINARIES`, gốc cây khác reference khi gắn tạm), xem đặc tả.
 
+## Phase 25: nạp GenBank hằng ngày
+
+Đặc tả: `specs/SPEC-ingest-genbank.md`. Không thêm dependency (`urllib`, `fractions` của thư viện chuẩn; `augur` có sẵn trong image worker); không migration. Tải dữ liệu `data.nextstrain.org/files/workflows/dengue/` đã được duyệt.
+
+- [x] T25.1 `run_tool(stdout_path=…, max_output_bytes=…)`: stdout của công cụ vào file nguyên byte, stderr vào log; file vượt trần thì dừng cả nhóm tiến trình. Kiểm chứng: `tests/test_run_tool.py`
+- [x] T25.2 Job `ingest_genbank` (`app/samples/source.py`): tải có hạn tổng, giới hạn kích thước, không theo redirect, vào `<ngày>.part/` rồi mới đổi tên; giải nén bằng `augur read-file`; kiểm cột; ngưỡng rút 5%; nạp; ẩn bản ghi bị rút sau khi nạp xong. Kiểm chứng: `tests/test_genbank_source.py` (máy chủ HTTP cục bộ; test `tools` giải nén `.zst` thật)
+- [x] T25.3 `[source]` có `known_columns`; `required_columns` thêm `is_lab_host`, `E_coverage`. Kiểm chứng: `tests/test_pathogen_registry.py`
+- [x] T25.4 Lịch nạp mỗi ngày sau `VS_INGEST_HOUR_UTC` (mặc định 20 giờ UTC), advisory lock, độc lập với lịch build; nhãn job ở trang công việc. Kiểm chứng: `tests/test_schedule.py`, `src/admin/format.test.ts`
+- [x] T25.5 Ba lần nạp thật trên máy phát triển. Kiểm chứng: `do-dac/results/P25-nap-genbank/README.md`
+- [x] T25.6 Reviewer độc lập hai pha; 9 phát hiện (không có mức cao): sửa mã ở F1, F3, F4, F6 và mục 45 của pha 1; thêm test và mutant ở F2, F9; ghi nhận F5, F7, F8. Kiểm chứng: mục review của đặc tả
+
+**Kiểm chứng (2026-10-23):** backend `pytest` trong image api → 970 passed, 14 skipped; trong image worker → 984 passed; `ruff` sạch. Frontend: `npm test` → 298 passed; `typecheck`, `lint` sạch; `npm run e2e:web` → 63 passed. Mutation check: 38 chỗ sửa thử, tất cả bị bắt. Ảnh 1280/390 px: `do-dac/results/P25-nap-genbank/anh/`.
+
+**Điều cần biết:** lần nạp thật đầu tiên thêm 989 bản ghi mới (60.540 tổng), 0 bị rút, 37 giây. Nạp tay trước 20 giờ UTC không thay cho lần nạp theo lịch. Bản ghi bị rút bị ẩn và mang `meta.withdrawn_at`; xuất hiện lại thì tự hiện lại; bản ghi admin ẩn không bao giờ bị đụng tới.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

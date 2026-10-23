@@ -44,13 +44,21 @@ class _Source(_Strict):
     metadata_url: HttpsUrl
     sequences_url: HttpsUrl
     required_columns: list[Name] = Field(min_length=1)
+    known_columns: list[Name] = []  # cột của nguồn mà hệ thống biết nhưng không bắt buộc; cột khác là lạ
 
-    @field_validator("required_columns")
+    @field_validator("required_columns", "known_columns")
     @classmethod
     def _unique(cls, columns: list[str]) -> list[str]:
         if len(set(columns)) != len(columns):
             raise ValueError("columns must not repeat")
         return columns
+
+    @model_validator(mode="after")
+    def _apart(self) -> "_Source":
+        both = sorted(set(self.required_columns) & set(self.known_columns))
+        if both:
+            raise ValueError(f"known_columns must not repeat required columns: {', '.join(both)}")
+        return self
 
 
 class _Workflow(_Strict):
@@ -142,6 +150,7 @@ class Source:
     metadata_url: str
     sequences_url: str
     required_columns: tuple[str, ...]
+    known_columns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -246,7 +255,12 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> P
         name_vi=raw.name_vi,
         name_en=raw.name_en,
         directory=directory,
-        source=Source(raw.source.metadata_url, raw.source.sequences_url, tuple(raw.source.required_columns)),
+        source=Source(
+            raw.source.metadata_url,
+            raw.source.sequences_url,
+            tuple(raw.source.required_columns),
+            tuple(raw.source.known_columns),
+        ),
         workflow=Workflow(
             path=workflow_dir,
             commit=raw.workflow.commit,

@@ -77,7 +77,18 @@ BENCHMARK = "s\th:m:s\tmax_rss\tmax_vms\tmax_uss\tmax_pss\tio_in\tio_out\tmean_l
 def fake_snakemake(monkeypatch, *, drop: set[str] = frozenset(), seen: list | None = None):
     """Thay `run_tool`: đọc đầu vào như workflow, ghi cây hình sao gồm mọi mẫu trừ `drop`, tần suất và benchmark."""
 
-    def run_tool(argv, *, cwd, log_path, timeout, env=None, allowed=tools.ALLOWED_TOOLS, stop=None):
+    def run_tool(
+        argv,
+        *,
+        cwd,
+        log_path,
+        timeout,
+        env=None,
+        allowed=tools.ALLOWED_TOOLS,
+        stop=None,
+        stdout_path=None,
+        max_output_bytes=None,
+    ):
         argv = [str(argument) for argument in argv]
         if seen is not None:
             seen.append({"argv": argv, "cwd": cwd, "timeout": timeout, "allowed": allowed, "env": dict(env or {})})
@@ -203,7 +214,18 @@ def test_a_workflow_that_fails_still_leaves_the_rules_it_finished_as_steps(sessi
     genome_dataset(session)
     add_genome(session, "Thailand", 2018)
 
-    def run_tool(argv, *, cwd, log_path, timeout, env=None, allowed=tools.ALLOWED_TOOLS, stop=None):
+    def run_tool(
+        argv,
+        *,
+        cwd,
+        log_path,
+        timeout,
+        env=None,
+        allowed=tools.ALLOWED_TOOLS,
+        stop=None,
+        stdout_path=None,
+        max_output_bytes=None,
+    ):
         (cwd / "benchmarks" / "denv1" / "genome").mkdir(parents=True)
         (cwd / "benchmarks" / "denv1" / "genome" / "filter.txt").write_text(BENCHMARK + "2.5\t0:00:02\t50.0\n")
         raise tools.ToolFailed("snakemake", 1, "Error in rule refine")

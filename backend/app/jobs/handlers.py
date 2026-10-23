@@ -5,6 +5,7 @@ from typing import Any
 from app.build.pipeline import build_dataset, republish_build
 from app.jobs import queue
 from app.jobs.steps import Handler, JobContext
+from app.samples.source import ingest_genbank
 from app.submissions.ingest import ingest_sample
 from app.submissions.placement import place_pending
 
@@ -38,6 +39,7 @@ def build_then_place(context: JobContext) -> dict[str, Any]:
 
 HANDLERS: dict[str, Handler] = {
     "build_dataset": build_then_place,
+    "ingest_genbank": ingest_genbank,
     "ingest_sample": ingest_sample,
     "place_pending": place_pending,
     "publish_build": republish_build,

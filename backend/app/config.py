@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,7 +22,14 @@ class Settings(BaseSettings):
     # Vai của các worker phải có mặt (`all`, hoặc các loại job của worker có `--only`, nối bằng dấu phẩy), cách nhau
     # bởi dấu chấm phẩy. Vai được chờ mà chưa từng báo, hoặc đã bị quên, làm `/api/health` báo "degraded".
     expected_workers: str = "all;ingest_sample"
+    # Giờ (UTC) mà lịch xếp việc nạp GenBank hằng ngày; mặc định 20 giờ UTC là 3 giờ sáng ở Việt Nam. Rỗng thì tắt.
+    ingest_hour_utc: int | None = Field(20, ge=0, le=23)
     cookie_secure: bool = False  # cookie phiên chỉ đi qua HTTPS; bật khi triển khai sau HTTPS
+
+    @field_validator("ingest_hour_utc", mode="before")
+    @classmethod
+    def _empty_is_off(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 settings = Settings()

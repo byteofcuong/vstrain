@@ -118,6 +118,8 @@ class JobContext:
         timeout: float,
         env: Mapping[str, str] | None = None,
         cwd: Path | None = None,
+        stdout_path: Path | None = None,
+        max_output_bytes: int | None = None,
     ) -> tools.ToolResult:
         """Chạy một công cụ ngoài như một bước; log nằm trong thư mục làm việc của job, `cwd` mặc định là thư mục đó."""
         with self.step(name) as step:
@@ -131,6 +133,8 @@ class JobContext:
                     env=env,
                     allowed=self.allowed_tools,
                     stop=self.stop,
+                    stdout_path=stdout_path,
+                    max_output_bytes=max_output_bytes,
                 )
             except tools.ToolStopped as error:
                 step.log_tail = f"{error.log_tail}\n{type(error).__name__}: {error}"

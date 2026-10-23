@@ -8,14 +8,16 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select, text
 
 from app import cli
 from app.build import workflow
 from app.build.inputs import start_build
 from app.build.selection import Choice, NotBuildable, inputs_hash, select_samples
-from app.jobs import queue, schedule
-from app.jobs.schedule import BuildAlreadyWaiting, enqueue_due_builds, request_build
+from app.config import Settings
+from app.jobs import queue, schedule, worker
+from app.jobs.schedule import INGEST_JOB, BuildAlreadyWaiting, enqueue_due_builds, enqueue_due_ingests, request_build
 from app.models import Build, DatasetDef, Job, SampleAlignment, SampleSequence
 from app.pathogens import get_pathogen, registry
 from tests.test_build_selection import add_genome, add_submitted, make_dataset
@@ -434,3 +436,110 @@ def test_two_workers_checking_the_schedule_at_once_queue_one_build(committed, en
     finally:
         with engine.begin() as connection:
             connection.execute(text("TRUNCATE dataset_def, sample CASCADE"))
+
+
+# --- Lịch nạp GenBank hằng ngày ---
+
+
+def at(hour: int, minute: int = 0, day: int = 13) -> dt.datetime:
+    return dt.datetime(2026, 10, day, hour, minute, tzinfo=dt.UTC)
+
+
+def ingest_jobs(session) -> list[Job]:
+    return list(session.scalars(select(Job).where(Job.kind == INGEST_JOB).order_by(Job.id)))
+
+
+def past_ingest(session, created: dt.datetime, status: str) -> Job:
+    job = Job(kind=INGEST_JOB, params={"pathogen": "dengue"}, status=status, created_at=created)
+    session.add(job)
+    session.flush()
+    return job
+
+
+def test_the_daily_ingest_is_queued_once_a_day_after_its_hour(session):
+    assert enqueue_due_ingests(session, at(19, 59), 20) == []
+
+    queued = enqueue_due_ingests(session, at(20, 0), 20)
+
+    assert [(job.id, job.params) for job in ingest_jobs(session)] == [(queued[0], {"pathogen": "dengue"})]
+    # Lượt xét kế tiếp, cùng ngày: không xếp thêm.
+    assert enqueue_due_ingests(session, at(20, 1), 20) == []
+
+
+def test_an_ingest_that_failed_today_is_not_retried_until_the_next_day(session):
+    past_ingest(session, at(20, 0), "failed")
+
+    assert enqueue_due_ingests(session, at(23, 59), 20) == []
+    assert enqueue_due_ingests(session, at(19, 0, day=14), 20) == []
+    assert len(enqueue_due_ingests(session, at(20, 0, day=14), 20)) == 1
+
+
+def test_an_ingest_run_by_hand_before_the_hour_does_not_stand_in_for_the_daily_one(session):
+    past_ingest(session, at(9, 0), "succeeded")
+
+    assert len(enqueue_due_ingests(session, at(20, 0), 20)) == 1
+
+
+def test_an_ingest_still_waiting_from_yesterday_blocks_another(session):
+    past_ingest(session, at(21, 0, day=12), "queued")
+
+    assert enqueue_due_ingests(session, at(20, 0), 20) == []
+
+
+def test_the_daily_ingest_can_be_switched_off(session):
+    assert enqueue_due_ingests(session, at(23, 0), None) == []
+    assert ingest_jobs(session) == []
+
+
+@pytest.mark.parametrize(("value", "expected"), [("", None), ("0", 0), ("23", 23)])
+def test_the_ingest_hour_is_an_hour_of_the_day_or_nothing(monkeypatch, value, expected):
+    monkeypatch.setenv("VS_INGEST_HOUR_UTC", value)
+    assert Settings().ingest_hour_utc == expected
+
+
+@pytest.mark.parametrize("value", ["24", "-1", "noon"])
+def test_an_ingest_hour_outside_the_day_stops_the_services_from_starting(monkeypatch, value):
+    monkeypatch.setenv("VS_INGEST_HOUR_UTC", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_two_workers_checking_the_ingest_schedule_at_once_queue_one_ingest(committed, monkeypatch):
+    start = threading.Barrier(4)
+    due = schedule._ingest_due
+
+    def slow_check(session, pathogen, mark):
+        # Mọi bên cùng thấy "chưa có job nào" rồi mới xếp: không có khoá thì cả bốn cùng xếp.
+        answer = due(session, pathogen, mark)
+        time.sleep(0.3)
+        return answer
+
+    monkeypatch.setattr(schedule, "_ingest_due", slow_check)
+
+    def check(_: int) -> list[int]:
+        with committed() as session:
+            start.wait()
+            queued = enqueue_due_ingests(session, at(20, 0), 20)
+            session.commit()
+            return queued
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        queued = [job_id for batch in pool.map(check, range(4)) for job_id in batch]
+    with committed() as session:
+        assert [job.id for job in ingest_jobs(session)] == queued
+    assert len(queued) == 1
+
+
+def test_a_broken_build_schedule_does_not_hold_back_the_daily_ingest(session, monkeypatch):
+    def broken(session, now):
+        session.add(Job(kind="build_dataset", params={"dataset": "nua-voi"}))
+        session.flush()
+        raise RuntimeError("lỗi khi xét lịch build")
+
+    monkeypatch.setattr(worker, "enqueue_due_builds", broken)
+
+    worker.check_schedules(session, 0)
+
+    assert len(ingest_jobs(session)) == 1
+    # Phần dở của lịch build bị huỷ, không lọt vào cùng lần commit với việc nạp.
+    assert build_jobs(session) == []

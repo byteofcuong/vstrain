@@ -8,12 +8,13 @@ cùng đầu vào thì dựng lại chỉ tốn máy mà ra đúng cây cũ.
 import datetime as dt
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.build.selection import buildable, inputs_hash, require_buildable, select_samples
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef, Job, JobStatus
+from app.pathogens.registry import PATHOGENS
 
 log = logging.getLogger(__name__)
 
@@ -113,3 +114,40 @@ def queue_republish(session: Session, sample_ids: list[int]) -> list[str]:
         if waiting is None:
             queue.enqueue(session, PUBLISH_JOB, {"build_id": build_id}, priority=queue.INTERACTIVE)
     return [slug for _, slug in builds]
+
+
+# --- Nạp GenBank hằng ngày ---
+
+INGEST_JOB = "ingest_genbank"
+# Khoá advisory của PostgreSQL cho việc xét lịch nạp: hai lượt xét cùng lúc thì lần lượt, không xếp hai job.
+_INGEST_LOCK = 7_251_025
+
+
+def _ingest_due(session: Session, pathogen: str, mark: dt.datetime) -> bool:
+    """Chưa có job nạp nào của mầm bệnh được tạo từ `mark`, và không có job nào đang chờ hay đang chạy.
+
+    Job hỏng cũng tính: hỏng thì đợi tới mốc của ngày sau, không dội máy chủ của nguồn mỗi phút.
+    """
+    recent = select(Job.id).where(
+        Job.kind == INGEST_JOB,
+        Job.params["pathogen"].astext == pathogen,
+        or_(Job.created_at >= mark, Job.status.in_(_WAITING)),
+    )
+    return session.scalar(recent.limit(1)) is None
+
+
+def enqueue_due_ingests(session: Session, now: dt.datetime, hour: int | None) -> list[int]:
+    """Xếp job nạp GenBank cho mỗi mầm bệnh, mỗi ngày (UTC) một lần sau giờ `hour`; `None` là tắt. Chỉ flush."""
+    now = now.astimezone(dt.UTC)
+    if hour is None or now.hour < hour:
+        return []
+    mark = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    session.execute(select(func.pg_advisory_xact_lock(_INGEST_LOCK)))
+    queued = []
+    for pathogen in sorted(PATHOGENS):
+        if _ingest_due(session, pathogen, mark):
+            job = queue.enqueue(session, INGEST_JOB, {"pathogen": pathogen})
+            log.info("Scheduled the GenBank ingest of %s as job %s", pathogen, job.id)
+            queued.append(job.id)
+    session.flush()
+    return queued
