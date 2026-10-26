@@ -879,7 +879,7 @@ Thêm mầm bệnh thứ tư phải sửa ba hàm rẽ nhánh theo `workflow.kin
 
 - [x] T37.1 Tiêu chí 1b trên cây dựng bằng workflow (script mới `do-dac/scripts/p37-do-lai/do_gan_tam_workflow.py`): 96 trong 100, trần 99 trong 99. Số liệu: `docs/so-lieu/gan_tam_p37.json`
 - [x] T37.2 Tiêu chí 3, 3b bằng harness W5 qua nginx: 35 nghìn tip khung hình đầu 783 ms, lọc và đổi màu nhiều nhất 93 ms; 100 nghìn tip 1,67 giây. Số liệu: `docs/so-lieu/viewer_*_p37.json`
-- [ ] T37.3 Sửa báo cáo đồ án theo Phase 32–37 (ngoài repo)
+- [x] T37.3 Sửa báo cáo đồ án theo Phase 32–37 (ngoài repo)
 
 **Điều cần biết:** dataset tạm của phép đo 1b và hai dataset tổng hợp đã xoá; database lại 12 dataset. Cây 100 nghìn tip mở chậm hơn lần đo 2026-10-26 (1,40 giây), chưa tìm nguyên nhân.
 
