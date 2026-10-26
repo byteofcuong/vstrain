@@ -835,6 +835,18 @@ Tới P33, hễ có một bộ lọc theo thuộc tính hay địa bàn là mọ
 
 **Điều cần biết:** câu tóm tắt của bản đồ lúc đầu chưa đếm tip tạm (ghi "4 trong 4" khi Miền Bắc ghi 5), phát hiện khi xem ảnh. Mọi cột của cây DENV1 là cột tip tạm biết giá trị, nên trường hợp "cột không biết" chỉ kiểm bằng vitest. Test e2e đổi bộ lọc phải tải lại trang và chờ tip tạm tải xong, không thì bước "ẩn" qua mà không kiểm gì.
 
+## Phase 35: nói rõ cây lệch về Việt Nam
+
+Cây cố ý dồn mẫu vào Việt Nam nhưng người xem không được cho biết. Không đổi cách chọn mẫu, không đổi workflow. Đặc tả: `specs/SPEC-viewer-chia-se.md`, mục "Nói rõ cây lệch về Việt Nam (Phase 35)" (L1–L5).
+
+- [x] T35.1 `GET /api/datasets` có `minContextShare`. Kiểm chứng: `tests/test_datasets_api.py`
+- [x] T35.2 Byline: tỉ lệ mẫu Việt Nam, số mẫu bối cảnh theo cột `role`, mức tối đa của Việt Nam trong trần (`tree/sampling.ts`). Kiểm chứng: `sampling.test.ts`, e2e `frame.spec.ts`
+- [x] T35.3 Cảnh báo dưới legend khi tô theo nơi chốn suy luận (`country`, `region`, `division` có độ tin cậy). Kiểm chứng: `sampling.test.ts`, e2e `frame.spec.ts`
+
+**Kiểm chứng (2026-10-27, mã cuối):** pytest api 1.169 passed / 15 skipped, worker 1.184 passed; `ruff` sạch; `npm test` 562 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 88 passed; `npm run e2e:web` 96 passed. Mutation check: 11/11 bị bắt (`do-dac/scripts/mutation/mutants_p35.py`). Ảnh: `do-dac/results/P35-lech-viet-nam/`.
+
+**Điều cần biết:** DENV1 có 88% mẫu Việt Nam dù mức chọn là 75%: cây chỉ có 210 mẫu bối cảnh, ít hơn 500 chỗ dành cho nước khác. Câu ở byline theo cấu hình hiện tại của dataset, nên đổi cấu hình thì câu đổi trước cây.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

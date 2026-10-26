@@ -175,6 +175,14 @@ const MESSAGES = {
   summaryTips: { vi: "{count} mẫu trên cây", en: "{count} samples on the tree" },
   summaryHome: { vi: "{count} mẫu Việt Nam", en: "{count} from Vietnam" },
   summaryDates: { vi: "lấy mẫu {from} – {to}", en: "collected {from} – {to}" },
+  samplingNote: {
+    vi: "Cây cố ý dồn mẫu vào Việt Nam: {share}% mẫu trên cây là mẫu Việt Nam, {context} mẫu còn lại là bối cảnh của nước khác. Mỗi lần dựng chọn tối đa {homeCap} mẫu Việt Nam trong trần {cap} mẫu, nên tỉ lệ trên cây không phản ánh nơi virus lưu hành.",
+    en: "This tree deliberately favours Vietnam: {share}% of its samples are from Vietnam and the other {context} are context from other countries. Each build selects at most {homeCap} samples from Vietnam within a cap of {cap}, so proportions on the tree do not reflect where the virus circulates.",
+  },
+  inferredTraitBias: {
+    vi: "{title} ở các nhánh trong (tổ tiên) là suy luận từ cây. Cây dồn mẫu vào Việt Nam, nên suy luận nghiêng về Việt Nam hơn thực tế; bước hiệu chỉnh thiên lệch lấy mẫu của workflow chỉ bù một phần.",
+    en: "{title} on internal branches (ancestors) is inferred from the tree. The tree favours samples from Vietnam, so the inference leans towards Vietnam more than reality; the workflow's sampling-bias correction only partly offsets this.",
+  },
   creditsThanks: {
     vi: "Cảm ơn các tác giả và các phòng thí nghiệm đã thu và chia sẻ chuỗi gen. Dữ liệu được chia sẻ công khai không có nghĩa là ai cũng được tự do công bố trên đó: hãy trích dẫn người tạo dữ liệu, và liên hệ họ khi cần.",
     en: "We thank the authors and laboratories who collected and shared these sequences. Openly shared data is not a free licence to publish on it: cite the data generators, and contact them when in doubt.",

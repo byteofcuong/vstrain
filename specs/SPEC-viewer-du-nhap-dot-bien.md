@@ -15,6 +15,10 @@ Trạng thái: **xong** (Phase 29b, 2026-10-26). Thuộc nhóm "Viewer theo vi�
 - **Bản publish:** cột theo node có từ điển `confidence` của workflow (trait suy luận bằng `augur traits`, như `country`, `region`) thêm `alternatives`: với mỗi node, tối đa 4 cặp `[giá trị, xác suất]`, xác suất giảm dần, bỏ giá trị không hợp lệ theo `isValueValid` của Auspice (`unknown`, `?`, `nan`, `na`, `n/a`, chuỗi rỗng, `unassigned`, không phân biệt hoa thường); `null` khi node không có từ điển. Xác suất làm tròn như `confidence` hiện có. Trường thêm vào, không bỏ trường nào, nên định dạng publish vẫn là 2; viewer cũ bỏ qua nó.
 - **Viewer:** khi tô theo cột có `alternatives`, tooltip của nhánh và của tip có dòng "<tên cột> (độ tin cậy): A (81%), B (12%)…", làm tròn phần trăm như Auspice (`toFixed(0)`). Tip có đúng một giá trị với xác suất > 0,99 là trạng thái đã biết, chỉ hiện giá trị (như `hover.js`).
 
+### Cảnh báo thiên lệch lấy mẫu (Phase 35)
+
+Khi tô theo trait địa lý suy luận (`country`, `region`, `division` có `hasConfidence`), dưới legend có một câu nói suy luận nghiêng về Việt Nam vì cây dồn mẫu vào Việt Nam, và `--sampling-bias-correction` của workflow chỉ bù một phần. Thiết kế và tiêu chí: `SPEC-viewer-chia-se.md`, mục "Nói rõ cây lệch về Việt Nam (Phase 35)".
+
 ### Panel entropy và màu theo kiểu gen (V5.1)
 
 - **Panel** "Đa dạng theo vị trí" bật/tắt như panel tần suất (`d=…,entropy` trên URL). Thanh theo vị trí từ `entropy.json`; hai chế độ như Auspice: entropy hoặc số sự kiện đột biến. Chọn `nt` hoặc một gen có trong bản publish; mặc định gen E nếu có (dengue), không thì `nt`. Phóng vào một khoảng vị trí bằng hai ô "Từ vị trí", "Đến vị trí" (dùng được bằng bàn phím; Auspice kéo chuột); khoảng đó lên URL là `gmin`, `gmax`; nút "Cả gen" bỏ phóng.

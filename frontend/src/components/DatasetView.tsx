@@ -16,6 +16,7 @@ import { genotypeColumn, genotypeKey, parseGenotypeKey } from "../tree/genotype"
 import type { DetailContext } from "../tree/nodeDetail";
 import type { Tree } from "../tree/parse";
 import { attachProvisional, provisionalMask, unknownFilterColumns } from "../tree/provisional";
+import { samplingSummary } from "../tree/sampling";
 import { EntropyPanel } from "./EntropyPanel";
 import { FrequencyPanel, type FrequencyCategories } from "./FrequencyPanel";
 import { rangeLabel } from "./Legend";
@@ -76,6 +77,8 @@ interface OpenProps {
   request: ViewRequest;
   fromLink: boolean;
   manifestUrl: string;
+  /** Cấu hình chọn mẫu của dataset (`GET /api/datasets/{slug}`), để byline nói cây lệch về Việt Nam ra sao. */
+  selection: Pick<DatasetInfo, "maxSamples" | "minContextShare">;
 }
 
 function OpenDataset({
@@ -87,6 +90,7 @@ function OpenDataset({
   request,
   fromLink,
   manifestUrl,
+  selection,
 }: OpenProps) {
   const t = useT();
   const lang = useUi((state) => state.lang);
@@ -175,7 +179,15 @@ function OpenDataset({
   useEffect(() => {
     if (!manifest || !tree) return;
     const known = new Set(manifest.columns.map((column) => column.key));
-    const wanted = [colorKey, tipLabel, ...Object.keys(filters.values), "unit", ...(mapOpen ? MAP_COLUMNS : [])];
+    // Cột `role` cho byline: cây dồn mẫu vào Việt Nam bao nhiêu.
+    const wanted = [
+      colorKey,
+      tipLabel,
+      ...Object.keys(filters.values),
+      "unit",
+      "role",
+      ...(mapOpen ? MAP_COLUMNS : []),
+    ];
     // Panel tần suất mặc định chỉ tính tip Việt Nam, nên cần cột quốc gia.
     if (frequenciesOpen) wanted.push("country");
     for (const key of wanted) {
@@ -397,6 +409,11 @@ function OpenDataset({
       .map((code) => ({ label: frequencyCategories.label(code), color: frequencyCategories.color(code) }));
   }, [frequencyCategories, tipVisible]);
   const home = useMemo(() => homeMask(countryColumn, HOME_COUNTRY), [countryColumn]);
+  const roleColumn = columns.get("role") ?? null;
+  const sampling = useMemo(
+    () => samplingSummary(roleColumn, selection.maxSamples, selection.minContextShare),
+    [roleColumn, selection.maxSamples, selection.minContextShare],
+  );
 
   // Tip tạm chỉ có nghĩa với cây của đúng build mà chúng được gắn vào: build của trang khác đi thì bỏ qua.
   const provisional = useMemo(() => {
@@ -507,6 +524,7 @@ function OpenDataset({
           slug={slug}
           meta={meta}
           homeCount={home ? home.reduce((sum, value) => sum + value, 0) : null}
+          sampling={sampling}
         />
       )}
       <main className="stage">
@@ -707,6 +725,7 @@ export function DatasetView({ slug, tip, query }: { slug: string; tip: string | 
       request={request}
       fromLink={query !== ""}
       manifestUrl={manifestUrl}
+      selection={lookup.dataset}
     />
   );
 }

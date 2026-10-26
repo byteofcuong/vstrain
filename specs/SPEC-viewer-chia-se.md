@@ -132,3 +132,59 @@ Review hai pha cho endpoint FASTA (`do-dac/results/bang-chung/review-p28-fasta-p
 - Mutation "bỏ bước kiểm trước dung lượng" là mutant tương đương (lúc viết vẫn đếm lại), nên không đưa vào.
 - Test của `read_and_close` gọi hàm trực tiếp; việc handler dùng hàm đó không có test riêng (reviewer ghi chú).
 - Hàng nút thứ hai (khi khung cây hẹp) nằm đè lên đầu cây; lề trên của cây vẫn chỉ chừa một hàng.
+
+## Nói rõ cây lệch về Việt Nam (Phase 35)
+
+Trạng thái: **xong** (2026-10-27). Plan: `do-dac/bao-cao/PLAN-P33-P37-THIET-KE.md`.
+
+### Objective
+
+Cây cố ý dồn mẫu vào Việt Nam (kiểu build "focal" của `nextstrain/ncov`): mỗi lần dựng, Việt Nam được tối đa `max_samples × (1 − min_context_share)` mẫu (DENV1: 1.500 trong 2.000), phần còn lại của trần là mẫu nước khác (`app/build/selection.py`). Người xem chưa được cho biết điều đó, nên dễ đọc tỉ lệ trên cây như tỉ lệ virus lưu hành, và đọc nước, vùng suy luận của tổ tiên như sự thật. Phase này chỉ nói ra; **không đổi cách chọn mẫu, không đổi `sampling_bias_correction`, không đổi workflow.**
+
+### Thiết kế
+
+**Byline** (`Byline` ở `components/DatasetFrame.tsx`). Thêm một đoạn dưới dòng tóm tắt, khi cột `role` đã tải:
+
+> Cây cố ý dồn mẫu vào Việt Nam: 88% mẫu trên cây là mẫu Việt Nam, 210 mẫu còn lại là bối cảnh của nước khác. Mỗi lần dựng chọn tối đa 1.500 mẫu Việt Nam trong trần 2.000 mẫu, nên tỉ lệ trên cây không phản ánh nơi virus lưu hành.
+
+- Hai số đầu đếm theo cột `role` của bản publish (`home`, `context`), trên mọi tip của cây; phần trăm làm tròn tới số nguyên.
+- Trần lấy từ `maxSamples` của `GET /api/datasets/{slug}`; mức của Việt Nam lấy từ trường mới `minContextShare` của cùng endpoint, tính như `selection.py` (`floor(maxSamples × (1 − minContextShare))`). Trường thêm vào, không đổi trường nào. Đây là cấu hình hiện tại của dataset: đổi cấu hình thì câu theo cấu hình mới cho tới lần dựng sau.
+- Mẫu "luôn vào cây" (gốc của workflow `ncov`) nằm ngoài trần và có `role` là `context`: chúng được đếm vào mẫu bối cảnh.
+- Bản publish không có cột `role` thì không có đoạn này.
+
+**Cảnh báo khi tô theo trait địa lý suy luận** (dưới legend ở thanh bên). Khi cột đang tô là cột địa lý (`country`, `region`, `division`) có `hasConfidence` (trait suy luận bằng `augur traits`):
+
+> Country ở các nhánh trong (tổ tiên) là suy luận từ cây. Cây dồn mẫu vào Việt Nam, nên suy luận nghiêng về Việt Nam hơn thực tế; bước hiệu chỉnh thiên lệch lấy mẫu của workflow chỉ bù một phần.
+
+Câu mở đầu dùng tên cột như legend (tên của workflow). Câu cuối theo đúng chú thích của rule `traits` trong workflow upstream ("to partially account for sampling bias"). Trait suy luận không phải địa lý (`serotype_genbank` của cây gộp bốn serotype) không có câu này: thiên lệch về nơi lấy mẫu không làm lệch nó theo cùng cách.
+
+Song ngữ qua `i18n.ts`.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| L1 | Đếm `home`, `context`, phần trăm, mức của Việt Nam từ cột `role` và cấu hình; cột thiếu thì không có câu | vitest |
+| L2 | `GET /api/datasets`, `GET /api/datasets/{slug}` có `minContextShare` đúng cấu hình | pytest |
+| L3 | Cảnh báo hiện khi tô theo `country`, `region` có độ tin cậy; không hiện khi tô theo `clade` hay `serotype_genbank` | vitest |
+| L4 | Trên stack thật: số trong byline khớp cột `role` của bản publish và trần của API; tô theo `country` thì có cảnh báo, theo clade thì không | e2e `frame.spec.ts` |
+| L5 | Mutation check; ảnh 1280/390 px; mọi bộ test qua | `mutants_p35.py`; `do-dac/results/P35-lech-viet-nam/` |
+
+### Kết quả (2026-10-27)
+
+| # | Kết quả |
+|---|---|
+| L1 | Đạt (`src/tree/sampling.test.ts`) |
+| L2 | Đạt (`tests/test_datasets_api.py`: 0,25 mặc định, 0,4 khi cấu hình khác) |
+| L3 | Đạt (vitest) |
+| L4 | Đạt trên stack thật (`frame.spec.ts`); DENV1: 88% mẫu Việt Nam, 210 mẫu bối cảnh, tối đa 1.500 trong 2.000; SARS-CoV-2: 76%, 696, tối đa 2.250 trong 3.000 |
+| L5 | Mutation 11/11 bị bắt; ảnh ở `do-dac/results/P35-lech-viet-nam/anh/`, không tràn ngang ở 390 px |
+
+Kiểm chứng (Git Bash): pytest api 1.169 passed / 15 skipped, worker 1.184 passed; `ruff` sạch; `npm test` 562 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 88 passed; `npm run e2e:web` 96 passed. Mutation: `do-dac/scripts/mutation/mutants_p35.py` (kiểm biên dịch: `kiem_bien_dich_p35.py`), kết quả `do-dac/results/bang-chung/evidence-p35-mutation-cuoi.txt`.
+
+### Điều cần biết
+
+- `inputs_hash` không đổi: phase chỉ đọc cấu hình và cột `role` đã có, không đụng cách chọn mẫu hay workflow.
+- Câu ở byline dùng cấu hình hiện tại của dataset. Đổi `max_samples` hay `min_context_share` thì câu đổi ngay, còn cây chỉ đổi ở lần dựng sau.
+- Tỉ lệ trên cây có thể vượt mức của Việt Nam (DENV1: 88% so với 75%), vì cây có ít mẫu bối cảnh hơn phần trần dành cho nước khác (DENV1: 210 so với 500). Câu nêu cả hai số.
+

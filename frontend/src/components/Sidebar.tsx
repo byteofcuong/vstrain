@@ -15,6 +15,7 @@ import { Byline, Credits, DatasetPicker, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
 import { Legend, TemporalLegend } from "./Legend";
 import { parseGenotypeKey } from "../tree/genotype";
+import { biasedTrait, type SamplingSummary } from "../tree/sampling";
 import { NUM_DATE, type TemporalColoring } from "../tree/temporal";
 import { Search } from "./Search";
 
@@ -43,6 +44,8 @@ interface Props {
   meta: DatasetMeta | null;
   /** Số mẫu Việt Nam trên cây; `null` khi chưa biết (cột quốc gia chưa tải). */
   homeCount: number | null;
+  /** Cây lệch về Việt Nam ra sao (cột `role`); `null` khi chưa biết. */
+  sampling: SamplingSummary | null;
 }
 
 export function Sidebar({
@@ -63,11 +66,13 @@ export function Sidebar({
   slug,
   meta,
   homeCount,
+  sampling,
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const ui = useUi();
   const genotype = ui.colorKey ? parseGenotypeKey(ui.colorKey) : null;
+  const colorInfo = manifest.columns.find((column) => column.key === ui.colorKey) ?? null;
   const colorId = useId();
   const tipLabelId = useId();
   const fromId = useId();
@@ -115,7 +120,7 @@ export function Sidebar({
         </div>
         <WarningBanner meta={meta} />
         <h1>{manifest.dataset.title}</h1>
-        <Byline manifest={manifest} meta={meta} tree={tree} homeCount={homeCount} />
+        <Byline manifest={manifest} meta={meta} tree={tree} homeCount={homeCount} sampling={sampling} />
         <p aria-live="polite">{t("showing", { shown: visibleCount, total: tree.tipCount })}</p>
         {hasFilters(ui.filters) && (
           <button type="button" className="quiet" onClick={ui.clearFilters}>
@@ -190,6 +195,11 @@ export function Sidebar({
         )}
         {ui.colorKey !== null && !colorError && (!colorColumn || !coloring) && <p className="hint">{t("loading")}</p>}
         {colorColumn && coloring && <Legend column={colorColumn} coloring={coloring} tipVisible={tipVisible} />}
+        {colorColumn && coloring && colorInfo && biasedTrait(colorInfo) && (
+          <p className="hint" data-testid="inferred-trait-bias">
+            {t("inferredTraitBias", { title: colorInfo.title[lang] })}
+          </p>
+        )}
         {ui.colorKey === NUM_DATE && coloring && "legend" in coloring && (
           <TemporalLegend legend={(coloring as TemporalColoring).legend} />
         )}

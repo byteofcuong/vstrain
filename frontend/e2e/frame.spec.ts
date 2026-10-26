@@ -34,6 +34,37 @@ test("the side panel names the workflow, the build and the data, sums up the tre
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("the side panel says the tree favours Vietnam, and colouring by an inferred place says what that does", async ({
+  page,
+  request,
+}) => {
+  // Phase 35 (`specs/SPEC-viewer-chia-se.md`, L4): số lấy từ cột `role` của bản publish và cấu hình của API.
+  const read = await publishedFiles(request);
+  const tree = await read<{ tipNode: number[] }>("tree.json");
+  const role = await read<ColumnFile>("col.role.json");
+  const roleOf = (tip: number) => role.values[role.codes[role.scope === "node" ? tree.tipNode[tip] : tip]];
+  const home = tree.tipNode.filter((_, tip) => roleOf(tip) === "home").length;
+  const context = tree.tipNode.filter((_, tip) => roleOf(tip) === "context").length;
+  const datasets = await (await request.get("/api/datasets?limit=500")).json();
+  const dataset = datasets.items.find((item: { slug: string }) => item.slug === SLUG);
+  const homeCap = Math.floor(dataset.maxSamples * (1 - dataset.minContextShare));
+  await openTree(page);
+
+  const note = page.getByTestId("sampling-note");
+  await expect(note).toContainText(`${Math.round((100 * home) / (home + context))}% mẫu trên cây là mẫu Việt Nam`);
+  await expect(note).toContainText(`${vi(context)} mẫu còn lại là bối cảnh của nước khác`);
+  await expect(note).toContainText(`tối đa ${vi(homeCap)} mẫu Việt Nam trong trần ${vi(dataset.maxSamples)} mẫu`);
+
+  const colorBy = page.getByLabel("Tô màu theo");
+  const warning = page.getByTestId("inferred-trait-bias");
+  await colorBy.selectOption("country");
+  await expect(warning).toContainText("Country ở các nhánh trong (tổ tiên) là suy luận từ cây");
+  await expect(warning).toContainText("nghiêng về Việt Nam");
+  await colorBy.selectOption("clade");
+  await expect(page.locator(".legend__row").first()).toBeVisible();
+  await expect(warning).toHaveCount(0);
+});
+
 test("a warning from the workflow is shown above the tree", async ({ page }) => {
   await page.route("**/meta.json", async (route) => {
     const response = await route.fetch();

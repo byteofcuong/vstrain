@@ -22,6 +22,8 @@ export interface DatasetInfo {
   serotype: string;
   gene: string;
   maxSamples: number;
+  /** Phần trần dành cho mẫu nước khác: Việt Nam được tối đa `maxSamples × (1 − minContextShare)` mẫu. */
+  minContextShare: number;
   /** Số giờ giữa hai lần build tự động; `null` là không có lịch. */
   buildIntervalHours: number | null;
   currentBuild: CurrentBuild | null;

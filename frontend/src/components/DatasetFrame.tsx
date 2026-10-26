@@ -6,6 +6,7 @@ import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
 import { isoDate } from "../tree/dates";
 import type { Tree } from "../tree/parse";
+import type { SamplingSummary } from "../tree/sampling";
 
 /**
  * Khung trang của một dataset (`specs/SPEC-viewer-chia-se.md`, V3.5, V3.6): chọn dataset, byline, tóm tắt, ghi công,
@@ -63,17 +64,22 @@ export function DatasetPicker({ slug }: { slug: string }) {
   );
 }
 
-/** Byline và tóm tắt: workflow, thời điểm dựng, nguồn dữ liệu; số mẫu, số mẫu Việt Nam, khoảng ngày lấy mẫu. */
+/**
+ * Byline và tóm tắt: workflow, thời điểm dựng, nguồn dữ liệu; số mẫu, số mẫu Việt Nam, khoảng ngày lấy mẫu; cây cố ý
+ * dồn mẫu vào Việt Nam bao nhiêu (Phase 35).
+ */
 export function Byline({
   manifest,
   meta,
   tree,
   homeCount,
+  sampling,
 }: {
   manifest: Manifest;
   meta: DatasetMeta | null;
   tree: Tree;
   homeCount: number | null;
+  sampling: SamplingSummary | null;
 }) {
   const t = useT();
   const lang = useUi((state) => state.lang);
@@ -133,6 +139,16 @@ export function Byline({
         {homeCount !== null && ` · ${t("summaryHome", { count: formatNumber(lang, homeCount) })}`}
         {Number.isFinite(first) && ` · ${t("summaryDates", { from: isoDate(first), to: isoDate(last) })}`}
       </p>
+      {sampling && (
+        <p className="byline__sampling" data-testid="sampling-note">
+          {t("samplingNote", {
+            share: sampling.share,
+            context: formatNumber(lang, sampling.context),
+            homeCap: formatNumber(lang, sampling.homeCap),
+            cap: formatNumber(lang, sampling.cap),
+          })}
+        </p>
+      )}
     </div>
   );
 }
