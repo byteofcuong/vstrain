@@ -28,6 +28,26 @@ describe("parseColumn, confidence of inferred traits", () => {
     const column = parseColumn({ key: "unit", scope: "tip", values: ["A"], codes: [0, 0, 0, 0, 0] }, tree);
 
     expect(column.confidence).toBeNull();
+    expect(column.entropy).toBeNull();
+  });
+
+  it("keeps the entropy of each node, with NaN where the file has none; rejects a malformed list", () => {
+    const file: ColumnFile = {
+      key: "country",
+      scope: "node",
+      values: ["Vietnam"],
+      codes: [0, 0, 0, 0, 0, 0, 0, 0],
+      entropy: [1.2, -0, null, 0.3, 0, 0, 0, 2.8],
+    };
+    const column = parseColumn(file, tree);
+
+    expect(column.entropy![0]).toBeCloseTo(1.2);
+    expect(column.entropy![2]).toBeNaN();
+    expect(column.entropy![7]).toBeCloseTo(2.8);
+    expect(() => parseColumn({ ...file, entropy: [1, 2] }, tree)).toThrow(ColumnFormatError);
+    expect(() => parseColumn({ ...file, entropy: ["high", 0, 0, 0, 0, 0, 0, 0] as never }, tree)).toThrow(
+      ColumnFormatError,
+    );
   });
 
   it.each([

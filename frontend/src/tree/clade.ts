@@ -1,4 +1,5 @@
-import type { Positions } from "./layout";
+import type { Axis, Positions } from "./layout";
+import type { Mutations } from "./mutations";
 import type { Tree } from "./parse";
 import type { Box } from "./view";
 
@@ -51,4 +52,46 @@ export function commonAncestor(tree: Tree, tipVisible: Uint8Array): number {
   let deepest = 0;
   for (let i = 0; i < nodeCount; i++) if (below[i] === total) deepest = i;
   return deepest;
+}
+
+/** Đột biến nt thật (không phải gap, N hay undeletion) trên nhánh của `node`. */
+function hasNucleotideMutation(mutations: Mutations, node: number): boolean {
+  return (mutations.byNode[node]?.nuc ?? []).some(
+    (mutation) => !mutation.startsWith("-") && !mutation.endsWith("-") && !mutation.endsWith("N"),
+  );
+}
+
+/**
+ * Clade cha để lùi ra khi bấm vào nhánh gốc của khung đang xem, như `getParentBeyondPolytomy` của Auspice: đi lên qua
+ * các node gần như trùng chỗ (đa phân, nhánh rất ngắn). Trục phân kỳ, cây có đột biến nt: lên tới nhánh đầu tiên có
+ * đột biến nt rồi lấy cha của nó. Còn lại: đi lên cho tới node cách node đang xét hơn 1/50 khoảng ngày (hay độ phân
+ * kỳ lớn nhất) của cây.
+ */
+export function parentBeyondPolytomy(tree: Tree, axis: Axis, node: number, mutations: Mutations | null): number {
+  const { parent } = tree;
+  if (node <= 0) return 0;
+  if (axis === "div" && mutations && [...mutations.observed.keys()].some((key) => key.startsWith("nuc:"))) {
+    let current = node;
+    while (current > 0) {
+      if (hasNucleotideMutation(mutations, current)) return parent[current];
+      current = parent[current];
+    }
+    return 0;
+  }
+  const values = axis === "time" ? tree.numDate : tree.div;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const value of values) {
+    if (Number.isNaN(value)) continue;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  // Auspice: khoảng ngày của cây (`dateRange`), hay từ gốc tới độ phân kỳ lớn nhất.
+  const tolerance = (axis === "time" ? max - min : max - values[0]) / 50;
+  let potential = parent[node];
+  while (values[node] - tolerance < values[potential]) {
+    if (potential === 0) break;
+    potential = parent[potential];
+  }
+  return potential;
 }

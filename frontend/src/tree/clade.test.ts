@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { cladeBox, commonAncestor, subtreeEnd } from "./clade";
+import { cladeBox, commonAncestor, parentBeyondPolytomy, subtreeEnd } from "./clade";
 import { randomTree, smallTree } from "./fixtures";
 import { computePositions } from "./layout";
+import { parseMutations } from "./mutations";
 import { parseTree } from "./parse";
 import type { Box } from "./view";
 
@@ -68,5 +69,56 @@ describe("commonAncestor", () => {
       .reduce((a, b) => new Set([...a].filter((node) => b.has(node))));
 
     expect(commonAncestor(big, visible)).toBe(Math.max(...shared));
+  });
+});
+
+describe("parentBeyondPolytomy (`getParentBeyondPolytomy` của Auspice)", () => {
+  // Gốc (2000, div 0) → P (2010, div 0,01) → Q (2010,2, div 0,0101) → hai tip (2020, div 0,05); P còn một tip
+  // (2020). Khoảng ngày của cây là 20 năm: dung sai 20 / 50 = 0,4 năm.
+  const numDate = [2000, 2010, 2010.2, 2020, 2020, 2020];
+  const ladder = parseTree({
+    nodeCount: 6,
+    tipCount: 3,
+    name: ["root", "P", "Q", "q1", "q2", "p1"],
+    parent: [-1, 0, 1, 2, 2, 1],
+    div: [0, 0.01, 0.0101, 0.05, 0.05, 0.05],
+    numDate,
+    numDateLower: numDate,
+    numDateUpper: numDate,
+    tipNode: [3, 4, 5],
+  });
+  const mutationsOn = (nodes: [number, Record<string, string[]>][]) =>
+    parseMutations({ genes: ["nuc"], nodes, rootSequence: { nuc: "ACGTACGTACGT" } }, ladder.nodeCount);
+
+  it("trục thời gian: đi lên cho tới node cách node đang xét hơn 1/50 khoảng ngày của cây", () => {
+    // Q cách P 0,2 năm (trong dung sai): bỏ qua P, lùi ra gốc. P cách gốc 10 năm: lùi ra gốc.
+    expect(parentBeyondPolytomy(ladder, "time", 2, null)).toBe(0);
+    expect(parentBeyondPolytomy(ladder, "time", 1, null)).toBe(0);
+    // Ở cây nhỏ, A (2010) cách gốc (2000) xa: lùi đúng một bậc.
+    expect(parentBeyondPolytomy(tree, "time", 1, null)).toBe(0);
+    expect(parentBeyondPolytomy(tree, "time", 4, null)).toBe(0);
+  });
+
+  it("trục phân kỳ có đột biến nt: lên tới nhánh đầu tiên có đột biến nt (không tính gap, N, undeletion)", () => {
+    // P có đột biến, Q chỉ có gap: từ Q lên P (không đột biến thật) rồi lấy cha của P.
+    const withMutation = mutationsOn([
+      [1, { nuc: ["A1G"] }],
+      [2, { nuc: ["C2-"] }],
+    ]);
+    expect(parentBeyondPolytomy(ladder, "div", 2, withMutation)).toBe(0);
+    // Q có đột biến thật: cha của Q.
+    const onQ = mutationsOn([[2, { nuc: ["C2T"] }]]);
+    expect(parentBeyondPolytomy(ladder, "div", 2, onQ)).toBe(1);
+  });
+
+  it("trục phân kỳ chưa có đột biến: dung sai 1/50 độ phân kỳ lớn nhất", () => {
+    // Độ phân kỳ lớn nhất 0,05: dung sai 0,001. Q (0,0101) cách P (0,01) 0,0001: bỏ qua P.
+    expect(parentBeyondPolytomy(ladder, "div", 2, null)).toBe(0);
+    expect(parentBeyondPolytomy(ladder, "div", 5, null)).toBe(1);
+  });
+
+  it("gốc thì vẫn là gốc", () => {
+    expect(parentBeyondPolytomy(ladder, "time", 0, null)).toBe(0);
+    expect(parentBeyondPolytomy(ladder, "div", 0, mutationsOn([]))).toBe(0);
   });
 });

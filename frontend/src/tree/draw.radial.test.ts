@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { visibleSector, type Scene } from "./draw";
-import { draw, scene, type Recorder } from "./draw.testkit";
+import { branchWidths, visibleSector, type Scene } from "./draw";
+import { draw, namedPaint, scene, type Recorder } from "./draw.testkit";
 import { randomTree } from "./fixtures";
 import { parseTree, type Tree, type TreeFile } from "./parse";
 
@@ -101,37 +101,32 @@ interface Bend {
 }
 
 /**
- * Mọi nhánh giữa các node được chọn, tính thẳng từ vị trí của node: chưa bỏ bớt, chưa cắt theo khung nhìn. Đây
- * là "đáp án" để so với những gì bộ vẽ thật sự đưa ra. Với `painted`, chỉ lấy thân của các node mà nó nhận và
- * cung của các node trong mà nó nhận: đó là các nhánh mang cùng một màu.
+ * Mọi nhánh của các node được chọn, tính thẳng từ vị trí của node: chưa bỏ bớt, chưa cắt theo khung nhìn. Đây là
+ * "đáp án" để so với những gì bộ vẽ thật sự đưa ra. Thân nhánh bắt đầu ở bán kính của cha, lùi nửa phần chênh độ
+ * dày (như bộ vẽ); cung của node trong phủ mọi con. `chosen` chọn thân theo node con và cung theo node trong.
  */
-function branchesOf(
-  drawn: Scene,
-  chosen: (node: number) => boolean,
-  painted: (node: number) => boolean = () => true,
-): { stems: Stem[]; bends: Bend[] } {
+function branchesOf(drawn: Scene, chosen: (node: number) => boolean): { stems: Stem[]; bends: Bend[] } {
   const { tree, positions } = drawn;
   const { unit } = frameOf(drawn);
   const angle = positions.angle!;
+  const widths = branchWidths(tree, drawn.tipVisible).map((w) => Math.round(w * 4) / 4);
   const low = new Float64Array(tree.nodeCount).fill(Infinity);
   const high = new Float64Array(tree.nodeCount).fill(-Infinity);
   const stems: Stem[] = [];
   for (let i = 1; i < tree.nodeCount; i++) {
-    if (!chosen(i)) continue;
     const up = tree.parent[i];
     low[up] = Math.min(low[up], angle[i]);
     high[up] = Math.max(high[up], angle[i]);
-    const inner = positions.along[up] * unit;
+    if (!chosen(i)) continue;
+    const inner = positions.along[up] * unit - 0.5 * (widths[up] - widths[i]);
     const outer = positions.along[i] * unit;
-    if (painted(i) && Math.abs(outer - inner) >= QUARTER) stems.push({ angle: angle[i], inner, outer });
+    if (Math.abs(outer - inner) >= QUARTER) stems.push({ angle: angle[i], inner, outer });
   }
   const bends: Bend[] = [];
   for (let p = 0; p < tree.nodeCount; p++) {
-    if (!(low[p] <= high[p]) || !painted(p)) continue;
+    if (!(low[p] <= high[p]) || !chosen(p)) continue;
     const radius = positions.along[p] * unit;
-    const from = Math.min(low[p], angle[p]);
-    const to = Math.max(high[p], angle[p]);
-    if ((to - from) * radius >= QUARTER) bends.push({ radius, from, to });
+    if ((high[p] - low[p]) * radius >= QUARTER) bends.push({ radius, from: low[p], to: high[p] });
   }
   return { stems, bends };
 }
@@ -153,12 +148,16 @@ function rasterOf(frame: Frame, branches: { stems: Stem[]; bends: Bend[] }, clip
   return raster;
 }
 
-/** Những nét nhánh mà bộ vẽ đã đưa ra, có thể chỉ lấy một màu. */
-function strokesOf(recorder: Recorder, style?: string) {
-  const wanted = (item: { style: string }) => style === undefined || item.style === style;
+/**
+ * Những nét nhánh mà bộ vẽ đã đưa ra, có thể chỉ lấy một màu hay một độ dày. Viền của tip (vòng tròn trọn vẹn) không
+ * phải nét nhánh.
+ */
+function strokesOf(recorder: Recorder, style?: string, width?: number) {
+  const wanted = (item: { style: string; width: number }) =>
+    (style === undefined || item.style === style) && (width === undefined || item.width === width);
   return {
     lines: recorder.lines.filter(wanted),
-    arcs: recorder.arcs.filter((arc) => arc.kind === "stroke" && wanted(arc)),
+    arcs: recorder.arcs.filter((arc) => arc.kind === "stroke" && arc.to - arc.from < FULL_TURN - 1e-9 && wanted(arc)),
   };
 }
 
@@ -176,15 +175,10 @@ function rasterOfStrokes(strokes: ReturnType<typeof strokesOf>, clip: Box): Rast
  * - `missing`: số pixel của đáp án không có nét vẽ nào trong vòng hai pixel;
  * - `extra`: số pixel đã vẽ không có nhánh nào của đáp án trong vòng một pixel.
  */
-function compare(
-  drawn: Scene,
-  strokes: ReturnType<typeof strokesOf>,
-  chosen: (node: number) => boolean,
-  painted?: (node: number) => boolean,
-) {
+function compare(drawn: Scene, strokes: ReturnType<typeof strokesOf>, chosen: (node: number) => boolean) {
   const frame = frameOf(drawn);
   const near = grown(frame.viewport, 2);
-  const wanted = rasterOf(frame, branchesOf(drawn, chosen, painted), near);
+  const wanted = rasterOf(frame, branchesOf(drawn, chosen), near);
   const got = rasterOfStrokes(strokes, near);
   return {
     wanted: wanted.pixels.size,
@@ -419,9 +413,12 @@ describe("drawTree, radial layout seen from the side", () => {
   });
 });
 
-/** Cả loạt điểm nằm ngoài cùng một cạnh của khung nhìn, cách cạnh đó hơn ba pixel: nét đi qua chúng không hiện ra. */
+/**
+ * Cả loạt điểm nằm ngoài cùng một cạnh của khung nhìn, cách cạnh đó hơn sáu pixel: nét đi qua chúng không hiện ra, kể
+ * cả nét dày nhất (10 px, đầu tròn).
+ */
 function beside(xs: number[], ys: number[], drawn: Scene): boolean {
-  const slack = 3;
+  const slack = 6;
   return (
     Math.max(...xs) < -slack ||
     Math.min(...xs) > drawn.width + slack ||
@@ -570,53 +567,48 @@ describe("drawTree, radial layout, level of detail on a tree much larger than th
     // Cùng tỉ lệ, trong một canvas chứa trọn cây.
     const whole = draw(scene(tree, "radial", 140));
 
-    // Một phần tư diện tích của cây nằm ngoài canvas, nhưng chỉ nhánh nằm trọn bên ngoài mới bị bỏ: còn 3.434
-    // tới 3.714 nét tuỳ cạnh, so với 3.991 nét khi cả cây nằm trong canvas.
-    expect(drawn, edge).toBeLessThan(whole.stats.branchesDrawn * 0.95);
+    // Một phần tư diện tích của cây nằm ngoài canvas, nhưng chỉ nhánh nằm trọn ngoài quá 6 px (nửa bề dày lớn nhất
+    // cộng đầu tròn) mới bị bỏ: còn 3.815 tới 3.866 nét tuỳ cạnh, so với khoảng 4.000 khi cả cây nằm trong canvas.
+    expect(drawn, edge).toBeLessThan(whole.stats.branchesDrawn * 0.98);
   });
 
   it("draws the branches of every colour completely, each in its own colour", () => {
-    // Mã màu gán theo từng cụm 40 node liền nhau trong cây (gần giống các clade), gồm cả mã -1 (không có giá trị).
-    // Một nửa số tip bị lọc đi, để lượt nhánh mờ cũng có mặt.
-    const colors = ["red", "green", "blue", "gold"];
-    const nodeCodes = Int32Array.from({ length: tree.nodeCount }, (_, node) => (Math.floor(node / 40) % 5) - 1);
+    // Màu gán theo từng cụm 40 node liền nhau trong cây (gần giống các clade). Một nửa số tip bị lọc đi, để có cả
+    // nét dày và nét mảnh trong mỗi màu.
+    const colors = ["red", "green", "blue", "gold", "grey"];
+    const colorOf = (node: number) => colors[Math.floor(node / 40) % 5];
+    const paint = { ...namedPaint(tree), branch: Array.from({ length: tree.nodeCount }, (_, node) => colorOf(node)) };
     const tipVisible = Uint8Array.from({ length: tree.tipCount }, (_, tip) => (tip % 600 < 300 ? 1 : 0));
-    const coloured = scene(tree, "radial", size, { nodeCodes, colors, tipVisible });
+    const coloured = scene(tree, "radial", size, { paint, tipVisible });
     const { recorder, stats } = draw(coloured);
-    const visible = (node: number) => coloured.nodeVisible[node] === 1;
 
     let total = 0;
-    for (let code = -1; code < colors.length; code++) {
-      const style = code < 0 ? "branch" : colors[code];
-      const strokes = strokesOf(recorder, style);
-      const result = compare(coloured, strokes, visible, (node) => nodeCodes[node] === code);
+    for (const color of colors) {
+      const strokes = strokesOf(recorder, color);
+      const result = compare(coloured, strokes, (node) => colorOf(node) === color);
       total += strokes.lines.length + strokes.arcs.length;
-      expect(result.wanted, style).toBeGreaterThan(400);
-      expect(result.missing, style).toBe(0);
-      expect(result.extra, style).toBe(0);
+      expect(result.wanted, color).toBeGreaterThan(400);
+      expect(result.missing, color).toBe(0);
+      expect(result.extra, color).toBe(0);
     }
-    const muted = strokesOf(recorder, "muted");
-    expect(compare(coloured, muted, (node) => !visible(node)).missing).toBe(0);
-    expect(stats.branchesDrawn).toBe(total + muted.lines.length + muted.arcs.length);
-    // Nhánh mờ được vẽ trước, rồi tới từng màu theo thứ tự mã.
-    const order = [...new Set(recorder.lines.map((line) => line.style))];
-    expect(order).toEqual(["muted", "branch", "red", "green", "blue", "gold"]);
+    expect(stats.branchesDrawn).toBe(total);
   });
 
-  it("keeps the branches of the visible tips apart from the muted ones", () => {
-    // Chỉ một tip qua bộ lọc: đường từ gốc tới tip đó phải được vẽ đủ, dù các nhánh mờ đã phủ kín quanh nó.
+  it("draws the path to the only visible tip thick and every other branch thin, in the same colour", () => {
+    // Chỉ một tip qua bộ lọc: đường từ gốc tới tip đó dày 10 px, phải được vẽ đủ dù nét mảnh đã phủ kín quanh nó;
+    // nét dày và nét mảnh cộng lại phủ đủ cây.
     const tipVisible = new Uint8Array(tree.tipCount);
     tipVisible[1234] = 1;
     const filtered = scene(tree, "radial", size, { tipVisible });
     const { recorder } = draw(filtered);
-    const strong = compare(filtered, strokesOf(recorder, "branch"), (node) => filtered.nodeVisible[node] === 1);
-    const muted = compare(filtered, strokesOf(recorder, "muted"), (node) => filtered.nodeVisible[node] === 0);
+    const thick = compare(filtered, strokesOf(recorder, undefined, 10), (node) => filtered.nodeVisible[node] === 1);
+    const all = compare(filtered, strokesOf(recorder), everything);
 
-    expect(strong.wanted).toBeGreaterThan(50);
-    expect(strong.missing).toBe(0);
-    expect(strong.extra).toBe(0);
-    expect(muted.wanted).toBeGreaterThan(5000);
-    expect(muted.missing).toBe(0);
-    expect(muted.extra).toBe(0);
+    expect(thick.wanted).toBeGreaterThan(50);
+    expect(thick.missing).toBe(0);
+    expect(thick.extra).toBe(0);
+    expect(all.wanted).toBeGreaterThan(5000);
+    expect(all.missing).toBe(0);
+    expect(all.extra).toBe(0);
   });
 });

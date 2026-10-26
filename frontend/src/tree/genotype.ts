@@ -67,6 +67,7 @@ export function genotypeColumn(tree: Tree, mutations: Mutations, gene: string, p
     counts,
     missing: 0,
     confidence: null,
+    entropy: null,
     alternatives: null,
   };
 }

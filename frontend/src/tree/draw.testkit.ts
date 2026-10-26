@@ -2,18 +2,26 @@
 import { createScratch, drawTree, type Scene, type Surface, type Theme } from "./draw";
 import { nodeMask } from "./filter";
 import { computePositions, type Layout } from "./layout";
+import { paintTree, type Paint } from "./paint";
 import type { Tree } from "./parse";
 
 export const THEME: Theme = {
-  branch: "branch",
-  branchMuted: "muted",
-  missing: "missing",
   highlight: "highlight",
   background: "background",
   guide: "guide",
   guideText: "guide-text",
+  branchLabel: "branch-label",
   font: "12px sans-serif",
 };
+
+/** Màu giả, mỗi node và mỗi tip một tên riêng (`b<node>`, `s<tip>`, `f<tip>`), để test biết nét nào của ai. */
+export function namedPaint(tree: Tree): Paint {
+  return {
+    branch: Array.from({ length: tree.nodeCount }, (_, node) => `b${node}`),
+    tipStroke: Array.from({ length: tree.tipCount }, (_, tip) => `s${tip}`),
+    tipFill: Array.from({ length: tree.tipCount }, (_, tip) => `f${tip}`),
+  };
+}
 
 export interface Line {
   x0: number;
@@ -21,9 +29,10 @@ export interface Line {
   x1: number;
   y1: number;
   style: string;
-  /** Độ dày và độ mờ lúc `stroke`. */
+  /** Độ dày, độ mờ và kiểu đầu nét lúc `stroke`. */
   width: number;
   alpha: number;
+  cap: CanvasLineCap;
 }
 
 export interface Text {
@@ -70,7 +79,9 @@ export class Recorder implements Surface {
   arcs: Arc[] = [];
   rects: Rect[] = [];
   texts: Text[] = [];
-  private pendingLines: Omit<Line, "style" | "width" | "alpha">[] = [];
+  /** Thứ tự mọi thứ được vẽ: `line`, `fill`, `stroke` (cung), `rect`, `text`, mỗi phần tử một mục. */
+  order: string[] = [];
+  private pendingLines: Omit<Line, "style" | "width" | "alpha" | "cap">[] = [];
   private pendingArcs: Omit<Arc, "style" | "kind" | "width">[] = [];
   private at: [number, number] = [0, 0];
 
@@ -92,18 +103,23 @@ export class Recorder implements Surface {
     const style = String(this.strokeStyle);
     const width = this.lineWidth;
     const alpha = this.globalAlpha;
-    this.lines.push(...this.pendingLines.map((line) => ({ ...line, style, width, alpha })));
+    const cap = this.lineCap;
+    this.lines.push(...this.pendingLines.map((line) => ({ ...line, style, width, alpha, cap })));
     this.arcs.push(...this.pendingArcs.map((arc) => ({ ...arc, style, width, kind: "stroke" as const })));
+    this.order.push(...this.pendingLines.map(() => "line"), ...this.pendingArcs.map(() => "stroke"));
   }
   fill(): void {
     const style = String(this.fillStyle);
     this.arcs.push(...this.pendingArcs.map((arc) => ({ ...arc, style, width: 0, kind: "fill" as const })));
+    this.order.push(...this.pendingArcs.map(() => "fill"));
   }
   fillRect(x: number, y: number, width: number, height: number): void {
     this.rects.push({ x, y, width, height, style: String(this.fillStyle) });
+    this.order.push("rect");
   }
   fillText(text: string, x: number, y: number): void {
     this.texts.push({ text, x, y, font: this.font, align: this.textAlign });
+    this.order.push("text");
   }
   measureText(text: string): TextMetrics {
     return { width: textWidth(text, this.font) } as TextMetrics;
@@ -129,11 +145,10 @@ export function scene(tree: Tree, layout: Layout, size: number, overrides: Parti
     tipVisible,
     nodeVisible: nodeMask(tree, tipVisible),
     tipCodes: null,
-    nodeCodes: null,
-    colors: [],
+    paint: paintTree(tree, null, null),
     theme: THEME,
     hoverTip: -1,
-    selectedTip: -1,
+    hoverBranch: -1,
     guides: null,
     showConfidence: false,
     branchLabels: null,

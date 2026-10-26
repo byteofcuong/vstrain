@@ -68,13 +68,14 @@ describe("SvgSurface: bộ vẽ của cây ghi ra SVG thay cho canvas", () => {
     expect(svg.measureText("E: K5R").width).toBeCloseTo(6 * 10 * 0.6);
   });
 
-  it("cả cây vẽ qua drawTree: mỗi tip một vòng tròn, mỗi nhánh một đoạn", () => {
+  it("cả cây vẽ qua drawTree: mỗi tip một vòng tròn được tô lõi rồi viền, mỗi nhánh một đoạn", () => {
     const svg = new SvgSurface();
     const tree = parseTree(smallTree());
     drawTree(svg, scene(tree, "rect", 100), createScratch());
     const body = svg.body();
 
-    expect(body.match(/A4 4 0 1 1/g)?.length).toBe(2 * tree.tipCount);
+    // Mỗi vòng tròn là hai nửa cung; lõi và viền của tip là hai path cùng hình.
+    expect(body.match(/A4 4 0 1 1/g)?.length).toBe(4 * tree.tipCount);
     expect(body).toContain("stroke=");
   });
 });

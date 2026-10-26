@@ -178,6 +178,8 @@ export interface BranchSummary {
   ns: Regions;
   undeletions: Regions;
   aa: ({ gene: string } & Shown)[];
+  /** Có hơn `SHOWN_GENES` gen mang đột biến aa: danh sách bị cắt ("protein mutations truncated"). */
+  aaTruncated: boolean;
 }
 
 /** Như `BranchMutations` của Auspice: 5 đột biến nt mỗi loại, 7 gen, 3 đột biến aa mỗi gen. */
@@ -200,11 +202,14 @@ function regions(list: string[]): Regions {
 export function summarizeBranch(categorised: Record<string, BranchCategories>, genes: string[]): BranchSummary {
   const nuc = categorised.nuc;
   const aa: ({ gene: string } & Shown)[] = [];
+  let aaTruncated = false;
   for (const gene of genes) {
-    if (gene === "nuc" || !categorised[gene] || aa.length >= SHOWN_GENES) continue;
+    if (gene === "nuc" || !categorised[gene]) continue;
     const { unique, homoplasies, gaps, undeletions } = categorised[gene];
     const list = [...unique, ...homoplasies, ...gaps, ...undeletions].filter((mutation) => !mutation.endsWith("X"));
-    if (list.length > 0) aa.push({ gene, ...cut(sortByPosition(list), SHOWN_AA) });
+    if (list.length === 0) continue;
+    if (aa.length >= SHOWN_GENES) aaTruncated = true;
+    else aa.push({ gene, ...cut(sortByPosition(list), SHOWN_AA) });
   }
   return {
     unique: cut(nuc?.unique ?? [], SHOWN_NT),
@@ -214,6 +219,7 @@ export function summarizeBranch(categorised: Record<string, BranchCategories>, g
     ns: regions(nuc?.ns ?? []),
     undeletions: regions(nuc?.undeletions ?? []),
     aa,
+    aaTruncated,
   };
 }
 

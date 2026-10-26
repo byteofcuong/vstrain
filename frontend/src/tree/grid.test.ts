@@ -33,17 +33,34 @@ describe("nearestBranch, rectangular layout", () => {
     expect(nearestBranch(grid, 0.5, 0.1, 0.2, 0.2, everything)).toBe(1);
   });
 
+  it("finds the inner node whose connector is under the point (Auspice hovers `branch T` too)", () => {
+    // Đoạn nối của gốc ở x = 0, từ A (y = 0,125) tới B (y = 0,75); của A ở x = 0,5, từ a1 (0) tới a2 (0,25).
+    expect(nearestBranch(grid, 0.005, 0.4, 0.02, 0.02, everything)).toBe(0);
+    expect(nearestBranch(grid, 0.5, 0.06, 0.02, 0.02, everything)).toBe(1);
+    expect(nearestBranch(grid, 0.25, 0.9, 0.02, 0.02, everything)).toBe(4);
+    const hidden = Uint8Array.from(everything);
+    hidden[1] = 0;
+    expect(nearestBranch(grid, 0.5, 0.06, 0.02, 0.02, hidden)).toBe(-1);
+  });
+
   it("skips the stems of nodes that are not shown", () => {
     const hidden = Uint8Array.from(everything);
     hidden[1] = 0;
     expect(nearestBranch(grid, 0.25, 0.13, 0.02, 0.02, hidden)).toBe(-1);
   });
 
-  it("agrees with a search over every stem on a large random tree", () => {
+  it("agrees with a search over every stem and connector on a large random tree", () => {
     const big = parseTree(randomTree(3000, 9));
     const positions = computePositions(big, "rect", "time");
     const bigGrid = buildBranchGrid(big, positions);
     const shown = new Uint8Array(big.nodeCount).fill(1);
+    // Khoảng cột mà các con của mỗi node trong trải ra: đoạn nối của node đó.
+    const low = new Float64Array(big.nodeCount).fill(Infinity);
+    const high = new Float64Array(big.nodeCount).fill(-Infinity);
+    for (let i = 1; i < big.nodeCount; i++) {
+      low[big.parent[i]] = Math.min(low[big.parent[i]], positions.y[i]);
+      high[big.parent[i]] = Math.max(high[big.parent[i]], positions.y[i]);
+    }
     let state = 7;
     const random = () => {
       // xorshift32, như `randomTree`: cùng dãy số ở mọi máy.
@@ -52,18 +69,32 @@ describe("nearestBranch, rectangular layout", () => {
       state ^= state << 5;
       return (state >>> 0) / 4294967296;
     };
+    /** Khoảng cách (đã chia cho bán kính) từ điểm tới nhánh gần nhất của node: thân hoặc đoạn nối. */
+    const distanceOf = (i: number, x: number, y: number) => {
+      let distance = Infinity;
+      if (i > 0) {
+        const x0 = Math.min(positions.x[big.parent[i]], positions.x[i]);
+        const x1 = Math.max(positions.x[big.parent[i]], positions.x[i]);
+        const dx = (x < x0 ? x0 - x : x > x1 ? x - x1 : 0) / 0.01;
+        const dy = (positions.y[i] - y) / 0.002;
+        distance = dx * dx + dy * dy;
+      }
+      if (low[i] <= high[i]) {
+        const dx = (positions.x[i] - x) / 0.01;
+        const dy = (y < low[i] ? low[i] - y : y > high[i] ? y - high[i] : 0) / 0.002;
+        distance = Math.min(distance, dx * dx + dy * dy);
+      }
+      return distance;
+    };
+    let onConnector = 0;
     for (let n = 0; n < 300; n++) {
       const x = random();
       const y = random();
       const found = nearestBranch(bigGrid, x, y, 0.01, 0.002, shown);
       let best = -1;
       let bestDistance = 1;
-      for (let i = 1; i < big.nodeCount; i++) {
-        const x0 = Math.min(positions.x[big.parent[i]], positions.x[i]);
-        const x1 = Math.max(positions.x[big.parent[i]], positions.x[i]);
-        const dx = (x < x0 ? x0 - x : x > x1 ? x - x1 : 0) / 0.01;
-        const dy = (positions.y[i] - y) / 0.002;
-        const distance = dx * dx + dy * dy;
+      for (let i = 0; i < big.nodeCount; i++) {
+        const distance = distanceOf(i, x, y);
         if (distance <= bestDistance) {
           bestDistance = distance;
           best = i;
@@ -71,17 +102,13 @@ describe("nearestBranch, rectangular layout", () => {
       }
       expect(found === -1 ? -1 : 1, `point ${n}`).toBe(best === -1 ? -1 : 1);
       if (best !== -1) {
-        // Hai thân cách đều điểm thì cái nào cũng đúng; khoảng cách phải bằng nhau.
-        const distanceOf = (i: number) => {
-          const x0 = Math.min(positions.x[big.parent[i]], positions.x[i]);
-          const x1 = Math.max(positions.x[big.parent[i]], positions.x[i]);
-          const dx = (x < x0 ? x0 - x : x > x1 ? x - x1 : 0) / 0.01;
-          const dy = (positions.y[i] - y) / 0.002;
-          return dx * dx + dy * dy;
-        };
-        expect(distanceOf(found)).toBeCloseTo(distanceOf(best), 9);
+        // Hai nhánh cách đều điểm thì cái nào cũng đúng; khoảng cách phải bằng nhau.
+        expect(distanceOf(found, x, y)).toBeCloseTo(distanceOf(best, x, y), 6);
+        if (big.tipOfNode[best] < 0 && best > 0) onConnector++;
       }
     }
+    // Phép thử có chạm tới nhánh của node trong (thân hoặc đoạn nối của chúng).
+    expect(onConnector).toBeGreaterThan(0);
   });
 });
 

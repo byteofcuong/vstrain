@@ -648,10 +648,15 @@ div.notice {
   background: var(--paper);
 }
 
+/* Như Auspice: con trỏ thường trên nền, bàn tay khi ở trên tip hay nhánh (`.tree__canvas--over`). */
 .tree__canvas {
   display: block;
-  cursor: crosshair;
+  cursor: default;
   touch-action: none;
+}
+
+.tree__canvas--over {
+  cursor: pointer;
 }
 
 .tree__canvas:focus-visible {
@@ -940,6 +945,58 @@ div.notice {
 
 .tooltip__value--muted {
   color: #b9c3c0;
+}
+
+/* Bảng khi rê chuột vào cây, theo `infoPanelStyles` của Auspice (`globalStyles.ts`) và `Container`, `InfoLine` của
+   `hover.js`: rộng 200–280 px không kể đệm (box-sizing mặc định của Auspice), chữ 14 px, dòng cao 1. */
+.hover-panel {
+  position: absolute;
+  z-index: 5;
+  box-sizing: content-box;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgb(55 55 55 / 90%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 300;
+  line-height: 1;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+.hover-panel__inner {
+  position: relative;
+  padding: 5px;
+}
+
+.hover-panel__heading {
+  margin-bottom: 10px;
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.hover-panel__line {
+  padding-bottom: 10px;
+}
+
+.hover-panel__line--pad {
+  padding-bottom: 15px;
+}
+
+.hover-panel__name {
+  font-weight: 500;
+}
+
+.hover-panel__value {
+  font-weight: 300;
+}
+
+.hover-panel__comment {
+  margin-top: 10px;
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 200;
 }
 
 /* Cột bên phải: chi tiết mẫu và bản đồ */

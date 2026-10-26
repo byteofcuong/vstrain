@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { branchWidths, TIP_RADIUS, TIP_RADIUS_EMPHASIS } from "./draw";
-import { draw, scene, textWidth, type Line } from "./draw.testkit";
+import { branchWidths, TIP_RADIUS, TIP_RADIUS_EMPHASIS, TIP_RADIUS_HOVER } from "./draw";
+import { draw, namedPaint, scene, textWidth, type Line } from "./draw.testkit";
 import { randomTree, smallTree } from "./fixtures";
 import { parseTree } from "./parse";
 
@@ -35,26 +35,27 @@ describe("độ dày nhánh như Auspice", () => {
     expect(Array.from(branchWidths(tree, new Uint8Array(5)))).toEqual(new Array(8).fill(0.5));
   });
 
-  it("nét vẽ mang độ dày của node, làm tròn tới 0,5 px; đoạn nối mang độ dày của node trong", () => {
-    const { recorder } = draw(scene(tree, "rect", 100));
-    const widthAt = (x0: number, y0: number, x1: number, y1: number) =>
-      recorder.lines.find(
-        (line) => close(line.x0) === x0 && close(line.y0) === y0 && close(line.x1) === x1 && close(line.y1) === y1,
-      )?.width;
-    const rounded = (n: number) => Math.round(auspiceWidth(n, 5) * 2) / 2;
+  it("nét vẽ mang độ dày của node, làm tròn tới 0,25 px; đoạn nối mang độ dày của node trong", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { paint: namedPaint(tree) }));
+    const widthOf = (style: string, tee: boolean) =>
+      recorder.lines.find((line) => line.style === style && (line.x0 === line.x1) === tee)?.width;
+    const rounded = (n: number) => Math.round(auspiceWidth(n, 5) * 4) / 4;
 
-    expect(widthAt(0, 12.5, 50, 12.5)).toBe(rounded(2)); // thân của A
-    expect(widthAt(50, 0, 75, 0)).toBe(rounded(1)); // thân của a1
-    expect(widthAt(0, 12.5, 0, 75)).toBe(rounded(5)); // đoạn nối của gốc
-    expect(widthAt(50, 0, 50, 25)).toBe(rounded(2)); // đoạn nối của A
+    expect(widthOf("b1", false)).toBe(rounded(2)); // thân của A
+    expect(widthOf("b2", false)).toBe(rounded(1)); // thân của a1
+    expect(widthOf("b0", true)).toBe(rounded(5)); // đoạn nối của gốc
+    expect(widthOf("b1", true)).toBe(rounded(2)); // đoạn nối của A
   });
 
-  it("nhánh mờ dày 0,5 px", () => {
-    const { recorder } = draw(scene(tree, "rect", 100, { tipVisible: Uint8Array.from([0, 1, 0, 0, 0]) }));
+  it("nhánh không dẫn tới tip nào đang hiện dày 0,5 px", () => {
+    const { recorder } = draw(
+      scene(tree, "rect", 100, { paint: namedPaint(tree), tipVisible: Uint8Array.from([0, 1, 0, 0, 0]) }),
+    );
 
-    const muted = recorder.lines.filter((line) => line.style === "muted");
-    expect(muted.length).toBeGreaterThan(0);
-    expect(new Set(muted.map((line) => line.width))).toEqual(new Set([0.5]));
+    // a1, B, b1, b2, b3 bị lọc ra; gốc, A, a2 thì không.
+    const hidden = recorder.lines.filter((line) => ["b2", "b4", "b5", "b6", "b7"].includes(line.style));
+    expect(hidden.length).toBeGreaterThan(0);
+    expect(new Set(hidden.map((line) => line.width))).toEqual(new Set([0.5]));
   });
 });
 
@@ -69,17 +70,15 @@ describe("cỡ tip như Auspice", () => {
     expect(TIP_RADIUS).toBe(4);
   });
 
-  it("tip được rê chuột hay được chọn vẽ lại với bán kính 7 px, trong màu của nó, kèm viền", () => {
-    const tipCodes = Int32Array.from([0, 1, 0, -1, 1]);
-    const { recorder } = draw(
-      scene(tree, "rect", 400, { tipCodes, colors: ["red", "blue"], hoverTip: 1, selectedTip: 3 }),
-    );
+  it("tip được rê chuột vẽ lại với bán kính 4 + 4 px; tip khớp legend 7 px", () => {
+    const { recorder } = draw(scene(tree, "rect", 400, { paint: namedPaint(tree), hoverTip: 3 }));
 
-    const big = recorder.arcs.filter((arc) => arc.kind === "fill" && arc.radius === TIP_RADIUS_EMPHASIS);
-    expect(big.map((arc) => arc.style).sort()).toEqual(["blue", "missing"]);
-    const rings = recorder.arcs.filter((arc) => arc.kind === "stroke" && arc.style === "highlight");
-    expect(rings).toHaveLength(2);
-    expect(TIP_RADIUS_EMPHASIS).toBe(7);
+    const big = recorder.arcs.filter((arc) => arc.radius === TIP_RADIUS_HOVER);
+    expect(big.map((arc) => [arc.kind, arc.style])).toEqual([
+      ["fill", "f3"],
+      ["stroke", "s3"],
+    ]);
+    expect([TIP_RADIUS_HOVER, TIP_RADIUS_EMPHASIS]).toEqual([8, 7]);
   });
 
   it("tip trùng ô 2 × 2 pixel chỉ vẽ một lần, nên cây lớn không vẽ quá số ô", () => {
@@ -98,21 +97,19 @@ describe("rê chuột vào legend", () => {
     const { recorder } = draw(
       scene(tree, "rect", 400, {
         tipCodes,
-        colors: ["red", "blue"],
+        paint: namedPaint(tree),
         emphasisCode: 1,
         tipVisible: Uint8Array.from([1, 1, 1, 1, 0]),
       }),
     );
 
-    const big = recorder.arcs.filter((arc) => arc.kind === "fill" && arc.radius === TIP_RADIUS_EMPHASIS);
-    // a2, b1 mang mã 1 và đang hiện; b3 mang mã 1 nhưng bị lọc ra.
-    expect(big.map((arc) => arc.style)).toEqual(["blue", "blue"]);
+    const big = recorder.arcs.filter((arc) => arc.radius === TIP_RADIUS_EMPHASIS);
+    // a2, b1 mang mã 1 và đang hiện; b3 mang mã 1 nhưng bị lọc ra. Mỗi tip lõi rồi viền, màu của nó.
+    expect(big.map((arc) => arc.style)).toEqual(["f1", "s1", "f2", "s2"]);
   });
 
   it("không có giá trị nào được rê chuột thì không tip nào to", () => {
-    const { recorder } = draw(
-      scene(tree, "rect", 400, { tipCodes: Int32Array.from([0, 1, 1, -1, 1]), colors: ["red", "blue"] }),
-    );
+    const { recorder } = draw(scene(tree, "rect", 400, { tipCodes: Int32Array.from([0, 1, 1, -1, 1]) }));
 
     expect(recorder.arcs.filter((arc) => arc.radius === TIP_RADIUS_EMPHASIS)).toEqual([]);
   });
@@ -132,7 +129,7 @@ describe("thanh CI", () => {
       line.width,
     ]);
     const confidenceWidth = (n: number) => {
-      const width = Math.round(auspiceWidth(n, 5) * 2) / 2;
+      const width = Math.round(auspiceWidth(n, 5) * 4) / 4;
       return width === 1 ? 0 : width > 6 ? width + 6 : width * 2;
     };
     expect(bars.sort((a, b) => a[2] - b[2])).toEqual([
@@ -150,12 +147,13 @@ describe("thanh CI", () => {
     expect(ci(draw(divergence).recorder.lines)).toEqual([]);
   });
 
-  it("node bị lọc ra không có thanh", () => {
+  it("node bị lọc ra vẫn có thanh, mảnh theo nhánh 0,5 px (Auspice vẽ thanh cho mọi node)", () => {
     const { recorder } = draw(
       scene(tree, "rect", 100, { showConfidence: true, tipVisible: Uint8Array.from([1, 1, 0, 0, 0]) }),
     );
 
-    expect(ci(recorder.lines).map((line) => close(line.y0))).not.toContain(75); // B
+    const b = ci(recorder.lines).find((line) => close(line.y0) === 75);
+    expect(b?.width).toBe(1);
   });
 });
 

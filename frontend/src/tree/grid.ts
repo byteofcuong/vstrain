@@ -86,8 +86,9 @@ export function nearestTip(
 }
 
 /**
- * Lưới như `TipGrid`, cho thân nhánh: mỗi thân (đoạn từ vòng hay cột của cha tới node) được ghi vào mọi ô mà hộp
- * bao của nó chạm tới. Đầu mút của từng đoạn được giữ lại để khỏi tính lại khi tìm.
+ * Lưới như `TipGrid`, cho nhánh: mỗi đoạn (thân của node `i`, và ở bố cục chữ nhật cả đoạn nối dọc của node trong `p`,
+ * ghi ở chỉ số `nodeCount + p`) được ghi vào mọi ô mà hộp bao của nó chạm tới. Đầu mút của từng đoạn được giữ lại để
+ * khỏi tính lại khi tìm; chỉ số dưới `nodeCount` là thân nhánh. Ở bố cục toả tròn đoạn nối là cung, không được ghi.
  */
 export interface BranchGrid {
   size: number;
@@ -102,12 +103,22 @@ export interface BranchGrid {
 export function buildBranchGrid(tree: Tree, positions: Positions, size = gridSize(tree.tipCount)): BranchGrid {
   const { nodeCount, parent } = tree;
   const { x, y, along, angle } = positions;
-  const x0 = new Float32Array(nodeCount);
-  const y0 = new Float32Array(nodeCount);
+  const segments = 2 * nodeCount;
+  const x0 = new Float32Array(segments).fill(NaN);
+  const y0 = new Float32Array(segments).fill(NaN);
+  const x1 = new Float32Array(segments).fill(NaN);
+  const y1 = new Float32Array(segments).fill(NaN);
   for (let i = 1; i < nodeCount; i++) {
+    x1[i] = x[i];
+    y1[i] = y[i];
     if (angle === null) {
       x0[i] = x[parent[i]];
       y0[i] = y[i];
+      // Đoạn nối của cha: một đoạn dọc ở x của cha, phủ mọi con.
+      const tee = nodeCount + parent[i];
+      x0[tee] = x1[tee] = x[parent[i]];
+      y0[tee] = Number.isNaN(y0[tee]) ? y[i] : Math.min(y0[tee], y[i]);
+      y1[tee] = Number.isNaN(y1[tee]) ? y[i] : Math.max(y1[tee], y[i]);
     } else {
       // Bố cục toả tròn: thân nằm trên tia của node, bắt đầu ở bán kính của cha.
       const ratio = along[i] > 0 ? along[parent[i]] / along[i] : 0;
@@ -115,28 +126,29 @@ export function buildBranchGrid(tree: Tree, positions: Positions, size = gridSiz
       y0[i] = 0.5 + (y[i] - 0.5) * ratio;
     }
   }
-  // Hai lượt: đếm số đoạn của mỗi ô, rồi ghi.
+  // Hai lượt: đếm số đoạn của mỗi ô, rồi ghi. Đoạn không có (gốc, tip, cung) mang NaN và được bỏ qua.
   const start = new Int32Array(size * size + 1);
-  const visit = (i: number, record: (index: number) => void) => {
-    const column0 = cell(Math.min(x0[i], x[i]), size);
-    const column1 = cell(Math.max(x0[i], x[i]), size);
-    const row0 = cell(Math.min(y0[i], y[i]), size);
-    const row1 = cell(Math.max(y0[i], y[i]), size);
+  const visit = (s: number, record: (index: number) => void) => {
+    if (Number.isNaN(x0[s])) return;
+    const column0 = cell(Math.min(x0[s], x1[s]), size);
+    const column1 = cell(Math.max(x0[s], x1[s]), size);
+    const row0 = cell(Math.min(y0[s], y1[s]), size);
+    const row1 = cell(Math.max(y0[s], y1[s]), size);
     for (let row = row0; row <= row1; row++) {
       for (let column = column0; column <= column1; column++) record(row * size + column);
     }
   };
-  for (let i = 1; i < nodeCount; i++) visit(i, (index) => start[index + 1]++);
+  for (let s = 1; s < segments; s++) visit(s, (index) => start[index + 1]++);
   for (let c = 0; c < size * size; c++) start[c + 1] += start[c];
   const next = start.slice(0, size * size);
   const items = new Int32Array(start[size * size]);
-  for (let i = 1; i < nodeCount; i++) visit(i, (index) => (items[next[index]++] = i));
-  return { size, start, items, x0, y0, x1: Float32Array.from(x), y1: Float32Array.from(y) };
+  for (let s = 1; s < segments; s++) visit(s, (index) => (items[next[index]++] = s));
+  return { size, start, items, x0, y0, x1, y1 };
 }
 
 /**
- * Node có thân nhánh gần điểm (x, y) nhất trong bán kính cho trước (từng chiều, đơn vị của hệ toạ độ cây), hoặc -1.
- * Chỉ xét node có `visible[node]` bằng 1 (nhánh mờ không bấm được).
+ * Node có nhánh (thân, hoặc đoạn nối của node trong) gần điểm (x, y) nhất trong bán kính cho trước (từng chiều, đơn vị
+ * của hệ toạ độ cây), hoặc -1. Chỉ xét node có `visible[node]` bằng 1 (nhánh mờ không bấm được, như Auspice).
  */
 export function nearestBranch(
   grid: BranchGrid,
@@ -147,6 +159,7 @@ export function nearestBranch(
   visible: Uint8Array,
 ): number {
   const { size, start, items, x0, y0, x1, y1 } = grid;
+  const nodeCount = x0.length / 2;
   const column0 = cell(x - radiusX, size);
   const column1 = cell(x + radiusX, size);
   const row0 = cell(y - radiusY, size);
@@ -157,13 +170,14 @@ export function nearestBranch(
     for (let column = column0; column <= column1; column++) {
       const index = row * size + column;
       for (let at = start[index]; at < start[index + 1]; at++) {
-        const node = items[at];
+        const segment = items[at];
+        const node = segment < nodeCount ? segment : segment - nodeCount;
         if (!visible[node]) continue;
         // Khoảng cách từ điểm tới đoạn thẳng, trong hệ toạ độ đã chia cho bán kính của từng chiều.
-        const ax = (x0[node] - x) / radiusX;
-        const ay = (y0[node] - y) / radiusY;
-        const bx = (x1[node] - x) / radiusX;
-        const by = (y1[node] - y) / radiusY;
+        const ax = (x0[segment] - x) / radiusX;
+        const ay = (y0[segment] - y) / radiusY;
+        const bx = (x1[segment] - x) / radiusX;
+        const by = (y1[segment] - y) / radiusY;
         const dx = bx - ax;
         const dy = by - ay;
         const length = dx * dx + dy * dy;

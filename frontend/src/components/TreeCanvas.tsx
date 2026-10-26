@@ -1,29 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { TipInfo } from "../data/load";
 import { useT, useUi } from "../state/store";
 import { computeGuides } from "../tree/axis";
-import { UNKNOWN_COLOR, type Coloring } from "../tree/colors";
-import { confidenceList, type Column, type Likelihood } from "../tree/columns";
-import { isoDate } from "../tree/dates";
-import {
-  AXIS_BAND,
-  createScratch,
-  drawTree,
-  TIP_RADIUS_EMPHASIS,
-  type DrawStats,
-  type Scene,
-  type Theme,
-} from "../tree/draw";
+import type { Coloring } from "../tree/colors";
+import type { Column } from "../tree/columns";
+import { AXIS_BAND, createScratch, drawTree, type DrawStats, type Scene, type Theme } from "../tree/draw";
 import { cladeBox, commonAncestor, subtreeEnd } from "../tree/clade";
 import { SvgSurface } from "../tree/svg";
+import { HoverPanel } from "./HoverPanel";
 import { nodeMask } from "../tree/filter";
 import { buildBranchGrid, buildTipGrid, nearestBranch, nearestTip } from "../tree/grid";
 import { computePositions, type Positions } from "../tree/layout";
-import { branchMutations, changesFromRoot, summarizeBranch, summarizeChanges, type Mutations } from "../tree/mutations";
+import { paintTree } from "../tree/paint";
+import { branchInfo, hoverPlacement, tipInfo, type HoverContext, type HoverInfo } from "../tree/hoverInfo";
+import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
 import {
-  MARKER,
   drawProvisional,
   placeProvisional,
   provisionalAt,
@@ -47,14 +40,13 @@ import {
 /** Hình cây đang xem dạng SVG (phần thân, chưa có tiêu đề và legend), cùng font và màu nền của cây. */
 export type TreeExport = () => { width: number; height: number; body: string; font: string; background: string } | null;
 
+// Lưới, chữ mốc và nhãn nhánh theo `defaultParams.ts` của Auspice.
 const THEME: Theme = {
-  branch: "#5b6870",
-  branchMuted: "#dde2e0",
-  missing: UNKNOWN_COLOR,
   highlight: "#17242b",
   background: "#fcfcfb",
-  guide: "#e9edeb",
-  guideText: "#6b7a82",
+  guide: "#ddd",
+  guideText: "#333",
+  branchLabel: "#777",
   font: '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
 };
 
@@ -115,30 +107,6 @@ interface Props {
   exportRef?: React.MutableRefObject<TreeExport | null>;
 }
 
-interface TooltipRow {
-  text: string;
-  swatch?: string | null;
-  /** Dòng phụ (đang tải, không có gì): chữ nhạt hơn. */
-  muted?: boolean;
-}
-
-/** Số tip đang hiện trong cây con từ `node` tới `end` (thứ tự duyệt trước). */
-function countBelow(tree: Tree, tipVisible: Uint8Array, node: number, end: number): number {
-  let count = 0;
-  for (let i = node; i <= end; i++) if (tree.tipOfNode[i] >= 0 && tipVisible[tree.tipOfNode[i]]) count++;
-  return count;
-}
-
-/** Độ phân kỳ (số thay thế mỗi vị trí) với ba chữ số có nghĩa. */
-/** Như Auspice: "Việt Nam (81%), Lào (12%)", phần trăm làm tròn tới số nguyên. */
-function likelihoodText(list: readonly Likelihood[]): string {
-  return list.map(([value, probability]) => `${value} (${(100 * probability).toFixed(0)}%)`).join(", ");
-}
-
-function formatDivergence(value: number): string {
-  return Number(value.toPrecision(3)).toString();
-}
-
 /** Thứ mà test đầu-cuối và harness đo hiệu năng đọc được từ trang. Chỉ đọc, không đổi được trạng thái. */
 export interface DebugHook {
   frames: number;
@@ -195,7 +163,6 @@ export function TreeCanvas({
   const t = useT();
   const layout = useUi((state) => state.layout);
   const axis = useUi((state) => state.axis);
-  const selectedTip = useUi((state) => state.selectedTip);
   const selectTip = useUi((state) => state.selectTip);
   const focus = useUi((state) => state.focus);
   const cladeRequest = useUi((state) => state.cladeRequest);
@@ -216,9 +183,10 @@ export function TreeCanvas({
   const hoverRef = useRef(-1);
   const hoverProvisionalRef = useRef(-1);
   const hoverBranchRef = useRef(-1);
-  /** Các khung nhìn trước mỗi lần phóng (cùng nhãn clade lúc đó, cho URL), để Esc lùi lại từng bước. */
-  const historyRef = useRef<{ view: View; clade: string | null }[]>([]);
-  const tooltipRef = useRef<HTMLDivElement>(null);
+  /** Các khung nhìn trước mỗi lần phóng (cùng nhãn clade và gốc của khung nhìn lúc đó), để Esc lùi lại từng bước. */
+  const historyRef = useRef<{ view: View; clade: string | null; zoomNode: number }[]>([]);
+  /** Node là gốc của clade đang phóng tới (`zoomNode` của Auspice); 0 khi xem cả cây. */
+  const zoomNodeRef = useRef(0);
   const provisionalDrawnRef = useRef(0);
   const pendingRef = useRef(0);
   const statsRef = useRef<DrawStats | null>(null);
@@ -244,6 +212,7 @@ export function TreeCanvas({
   const ends = useMemo(() => subtreeEnd(tree.parent), [tree]);
   const cladeOf = useMemo(() => new Map(tree.branchLabels.clade), [tree]);
   const nodeVisible = useMemo(() => nodeMask(tree, tipVisible), [tree, tipVisible]);
+  const paint = useMemo(() => paintTree(tree, coloring, colorColumn), [tree, coloring, colorColumn]);
   const padding = useMemo(() => {
     const base = layout === "rect" ? RECT_PADDING : RADIAL_PADDING;
     return barBottom + BAR_GAP > base.top ? { ...base, top: barBottom + BAR_GAP } : base;
@@ -269,11 +238,10 @@ export function TreeCanvas({
       tipVisible,
       nodeVisible,
       tipCodes: coloring?.tipSlots ?? null,
-      nodeCodes: coloring?.nodeSlots ?? null,
-      colors: coloring?.colors ?? [],
+      paint,
       theme: THEME,
       hoverTip: hoverRef.current,
-      selectedTip,
+      hoverBranch: hoverBranchRef.current,
       guides: computeGuides(positions, view, width, padding),
       showConfidence,
       branchLabels,
@@ -288,7 +256,7 @@ export function TreeCanvas({
     tipVisible,
     nodeVisible,
     coloring,
-    selectedTip,
+    paint,
     padding,
     showConfidence,
     branchLabels,
@@ -341,7 +309,7 @@ export function TreeCanvas({
       const current = scene();
       if (!current) return null;
       const surface = new SvgSurface();
-      drawTree(surface, { ...current, hoverTip: -1 }, createScratch());
+      drawTree(surface, { ...current, hoverTip: -1, hoverBranch: -1 }, createScratch());
       return {
         width: current.width,
         height: current.height,
@@ -421,6 +389,16 @@ export function TreeCanvas({
     };
   }, [requestDraw, size]);
 
+  /** Điểm của node (đầu cuối của nhánh) trên canvas. */
+  const pixelOfNode = useCallback(
+    (node: number): { x: number; y: number } | null => {
+      const view = viewRef.current;
+      if (!view || node < 0 || node >= tree.nodeCount) return null;
+      return { x: view.offsetX + positions.x[node] * view.scaleX, y: view.offsetY + positions.y[node] * view.scaleY };
+    },
+    [tree, positions],
+  );
+
   const pixelOfTip = useCallback(
     (tip: number): { x: number; y: number } | null => {
       const view = viewRef.current;
@@ -497,9 +475,8 @@ export function TreeCanvas({
     [provisionalLayer],
   );
 
-  /** `at`: chỗ con trỏ, nơi đặt tooltip của nhánh (một nhánh dài, tooltip nằm ngay chỗ đang rê chuột). */
   const showHover = useCallback(
-    (tip: number, provisionalIndex = -1, branch = -1, at: { x: number; y: number } | null = null) => {
+    (tip: number, provisionalIndex = -1, branch = -1) => {
       if (
         tip === hoverRef.current &&
         provisionalIndex === hoverProvisionalRef.current &&
@@ -510,12 +487,18 @@ export function TreeCanvas({
       hoverRef.current = tip;
       hoverProvisionalRef.current = provisionalIndex;
       hoverBranchRef.current = branch;
-      const point = provisionalIndex >= 0 ? pixelOfProvisional(provisionalIndex) : branch >= 0 ? at : pixelOfTip(tip);
+      // Bảng neo ở điểm cuối của node (`xTip`, `yTip` của Auspice), với nhánh cũng vậy.
+      const point =
+        provisionalIndex >= 0
+          ? pixelOfProvisional(provisionalIndex)
+          : branch >= 0
+            ? pixelOfNode(branch)
+            : pixelOfTip(tip);
       const any = tip >= 0 || provisionalIndex >= 0 || branch >= 0;
       setHover(any && point ? { tip, provisional: provisionalIndex, branch, ...point } : null);
       requestDraw();
     },
-    [pixelOfTip, pixelOfProvisional, requestDraw],
+    [pixelOfTip, pixelOfProvisional, pixelOfNode, requestDraw],
   );
 
   const setView = useCallback(
@@ -552,6 +535,7 @@ export function TreeCanvas({
 
   const resetView = useCallback(() => {
     historyRef.current = [];
+    zoomNodeRef.current = 0;
     setZoomClade(null);
     if (fitRef.current) setView(fitRef.current);
   }, [setView, setZoomClade]);
@@ -561,11 +545,12 @@ export function TreeCanvas({
    * ghi lên URL), `null` khi vùng không phải một clade có nhãn.
    */
   const zoomToBox = useCallback(
-    (box: Box, clade: string | null = null) => {
+    (box: Box, clade: string | null = null, zoomNode = zoomNodeRef.current) => {
       const view = viewRef.current;
       const { width, height } = sizeRef.current;
       if (!view || width === 0 || height === 0) return;
-      historyRef.current.push({ view, clade: useUi.getState().zoomClade });
+      historyRef.current.push({ view, clade: useUi.getState().zoomClade, zoomNode: zoomNodeRef.current });
+      zoomNodeRef.current = zoomNode;
       setZoomClade(clade);
       const fit = fitRef.current;
       setView(
@@ -578,7 +563,7 @@ export function TreeCanvas({
   );
 
   const zoomToClade = useCallback(
-    (node: number) => zoomToBox(cladeBox(tree, positions, node, ends), cladeOf.get(node) ?? null),
+    (node: number) => zoomToBox(cladeBox(tree, positions, node, ends), cladeOf.get(node) ?? null, node),
     [zoomToBox, tree, positions, ends, cladeOf],
   );
 
@@ -614,6 +599,7 @@ export function TreeCanvas({
   const goBack = useCallback((): boolean => {
     const previous = historyRef.current.pop();
     if (!previous) return false;
+    zoomNodeRef.current = previous.zoomNode;
     setZoomClade(previous.clade);
     setView(previous.view);
     return true;
@@ -735,16 +721,17 @@ export function TreeCanvas({
       return;
     }
     const over = provisionalUnder(point.x, point.y);
+    // Tip được ưu tiên hơn nhánh; nhánh chỉ được tìm khi không có tip nào dưới con trỏ.
+    const tip = over >= 0 ? -1 : tipAt(point.x, point.y);
+    const branch = over >= 0 || tip >= 0 ? -1 : branchAt(point.x, point.y);
+    event.currentTarget.classList.toggle("tree__canvas--over", over >= 0 || tip >= 0 || branch >= 0);
     if (over >= 0) {
       showHover(-1, over);
       return;
     }
-    // Tip được ưu tiên hơn nhánh; nhánh chỉ được tìm khi không có tip nào dưới con trỏ.
-    const tip = tipAt(point.x, point.y);
-    const branch = tip >= 0 ? -1 : branchAt(point.x, point.y);
     if (tip >= 0 || branch >= 0) onNeedMutations();
     if (tip >= 0) showHover(tip);
-    else showHover(-1, -1, branch, point);
+    else showHover(-1, -1, branch);
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -787,146 +774,35 @@ export function TreeCanvas({
     action();
   };
 
-  const tooltip = useMemo((): { name: string; tag: string | null; rows: TooltipRow[] } | null => {
+  const hoverContext = useMemo(
+    (): HoverContext => ({
+      tree,
+      tips,
+      mutations,
+      mutationsFailed,
+      colorKey: coloring?.key ?? null,
+      colorColumn,
+      colorTitle,
+      t,
+    }),
+    [tree, tips, mutations, mutationsFailed, coloring, colorColumn, colorTitle, t],
+  );
+
+  const hoverInfo = useMemo((): { info: HoverInfo; tag: string | null } | null => {
     if (!hover) return null;
     if (hover.provisional >= 0) {
       const one = provisional?.tips[hover.provisional];
       if (!one) return null;
-      return {
-        name: one.displayName,
-        tag: t("provisionalTag"),
-        rows: [
-          ...(one.collectionDate ? [{ text: one.collectionDate }] : []),
-          { text: t("privateMutationsValue", { count: one.privateMutations }) },
-        ],
-      };
+      const lines = [
+        ...(one.collectionDate ? [{ name: t("hoverDate"), value: one.collectionDate }] : []),
+        { name: t("privateMutationsValue", { count: one.privateMutations }), value: null },
+      ];
+      return { info: { heading: one.displayName, lines, comments: [] }, tag: t("provisionalTag") };
     }
-    const mutationRow = (row: TooltipRow | null): TooltipRow[] =>
-      mutations
-        ? row
-          ? [row]
-          : []
-        : [{ text: t(mutationsFailed ? "mutationsFailed" : "loadingMutations"), muted: true }];
-
-    if (hover.branch >= 0) {
-      const node = hover.branch;
-      const rows: TooltipRow[] = [];
-      const shown = countBelow(tree, tipVisible, node, ends[node]);
-      const total = tree.descendants[node];
-      rows.push({
-        text: shown === total ? t("descendants", { count: total }) : t("descendantsFiltered", { shown, count: total }),
-      });
-      const date = tree.numDate[node];
-      const lower = tree.numDateLower[node];
-      const upper = tree.numDateUpper[node];
-      if (!Number.isNaN(date)) {
-        rows.push({
-          text:
-            !Number.isNaN(lower) && !Number.isNaN(upper) && upper > lower
-              ? t("inferredDateCi", { date: isoDate(date), from: isoDate(lower), to: isoDate(upper) })
-              : t("inferredDateOnly", { date: isoDate(date) }),
-        });
-      }
-      if (!Number.isNaN(tree.div[node]))
-        rows.push({ text: t("divergenceValue", { value: formatDivergence(tree.div[node]) }) });
-      if (colorColumn?.nodeCodes) {
-        const code = colorColumn.nodeCodes[node];
-        const listed = confidenceList(colorColumn, node, false);
-        if (listed) {
-          rows.push({
-            text: `${t("confidenceOf", { title: colorTitle ?? colorColumn.key })}: ${likelihoodText(listed)}`,
-            swatch: coloring && code >= 0 ? coloring.colors[coloring.slotOfValue[code]] : null,
-          });
-        } else if (code >= 0) {
-          const label = colorColumn.labels[code];
-          const confidence = colorColumn.confidence?.[node] ?? NaN;
-          rows.push({
-            text: `${colorTitle}: ${
-              Number.isNaN(confidence)
-                ? label
-                : t("confidencePercent", { value: label, percent: Math.round(confidence * 100) })
-            }`,
-            swatch: coloring ? coloring.colors[coloring.slotOfValue[code]] : null,
-          });
-        }
-      }
-      if (mutations) {
-        const summary = summarizeBranch(branchMutations(mutations, tree.parent, node), mutations.genes);
-        const listed = (label: string, part: { shown: string[]; more: number }) =>
-          `${label}: ${part.shown.join(", ")}${part.more > 0 ? ` ${t("moreCount", { count: part.more })}` : ""}`;
-        const before = rows.length;
-        if (summary.unique.shown.length > 0) rows.push({ text: listed(t("ntUnique"), summary.unique) });
-        if (summary.homoplasies.shown.length > 0) rows.push({ text: listed(t("ntHomoplasies"), summary.homoplasies) });
-        if (summary.reversions > 0) rows.push({ text: `${t("reversionsToRoot")}: ${summary.reversions}` });
-        if (summary.gaps.bases > 0) rows.push({ text: t("gapsValue", { ...summary.gaps }) });
-        if (summary.ns.bases > 0) rows.push({ text: t("nsValue", { ...summary.ns }) });
-        if (summary.undeletions.bases > 0) rows.push({ text: t("undeletionsValue", { ...summary.undeletions }) });
-        if (summary.aa.length > 0) {
-          rows.push({ text: `${t("aaMutations")}: ${summary.aa.map((gene) => listed(gene.gene, gene)).join("; ")}` });
-        }
-        if (rows.length === before) rows.push({ text: t("noMutations"), muted: true });
-      } else {
-        rows.push(...mutationRow(null));
-      }
-      return { name: cladeOf.get(node) ?? t("branch"), tag: null, rows };
-    }
-
-    const node = tree.tipNode[hover.tip];
-    const date = tree.numDate[node];
-    const code = colorColumn ? colorColumn.tipCodes[hover.tip] : -1;
-    const shownDate = tips?.collectionDate[hover.tip] ?? (Number.isNaN(date) ? null : isoDate(date));
-    const rows: TooltipRow[] = shownDate ? [{ text: shownDate }] : [];
-    if (colorColumn) {
-      const listed = confidenceList(colorColumn, node, true);
-      rows.push({
-        text: listed
-          ? `${t("confidenceOf", { title: colorTitle ?? colorColumn.key })}: ${likelihoodText(listed)}`
-          : `${colorTitle}: ${code >= 0 ? colorColumn.labels[code] : t("missingValue")}`,
-        swatch: coloring && code >= 0 ? coloring.colors[coloring.slotOfValue[code]] : null,
-      });
-    }
-    const changes = mutations ? summarizeChanges(changesFromRoot(mutations, tree.parent, node)) : null;
-    rows.push(
-      ...mutationRow(changes ? { text: t("tipChanges", { nt: changes.nt.changes, aa: changes.aa.changes }) } : null),
-    );
-    const authors = tips?.authors[hover.tip];
-    if (authors) rows.push({ text: `${t("authors")}: ${authors}` });
-    return { name: tips?.displayName[hover.tip] ?? tree.tipNames[hover.tip], tag: null, rows };
-  }, [
-    hover,
-    tree,
-    tips,
-    colorColumn,
-    colorTitle,
-    coloring,
-    provisional,
-    mutations,
-    mutationsFailed,
-    tipVisible,
-    ends,
-    cladeOf,
-    t,
-  ]);
-
-  const radius = hover !== null && hover.provisional >= 0 ? MARKER + 2 : TIP_RADIUS_EMPHASIS;
-
-  // Đặt tooltip sau khi biết kích thước thật của nó: bên phải tip, không vừa thì bên trái, không vừa cả hai bên (khung
-  // cây hẹp, tooltip của nhánh rộng) thì sát mép phải; theo chiều dọc căn giữa con trỏ rồi kẹp vào trong khung.
-  // Tooltip không nhận chuột, nên có che con trỏ cũng không sao.
-  useLayoutEffect(() => {
-    const box = tooltipRef.current;
-    if (!box || !hover) return;
-    const width = box.offsetWidth;
-    const height = box.offsetHeight;
-    const gap = radius + 10;
-    const margin = 4;
-    let left = hover.x + gap;
-    if (left + width > size.width - margin) left = hover.x - gap - width;
-    if (left < margin) left = Math.max(margin, size.width - margin - width);
-    const top = Math.min(Math.max(margin, hover.y - height / 2), Math.max(margin, size.height - margin - height));
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
-  }, [hover, tooltip, radius, size]);
+    if (hover.branch >= 0)
+      return { info: branchInfo(hoverContext, hover.branch, hover.branch === zoomNodeRef.current), tag: null };
+    return { info: tipInfo(hoverContext, hover.tip), tag: null };
+  }, [hover, provisional, hoverContext, t]);
 
   return (
     <div className="tree" ref={frameRef}>
@@ -979,19 +855,12 @@ export function TreeCanvas({
 
       {visibleCount === 0 && <p className="tree__empty">{t("noSamplesMatch")}</p>}
 
-      {hover && tooltip && (
-        <div ref={tooltipRef} className="tooltip tooltip--placed" role="status">
-          <strong className="tooltip__name">
-            {tooltip.name}
-            {tooltip.tag && <span className="tag">{tooltip.tag}</span>}
-          </strong>
-          {tooltip.rows.map((row, index) => (
-            <span key={index} className={row.muted ? "tooltip__value tooltip__value--muted" : "tooltip__value"}>
-              {row.swatch && <i className="swatch" style={{ background: row.swatch }} />}
-              {row.text}
-            </span>
-          ))}
-        </div>
+      {hover && hoverInfo && (
+        <HoverPanel
+          info={hoverInfo.info}
+          tag={hoverInfo.tag}
+          placement={hoverPlacement(hover.x, hover.y, size.width, size.height)}
+        />
       )}
     </div>
   );

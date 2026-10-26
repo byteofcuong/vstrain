@@ -13,6 +13,8 @@ export interface ColumnFile {
   colors?: Record<string, string>;
   /** Trait suy luận (cột theo node): xác suất của giá trị được gán ở mỗi node, `null` khi không có. */
   confidence?: (number | null)[];
+  /** Trait suy luận: entropy của phân bố xác suất ở mỗi node (augur `traits`), `null` khi không có. */
+  entropy?: (number | null)[];
   /** Trait suy luận: tối đa bốn cặp `[giá trị, xác suất]` có xác suất cao nhất ở mỗi node, `null` khi không có. */
   alternatives?: ([string, number][] | null)[];
 }
@@ -38,6 +40,8 @@ export interface Column {
   missing: number;
   /** Độ tin cậy theo node (NaN khi không có); `null` với cột không phải trait suy luận. */
   confidence: Float32Array | null;
+  /** Entropy theo node (NaN khi không có); Auspice pha màu nhánh theo nó khi cột có độ tin cậy. */
+  entropy: Float32Array | null;
   /** Các giá trị có xác suất cao nhất theo node (như `hover.js` của Auspice); `null` với cột không có. */
   alternatives: (readonly Likelihood[] | null)[] | null;
 }
@@ -102,6 +106,18 @@ export function parseColumn(file: ColumnFile, tree: TreeShape): Column {
     }
   }
 
+  let entropy: Float32Array | null = null;
+  if (file.entropy !== undefined) {
+    if (!Array.isArray(file.entropy) || file.entropy.length !== codes.length) {
+      throw new ColumnFormatError(`Column ${file.key} must have ${codes.length} entropy values`);
+    }
+    entropy = Float32Array.from(file.entropy, (value) => {
+      if (value === null) return NaN;
+      if (typeof value === "number" && Number.isFinite(value)) return value;
+      throw new ColumnFormatError(`Column ${file.key} has an entropy that is not a number`);
+    });
+  }
+
   const alternatives = readAlternatives(file, codes.length);
 
   const counts = new Int32Array(valueCount);
@@ -121,6 +137,7 @@ export function parseColumn(file: ColumnFile, tree: TreeShape): Column {
     counts,
     missing,
     confidence,
+    entropy,
     alternatives,
   };
 }
@@ -190,6 +207,7 @@ export function columnFromValues(key: string, texts: readonly (string | null)[])
     counts,
     missing,
     confidence: null,
+    entropy: null,
     alternatives: null,
   };
 }
