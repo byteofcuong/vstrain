@@ -1995,3 +1995,30 @@ def test_a_batch_does_not_reveal_that_another_lab_holds_the_same_unpublished_seq
 
     assert outcome(response) == [("cua-toi", "submitted", [])]
     assert response.json()["items"][0]["matches"] == []
+
+
+# --- Mầm bệnh và nước nhà của mẫu nộp (Phase 36b) ---
+
+
+def test_a_submitted_sample_takes_its_pathogen_from_the_registry_and_its_country_from_the_settings(
+    session, client, lab, monkeypatch
+):
+    monkeypatch.setattr(settings, "home_country", "Nước Thử")
+
+    assert submit(client).status_code == 201
+
+    sample = session.scalars(select(Sample)).one()
+    assert (sample.pathogen, sample.country) == ("dengue", "Nước Thử")
+
+
+def test_submissions_need_exactly_one_pathogen_that_takes_them(monkeypatch):
+    dengue = PATHOGENS["dengue"]
+    others = {key: pathogen for key, pathogen in PATHOGENS.items() if not pathogen.lineages}
+
+    assert service.submission_pathogen() is dengue
+    monkeypatch.setattr(service, "PATHOGENS", others)
+    with pytest.raises(RuntimeError, match="0 pathogens"):
+        service.submission_pathogen()
+    monkeypatch.setattr(service, "PATHOGENS", {"a": dengue, "b": dengue})
+    with pytest.raises(RuntimeError, match="2 pathogens"):
+        service.submission_pathogen()

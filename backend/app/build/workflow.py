@@ -10,8 +10,9 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from app.build.metadata import METADATA_COLUMNS, metadata_row, source_columns, source_row
 from app.models import DatasetDef
-from app.pathogens import get_pathogen
+from app.pathogens import Pathogen, get_pathogen
 from app.pathogens.vendor import verify_vendored
 
 # Overlay viết bằng JSON, là cú pháp flow hợp lệ của YAML (không cần thư viện YAML), mở đầu bằng một dòng chú thích.
@@ -34,11 +35,102 @@ METADATA = "metadata.tsv"
 SEQUENCES = "sequences.fasta"
 
 
+class UnknownWorkflow(ValueError):
+    """Mầm bệnh khai một kiểu workflow mà webapp chưa có adapter."""
+
+
+class WorkflowAdapter:
+    """Những gì webapp phải biết về một kiểu workflow của Nextstrain (`workflow.kind` của `pathogen.toml`).
+
+    Thêm một mầm bệnh có workflow mới là thêm một adapter vào `ADAPTERS`; không có nhánh theo kiểu workflow ở chỗ khác.
+    """
+
+    def input_names(self, dataset: DatasetDef) -> tuple[str, str]:
+        """Tên file metadata và file chuỗi mà overlay trỏ tới, trong thư mục `data/` của workflow."""
+        return METADATA, SEQUENCES
+
+    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def table(self, pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
+        """Cột và hàm viết dòng của file metadata; mặc định là các cột của nguồn dữ liệu (`source_row`)."""
+        return source_columns(pathogen), lambda row: source_row(row, pathogen)
+
+
+class _Dengue(WorkflowAdapter):
+    """`nextstrain/dengue`: một cặp file đầu vào theo serotype, cột metadata của webapp (`METADATA_COLUMNS`)."""
+
+    def input_names(self, dataset: DatasetDef) -> tuple[str, str]:
+        return f"metadata_{dataset.serotype}.tsv", f"sequences_{dataset.serotype}.fasta"
+
+    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+        return {
+            # Chỉ đích của dataset: `rule all` và ràng buộc wildcard của workflow đọc hai danh sách này.
+            "serotypes": [dataset.serotype],
+            "genes": [dataset.gene],
+            "inputs": [
+                {
+                    "name": "webapp",
+                    "metadata": "data/metadata_{serotype}.tsv",
+                    "sequences": "data/sequences_{serotype}.fasta",
+                }
+            ],
+            "strain_id_field": "vs_id",
+            "display_strain_field": "strain",
+            "filter": {
+                # Danh sách của workflow khoá theo accession, còn tên mẫu là mã nội bộ: mẫu đã được loại lúc chọn.
+                "exclude": "data/exclude.txt",
+                "include": "data/include.txt",
+                "subsample_max_sequences": SUBSAMPLE_MAX_SEQUENCES,
+            },
+        }
+
+    def table(self, pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
+        return METADATA_COLUMNS, lambda row: metadata_row(row, pathogen.workflow.lineage_column)
+
+
+class _Measles(WorkflowAdapter):
+    """`nextstrain/measles`: một đích `gene/serotype` (ví dụ `N450/global`)."""
+
+    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+        target = f"{dataset.gene}/{dataset.serotype}"
+        return {
+            "builds": [target],
+            "inputs": _local_inputs(),
+            "strain_id_field": "strain",
+            # Workflow ưu tiên `custom_subsample` hơn `subsample` (`rules/config.smk`): webapp đã chọn mẫu.
+            "custom_subsample": {target: {"samples": {"all": {"min_length": dataset.min_length}}}},
+        }
+
+
+class _Ncov(WorkflowAdapter):
+    """`nextstrain/ncov`: một build theo tên dataset, gốc cây đặt theo mã nội bộ của mẫu gốc."""
+
+    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+        settings: dict[str, Any] = {
+            "inputs": _local_inputs(),
+            # Kiểu chọn `all` của workflow: không chọn thêm (`defaults/parameters.yaml`).
+            "builds": {dataset.serotype: {"subsampling_scheme": "all"}},
+            "files": {"exclude": "data/exclude.txt", "include": "data/include.txt"},
+        }
+        if root is not None:
+            settings["refine"] = {"root": root}
+        return settings
+
+
+ADAPTERS: dict[str, WorkflowAdapter] = {"dengue": _Dengue(), "measles": _Measles(), "ncov": _Ncov()}
+
+
+def adapter_for(pathogen: Pathogen) -> WorkflowAdapter:
+    try:
+        return ADAPTERS[pathogen.workflow.kind]
+    except KeyError:
+        raise UnknownWorkflow(f"No adapter for workflow kind {pathogen.workflow.kind!r}") from None
+
+
 def input_names(dataset: DatasetDef) -> tuple[str, str]:
     """Tên file metadata và file chuỗi mà overlay trỏ tới, trong thư mục `data/` của workflow."""
-    if get_pathogen(dataset.pathogen).workflow.kind == "dengue":
-        return f"metadata_{dataset.serotype}.tsv", f"sequences_{dataset.serotype}.fasta"
-    return METADATA, SEQUENCES
+    return adapter_for(get_pathogen(dataset.pathogen)).input_names(dataset)
 
 
 def _local_inputs() -> list[dict[str, str]]:
@@ -50,46 +142,7 @@ def overlay(dataset: DatasetDef, *, root: str | None = None) -> dict[str, Any]:
 
     `root` (chỉ ncov) là mã nội bộ của mẫu làm gốc cây: workflow đặt gốc theo tên mẫu, mà tên mẫu là mã nội bộ.
     """
-    kind = get_pathogen(dataset.pathogen).workflow.kind
-    if kind == "measles":
-        target = f"{dataset.gene}/{dataset.serotype}"
-        return {
-            "builds": [target],
-            "inputs": _local_inputs(),
-            "strain_id_field": "strain",
-            # Workflow ưu tiên `custom_subsample` hơn `subsample` (`rules/config.smk`): webapp đã chọn mẫu.
-            "custom_subsample": {target: {"samples": {"all": {"min_length": dataset.min_length}}}},
-        }
-    if kind == "ncov":
-        settings: dict[str, Any] = {
-            "inputs": _local_inputs(),
-            # Kiểu chọn `all` của workflow: không chọn thêm (`defaults/parameters.yaml`).
-            "builds": {dataset.serotype: {"subsampling_scheme": "all"}},
-            "files": {"exclude": "data/exclude.txt", "include": "data/include.txt"},
-        }
-        if root is not None:
-            settings["refine"] = {"root": root}
-        return settings
-    return {
-        # Chỉ đích của dataset: `rule all` và ràng buộc wildcard của workflow đọc hai danh sách này.
-        "serotypes": [dataset.serotype],
-        "genes": [dataset.gene],
-        "inputs": [
-            {
-                "name": "webapp",
-                "metadata": "data/metadata_{serotype}.tsv",
-                "sequences": "data/sequences_{serotype}.fasta",
-            }
-        ],
-        "strain_id_field": "vs_id",
-        "display_strain_field": "strain",
-        "filter": {
-            # Danh sách của workflow khoá theo accession, còn tên mẫu là mã nội bộ: mẫu đã được loại lúc chọn.
-            "exclude": "data/exclude.txt",
-            "include": "data/include.txt",
-            "subsample_max_sequences": SUBSAMPLE_MAX_SEQUENCES,
-        },
-    }
+    return adapter_for(get_pathogen(dataset.pathogen)).overlay(dataset, root)
 
 
 def targets(dataset: DatasetDef) -> tuple[str, str]:

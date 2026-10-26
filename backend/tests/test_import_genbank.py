@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import func, select
 
+from app.config import settings
 from app.geo.seed import seed_geo
 from app.models import Sample, SampleSequence
 from app.samples.importer import import_genbank, read_fasta
@@ -240,3 +241,17 @@ def test_a_record_whose_accession_is_unknown_is_not_imported(session, tmp_path):
 
     assert (report.created, report.missing_accession, report.duplicate_accession) == (1, 2, 0)
     assert session.scalars(select(Sample.accession).filter_by(pathogen="sars-cov-2")).all() == ["OK000003"]
+
+
+def test_the_home_country_whose_places_are_resolved_is_the_one_of_the_settings(session, tmp_path, monkeypatch):
+    # Phase 36b: một nguồn cho nước nhà (`settings.home_country`), không còn hằng "vietnam" ở bộ nhập.
+    monkeypatch.setattr(settings, "home_country", "Thailand")
+
+    run_import(
+        session,
+        tmp_path,
+        [record("VN000001", division="Nha Trang"), record("TH000001", country="Thailand", division="Bangkok")],
+    )
+
+    assert sample(session, "VN000001").geo_status == "foreign"
+    assert sample(session, "TH000001").geo_status != "foreign"

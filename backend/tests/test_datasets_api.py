@@ -55,6 +55,7 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
             min_length=1000,
             max_samples=2000,
             min_context_share=0.4,
+            home_country="Laos",
         )
     )
     build = published(session, dataset, data_dir)
@@ -75,6 +76,8 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         "maxSamples": 2000,
         # Phần trần dành cho mẫu nước khác: viewer nói Việt Nam được chọn tối đa bao nhiêu mẫu (Phase 35).
         "minContextShare": 0.25,
+        # Nước nhà của dataset (Phase 36b): viewer tính mẫu nước nhà theo nó, không theo một hằng số.
+        "homeCountry": "Vietnam",
         "buildIntervalHours": None,
         "currentBuild": {
             "id": build.id,
@@ -88,7 +91,7 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
     # Cây gen E không có lineage: mẫu nộp không bao giờ được gắn vào nó.
     assert (second["slug"], second["currentBuild"]) == ("dengue-denv1-e", None)
     assert (second["lineage"], second["serotype"], second["gene"]) == (None, "denv1", "E")
-    assert second["minContextShare"] == 0.4
+    assert (second["minContextShare"], second["homeCountry"]) == (0.4, "Laos")
 
 
 def test_a_dataset_of_a_pathogen_the_registry_no_longer_has_is_named_by_its_id(session, client, data_dir):

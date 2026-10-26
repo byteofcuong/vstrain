@@ -117,3 +117,47 @@ Bản ghi: `do-dac/results/bang-chung/review-p23-pha1.txt`, `review-p23-pha2.txt
 - Thư mục `vendor/` được gắn vào container (`/srv/vendor`), không nằm trong image: image `api`/`worker` build từ `backend/`. Triển khai mà quên gắn thì `init`, `api`, `worker` dừng ngay khi khởi động với lỗi `workflow.path`.
 - Mười sáu script của upstream có bit thực thi trong git (`git update-index --chmod=+x`); trên Windows bit này không thấy trong thư mục làm việc.
 - Lúc thêm một test mới bằng cách chèn sau một dòng cũ, dòng cuối của test đứng trước bị kéo sang test mới (test mới hỏng vì một câu kiểm không phải của nó). Chèn test mới sau **dòng trống** kết thúc test trước.
+
+## Dọn mã viết cứng (Phase 36b)
+
+Trạng thái: **xong** (2026-10-27). Plan: `do-dac/bao-cao/PLAN-P33-P37-THIET-KE.md`. **Không đổi hành vi:** mọi test hiện có qua nguyên vẹn, và `inputs_hash`, overlay, tên file đầu vào, cột metadata của cả 12 dataset y hệt trước khi sửa.
+
+### Objective
+
+Sau P29, thêm một mầm bệnh thứ tư phải sửa ba hàm ở hai module (`workflow.input_names`, `workflow.overlay`, `metadata.table` đều rẽ nhánh theo `workflow.kind`), và đọc qua các hằng số viết cứng: `PATHOGEN = "dengue"` và `HOME_COUNTRY = "Vietnam"` ở luồng nộp mẫu, `"vietnam"` ở bộ nhập GenBank, `HOME_COUNTRY` ở viewer. Phase này gom chúng về một chỗ mỗi thứ.
+
+### Thiết kế
+
+- **Một adapter cho mỗi workflow** (trong `app/build/workflow.py`, nơi có các hằng của overlay mà test vẫn thay khi chạy; `metadata.table` lấy adapter lúc gọi để hai module không import vòng). Mỗi adapter có ba việc: tên file đầu vào, overlay, cột và hàm viết dòng của file metadata. Có ba adapter: `dengue`, `measles`, `ncov`. `input_names`, `overlay`, `table` giữ nguyên chữ ký và chỉ chuyển việc cho adapter của `workflow.kind`. Kind không có adapter thì báo lỗi rõ ràng, không rơi vào nhánh dengue như trước. Thêm mầm bệnh có workflow mới là thêm một adapter.
+- **Mầm bệnh nhận mẫu nộp** là mầm bệnh khai báo `lineages` trong `pathogen.toml`, như registry vốn đã quy định (hiện chỉ dengue). Luồng nộp mẫu hỏi registry, không còn hằng `PATHOGEN`. Registry có không đúng một mầm bệnh như vậy thì báo lỗi lúc dùng. Không sửa `pathogen.toml`: hash của file đó nằm trong `inputs_hash`.
+- **Nước nhà:**
+  - Phía server có một nguồn là `settings.home_country` (`VS_HOME_COUNTRY`, mặc định "Vietnam"). Nước của mẫu nộp và phép nhận ra mẫu Việt Nam của bộ nhập GenBank đọc từ đó.
+  - Viewer đọc `homeCountry` của dataset từ `GET /api/datasets/{slug}` (cột `dataset_def.home_country`, chính cột mà bước chọn mẫu dùng), thay cho hằng `HOME_COUNTRY` ở `map/placement.ts`. Trường thêm vào, không đổi trường nào.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| H1 | `inputs_hash`, overlay, tên file đầu vào, cột metadata của 12 dataset trên database phát triển y hệt trước khi sửa | `do-dac/scripts/p36b-don-ma/hash_dau_vao.py`, diff hai lần chạy |
+| H2 | Mỗi kind có đúng một adapter; kind lạ báo lỗi; `input_names`/`overlay`/`table` trả đúng của adapter | pytest |
+| H3 | Mẫu nộp mang mầm bệnh của registry và nước của `settings.home_country`; registry không đúng một mầm bệnh nhận mẫu thì lỗi | pytest |
+| H4 | API dataset có `homeCountry`; viewer tính mẫu nước nhà theo nó (bản đồ, tần suất, tip tạm) | pytest; vitest; e2e hiện có |
+| H5 | Không còn `PATHOGEN = `, `HOME_COUNTRY` trong `app/` và `src/`; mọi bộ test qua; mutation check | grep; `mutants_p36b.py` |
+
+### Kết quả (2026-10-27)
+
+| # | Kết quả |
+|---|---|
+| H1 | Đạt: hash đầu vào, overlay, tên file, cột metadata của 12 dataset y hệt trước khi sửa (`do-dac/results/bang-chung/evidence-p36b-hash-{truoc,sau}.txt`); không dataset nào phải dựng lại |
+| H2 | Đạt: `test_every_pathogen_of_the_registry_has_an_adapter_for_its_workflow`, `test_a_workflow_kind_without_an_adapter_is_refused_instead_of_being_built_as_dengue` (hỏng trước khi sửa: `evidence-p36b-do-truoc.txt`) |
+| H3 | Đạt: `test_a_submitted_sample_takes_its_pathogen_from_the_registry_and_its_country_from_the_settings`, `test_submissions_need_exactly_one_pathogen_that_takes_them`, test nước nhà của bộ nhập GenBank |
+| H4 | Đạt: `homeCountry` trong `test_datasets_api.py` (dataset gen E của test trả `"Laos"`); vitest, e2e hiện có qua |
+| H5 | Đạt: grep không còn `PATHOGEN = ` hay `HOME_COUNTRY` trong `backend/app` và `frontend/src` (chỉ còn mã lỗi `NOT_THIS_PATHOGEN`); mutation 8/8 (`do-dac/scripts/mutation/mutants_p36b.py`) |
+
+Bộ test: pytest api 1.214 passed / 15 skipped, worker 1.229 passed; `ruff` sạch; vitest 570; typecheck, lint sạch; `npm run e2e` 89 passed; `npm run e2e:web` 97 passed (cả hai với `--workers=1`). Không có ảnh (giao diện không đổi) và không mời reviewer (không đổi hành vi).
+
+### Điều cần biết
+
+- `metadata.table` import `adapter_for` lúc gọi, vì `workflow` dùng các hàm viết dòng của `metadata`; đưa import lên đầu file là import vòng.
+- `VS_HOME_COUNTRY` chỉ đổi nước của mẫu nộp và phép nhận ra mẫu nước nhà của bộ nhập GenBank. Bước chọn mẫu và viewer đọc `dataset_def.home_country` của từng dataset; đổi biến mà không đổi cột đó thì hai bên lệch nhau.
+- Thêm một mầm bệnh nhận mẫu nộp thứ hai (khai `lineages`) làm luồng nộp mẫu báo lỗi cho tới khi form cho chọn mầm bệnh.

@@ -186,3 +186,33 @@ def test_each_benchmark_becomes_a_step_and_a_broken_one_does_not_stop_the_rest(t
         ("denv1/genome/filter", {"wall_seconds": 3.5}),
         ("denv1/genome/refine", {"wall_seconds": 472.123, "max_rss_mb": 812.5}),
     ]
+
+
+# --- Adapter theo kiểu workflow (Phase 36b) ---
+
+
+def test_every_pathogen_of_the_registry_has_an_adapter_for_its_workflow():
+    from app.build.workflow import ADAPTERS
+    from app.pathogens.registry import PATHOGENS
+
+    assert {pathogen.workflow.kind for pathogen in PATHOGENS.values()} <= ADAPTERS.keys()
+    assert sorted(ADAPTERS) == ["dengue", "measles", "ncov"]
+
+
+def test_a_workflow_kind_without_an_adapter_is_refused_instead_of_being_built_as_dengue(monkeypatch):
+    import dataclasses
+
+    from app.build import metadata, workflow
+
+    dengue = get_pathogen("dengue")
+    unknown = dataclasses.replace(dengue, workflow=dataclasses.replace(dengue.workflow, kind="mpox"))
+    monkeypatch.setattr(workflow, "get_pathogen", lambda key: unknown)
+    dataset = DatasetDef(slug="mpox-x", title="x", pathogen="dengue", serotype="denv1", gene="genome", min_length=1)
+
+    for call in (
+        lambda: workflow.overlay(dataset),
+        lambda: workflow.input_names(dataset),
+        lambda: metadata.table(unknown),
+    ):
+        with pytest.raises(workflow.UnknownWorkflow, match="mpox"):
+            call()

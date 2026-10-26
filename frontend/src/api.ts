@@ -25,6 +25,8 @@ export interface DatasetInfo {
   maxSamples: number;
   /** Phần trần dành cho mẫu nước khác: Việt Nam được tối đa `maxSamples × (1 − minContextShare)` mẫu. */
   minContextShare: number;
+  /** Nước nhà của dataset, như lúc chọn mẫu: tên trong cột `country` của bản publish. */
+  homeCountry: string;
   /** Số giờ giữa hai lần build tự động; `null` là không có lịch. */
   buildIntervalHours: number | null;
   currentBuild: CurrentBuild | null;

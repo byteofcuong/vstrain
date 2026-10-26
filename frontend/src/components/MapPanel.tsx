@@ -6,7 +6,6 @@ import {
   countAreas,
   coverage,
   defaultLevel,
-  HOME_COUNTRY,
   homeMask,
   placeCodes,
   placeTips,
@@ -28,6 +27,8 @@ interface Props {
   unit: Column | null;
   region: Column | null;
   country: Column | null;
+  /** Nước nhà của dataset (`homeCountry` của API): tên trong cột `country`. */
+  homeCountry: string;
   tipVisible: Uint8Array;
   /** Tip tạm đang được hiện trên cây (công tắc bật): mã tỉnh, mã vùng, và tip nào qua bộ lọc; `null` khi không có. */
   provisional: ProvisionalPlaces | null;
@@ -53,6 +54,7 @@ export function MapPanel({
   unit,
   region,
   country,
+  homeCountry,
   tipVisible,
   provisional,
 }: Props) {
@@ -85,6 +87,7 @@ export function MapPanel({
           unit={unit}
           region={region}
           country={country}
+          homeCountry={homeCountry}
           tipVisible={tipVisible}
           provisional={provisional}
         />
@@ -93,11 +96,14 @@ export function MapPanel({
   );
 }
 
-interface FigureProps extends Pick<Props, "unit" | "region" | "country" | "tipVisible" | "provisional"> {
+interface FigureProps extends Pick<
+  Props,
+  "unit" | "region" | "country" | "homeCountry" | "tipVisible" | "provisional"
+> {
   map: MapData;
 }
 
-function Figure({ map, unit, region, country, tipVisible, provisional }: FigureProps) {
+function Figure({ map, unit, region, country, homeCountry, tipVisible, provisional }: FigureProps) {
   const t = useT();
   const lang = useUi((ui) => ui.lang);
   const chosenGrain = useUi((ui) => ui.mapGrain);
@@ -109,7 +115,7 @@ function Figure({ map, unit, region, country, tipVisible, provisional }: FigureP
   /** Địa bàn đang được rê chuột hoặc focus (chỉ số), -1 là không có. */
   const [active, setActive] = useState(-1);
 
-  const home = useMemo(() => homeMask(country, HOME_COUNTRY), [country]);
+  const home = useMemo(() => homeMask(country, homeCountry), [country, homeCountry]);
 
   // Cấp mở đầu: tính trên mọi tip, không theo bộ lọc, để bản đồ không tự đổi cấp khi người xem lọc.
   const openingGrain = useMemo(() => {

@@ -5,7 +5,7 @@ import type { Manifest } from "../data/load";
 import { DatasetSession } from "../data/session";
 import { AUTHORS_KEY } from "./FilterPanel";
 import { useMapData } from "../map/load";
-import { codesSelectionMask, HOME_COUNTRY, homeMask, selectionMask } from "../map/placement";
+import { codesSelectionMask, homeMask, selectionMask } from "../map/placement";
 import { useT, useUi } from "../state/store";
 import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
 import { colorize } from "../tree/colors";
@@ -78,7 +78,7 @@ interface OpenProps {
   fromLink: boolean;
   manifestUrl: string;
   /** Cấu hình chọn mẫu của dataset (`GET /api/datasets/{slug}`), để byline nói cây lệch về Việt Nam ra sao. */
-  selection: Pick<DatasetInfo, "maxSamples" | "minContextShare">;
+  selection: Pick<DatasetInfo, "maxSamples" | "minContextShare" | "homeCountry">;
 }
 
 function OpenDataset({
@@ -408,7 +408,8 @@ function OpenDataset({
       .filter((code) => shown.has(code))
       .map((code) => ({ label: frequencyCategories.label(code), color: frequencyCategories.color(code) }));
   }, [frequencyCategories, tipVisible]);
-  const home = useMemo(() => homeMask(countryColumn, HOME_COUNTRY), [countryColumn]);
+  const homeCountry = selection.homeCountry;
+  const home = useMemo(() => homeMask(countryColumn, homeCountry), [countryColumn, homeCountry]);
   const roleColumn = columns.get("role") ?? null;
   const sampling = useMemo(
     () => samplingSummary(roleColumn, selection.maxSamples, selection.minContextShare),
@@ -447,10 +448,10 @@ function OpenDataset({
             units: provisional.tips.map((tip) => tip.unitCode),
             regions: provisional.tips.map((tip) => tip.regionCode),
             visible: provisionalVisible,
-            home: Uint8Array.from(provisional.tips, (tip) => (tip.attributes.country === HOME_COUNTRY ? 1 : 0)),
+            home: Uint8Array.from(provisional.tips, (tip) => (tip.attributes.country === homeCountry ? 1 : 0)),
           }
         : null,
-    [provisional, provisionalVisible, showProvisional],
+    [provisional, provisionalVisible, showProvisional, homeCountry],
   );
   const provisionalIndex = provisional
     ? provisional.tips.findIndex((one) => one.internalId === selectedProvisional)
@@ -605,6 +606,7 @@ function OpenDataset({
                 unit={unitColumn}
                 region={regionColumn}
                 country={countryColumn}
+                homeCountry={homeCountry}
                 tipVisible={tipVisible}
                 provisional={mapProvisional}
               />

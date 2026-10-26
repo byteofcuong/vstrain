@@ -14,6 +14,7 @@ from sqlalchemy import literal_column
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
 from app.models import Sample, SampleSequence
@@ -23,7 +24,6 @@ from app.samples.dates import parse_collection_date
 # từng trường có thể khác (`[source.columns]` của mầm bệnh, ví dụ accession của ncov là `genbank_accession`).
 SOURCE_FIELDS = ("accession", "strain", "date", "country", "division", "location", "host")
 DEFAULT_COLUMNS = {field: field for field in SOURCE_FIELDS}
-_HOME_COUNTRY_KEY = "vietnam"
 
 
 @dataclass
@@ -101,7 +101,7 @@ def _sample_values(
         dates = None
     date_min, date_max = dates if dates else (None, None)
 
-    if place_key(value("country")) == _HOME_COUNTRY_KEY:
+    if place_key(value("country")) == place_key(settings.home_country):
         # Địa danh gốc được lưu nguyên văn (không cắt khoảng trắng) bên cạnh kết quả phân giải.
         place = resolver.resolve(raw("division"), raw("location"), date_min, date_max)
         status, unit_code, region_code = place.status, place.unit_code, place.region_code

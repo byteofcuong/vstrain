@@ -61,6 +61,8 @@ class DatasetInfo(ApiModel):
     max_samples: int
     # Phần trần dành cho mẫu nước khác (`selection.py`): Việt Nam được tối đa `max_samples × (1 − min_context_share)`.
     min_context_share: float
+    # Nước nhà của dataset, như lúc chọn mẫu (`selection.py`): viewer tính mẫu nước nhà theo nó.
+    home_country: str
     build_interval_hours: int | None  # số giờ giữa hai lần build tự động; `null` là không có lịch
     current_build: CurrentBuild | None
 
@@ -114,6 +116,7 @@ def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
         "gene": dataset.gene,
         "max_samples": dataset.max_samples,
         "min_context_share": dataset.min_context_share,
+        "home_country": dataset.home_country,
         "build_interval_hours": dataset.build_interval_hours,
         "current_build": _current_build(current),
     }

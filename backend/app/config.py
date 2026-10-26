@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Số mẫu tạm nhiều nhất trên một build (`specs/SPEC-submission.md`, Phase 34). Mỗi mẫu tạm là một lần chạy
     # Nextclade sau từng lần dựng, và viewer tải mọi mẫu tạm của cây đang xem.
     max_placements_per_build: int = Field(2000, ge=0)
+    # Nước nhà của nơi chạy webapp: nước của mẫu nộp, và nước mà bộ nhập GenBank phân giải địa danh tới tỉnh (bộ
+    # phân giải chỉ biết tỉnh, thành của Việt Nam). Cây đọc nước nhà của chính dataset (`dataset_def.home_country`).
+    home_country: str = Field("Vietnam", min_length=1)
     # Vai của các worker phải có mặt (`all`, hoặc các loại job của worker có `--only`, nối bằng dấu phẩy), cách nhau
     # bởi dấu chấm phẩy. Vai được chờ mà chưa từng báo, hoặc đã bị quên, làm `/api/health` báo "degraded".
     expected_workers: str = "all;ingest_sample"

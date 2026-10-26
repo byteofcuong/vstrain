@@ -143,7 +143,8 @@ def source_row(row: Any, pathogen: Pathogen) -> list[str]:
 
 
 def table(pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
-    """Cột và hàm viết dòng của file metadata cho một mầm bệnh."""
-    if pathogen.workflow.kind == "dengue":
-        return METADATA_COLUMNS, lambda row: metadata_row(row, pathogen.workflow.lineage_column)
-    return source_columns(pathogen), lambda row: source_row(row, pathogen)
+    """Cột và hàm viết dòng của file metadata cho một mầm bệnh, theo adapter của workflow của nó."""
+    # Import lúc gọi: `workflow` dùng các hàm viết dòng ở module này.
+    from app.build.workflow import adapter_for
+
+    return adapter_for(pathogen).table(pathogen)

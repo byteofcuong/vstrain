@@ -860,6 +860,19 @@ Một phòng xét nghiệm phải nộp từng mẫu một qua form. Không đ�
 
 **Điều cần biết:** trần lô là 20, không phải 50 như plan, vì trần 20 mẫu đang chờ làm lô lớn hơn không bao giờ qua được. Lô toàn dòng hỏng không tốn lượt nào của hai trần (như nộp lẻ), đã ghi vào "Chưa làm" của đặc tả.
 
+## Phase 36b: dọn mã viết cứng
+
+Thêm mầm bệnh thứ tư phải sửa ba hàm rẽ nhánh theo `workflow.kind` và đọc qua các hằng `PATHOGEN`, `HOME_COUNTRY`, `"vietnam"`. Không đổi hành vi. Đặc tả: `specs/SPEC-pathogens.md`, mục "Dọn mã viết cứng (Phase 36b)" (H1–H5).
+
+- [x] T36b.1 Một adapter cho mỗi kiểu workflow (`ADAPTERS`, `adapter_for`, `UnknownWorkflow` trong `app/build/workflow.py`); `input_names`, `overlay`, `metadata.table` chuyển việc cho adapter. Kiểm chứng: `tests/test_build_workflow.py`
+- [x] T36b.2 Mầm bệnh nhận mẫu nộp lấy từ registry (`service.submission_pathogen()`), nước nhà từ `settings.home_country` (`VS_HOME_COUNTRY`) cho luồng nộp và bộ nhập GenBank. Kiểm chứng: `tests/test_submissions_api.py`, `tests/test_import_genbank.py`
+- [x] T36b.3 API dataset có `homeCountry`; viewer bỏ hằng `HOME_COUNTRY`. Kiểm chứng: `tests/test_datasets_api.py`, vitest, e2e
+- [x] T36b.4 Hash đầu vào của 12 dataset y hệt trước khi sửa (`do-dac/scripts/p36b-don-ma/hash_dau_vao.py`)
+
+**Kiểm chứng (2026-10-27, mã cuối):** pytest api 1.214 passed / 15 skipped, worker 1.229 passed; `ruff` sạch; `npm test` 570 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 89 passed; `npm run e2e:web` 97 passed. Mutation check: 8/8 bị bắt (`do-dac/scripts/mutation/mutants_p36b.py`).
+
+**Điều cần biết:** `VS_HOME_COUNTRY` chỉ đổi phía nộp mẫu và nạp GenBank; chọn mẫu và viewer đọc `dataset_def.home_country` của từng dataset.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

@@ -8,9 +8,6 @@ import type { MapData, MapLevel } from "./types";
  * nơi đã biết của nó; biết chưa đủ mịn cho cấp đó thì không xếp, không đoán.
  */
 
-/** Tên nước nhà trong cột `country` của bản publish (tên chuẩn do bước nhập của backend đặt). */
-export const HOME_COUNTRY = "Vietnam";
-
 /** Các cấp để chọn cấp mở đầu, từ mịn tới thô. Cấp tỉnh ở đây là bộ 34, bộ đang có hiệu lực. */
 const OPENING_LEVELS = ["vn34", "region", "macro"] as const;
 export type OpeningLevel = (typeof OPENING_LEVELS)[number];

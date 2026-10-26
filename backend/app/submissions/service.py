@@ -17,6 +17,7 @@ from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.accounts.service import record
+from app.config import settings
 from app.jobs import queue
 from app.jobs.schedule import queue_republish
 from app.models import (
@@ -36,7 +37,8 @@ from app.models import (
     UnitLevel,
     UserRole,
 )
-from app.pathogens import get_pathogen
+from app.pathogens import Pathogen
+from app.pathogens.registry import PATHOGENS
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
@@ -52,8 +54,6 @@ from app.submissions.validate import (
     read_metadata,
 )
 
-PATHOGEN = "dengue"
-HOME_COUNTRY = "Vietnam"
 INGEST_JOB = "ingest_sample"
 # Số mẫu của một người được nằm chờ kiểm tra cùng lúc, để một tài khoản không lấp đầy hàng đợi.
 MAX_PENDING = 20
@@ -113,10 +113,20 @@ def today_in_vietnam() -> dt.date:
     return dt.datetime.now(_VIETNAM_TIME).date()
 
 
+def submission_pathogen() -> Pathogen:
+    """Mầm bệnh nhận mẫu nộp: mầm bệnh khai báo `lineages` (reference để gióng mẫu nộp) trong `pathogen.toml`.
+
+    Hiện chỉ dengue. Hai mầm bệnh cùng nhận thì form phải hỏi mầm bệnh; chưa có, nên đó là lỗi cấu hình.
+    """
+    taking = [pathogen for pathogen in PATHOGENS.values() if pathogen.lineages]
+    if len(taking) != 1:
+        raise RuntimeError(f"Submissions need exactly one pathogen with lineages; {len(taking)} pathogens have them")
+    return taking[0]
+
+
 def sequence_limits() -> SequenceLimits:
     """Khoảng độ dài của một genome đủ để vào cây, tính từ cấu hình các lineage của pathogen."""
-    # Mẫu nộp hiện chỉ nhận dengue (`PATHOGEN` ở trên).
-    lineages = get_pathogen(PATHOGEN).lineages.values()
+    lineages = submission_pathogen().lineages.values()
     return SequenceLimits(
         min_length=min(lineage.min_valid_nt for lineage in lineages),
         # Rộng hơn reference dài nhất 10%: đủ cho đoạn chèn và phần đầu mồi còn sót ở hai đầu.
@@ -308,13 +318,13 @@ def _store(
     """Lưu một mẫu đã qua kiểm tra ở trạng thái `received`, kèm chuỗi, lần nộp, job kiểm tra và dòng nhật ký."""
     sample = Sample(
         display_name=cleaned.display_name,
-        pathogen=PATHOGEN,
+        pathogen=submission_pathogen().id,
         source="submission",
         status=SampleStatus.RECEIVED.value,
         collection_date_raw=cleaned.date.raw,
         date_min=cleaned.date.first,
         date_max=cleaned.date.last,
-        country=HOME_COUNTRY,
+        country=settings.home_country,
         division_raw=unit.name_vi,
         admin_unit_code=unit.code,
         region_code=unit.parent_code,
