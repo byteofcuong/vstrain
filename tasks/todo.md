@@ -847,6 +847,19 @@ Cây cố ý dồn mẫu vào Việt Nam nhưng người xem không được cho
 
 **Điều cần biết:** DENV1 có 88% mẫu Việt Nam dù mức chọn là 75%: cây chỉ có 210 mẫu bối cảnh, ít hơn 500 chỗ dành cho nước khác. Câu ở byline theo cấu hình hiện tại của dataset, nên đổi cấu hình thì câu đổi trước cây.
 
+## Phase 36: nộp nhiều chuỗi một lần
+
+Một phòng xét nghiệm phải nộp từng mẫu một qua form. Không đổi cách kiểm tra, cách gắn tạm hay workflow. Đặc tả: `specs/SPEC-submission.md`, mục "Nộp nhiều chuỗi một lần (Phase 36)" (B1–B10). Có reviewer hai pha.
+
+- [x] T36.1 Đọc FASTA nhiều bản ghi và TSV metadata, ghép theo tên (`read_fasta_records`, `read_metadata`, `pair_batch` trong `validate.py`). Kiểm chứng: `tests/test_submission_validate.py`
+- [x] T36.2 `POST /api/submissions/batch`: lô tính như một khối dưới khoá dòng tài khoản, mỗi dòng qua đúng phép kiểm tra của nộp lẻ, tỉnh theo mã hoặc tên (`AMBIGUOUS_UNIT` năm 2025), chuỗi giống hệt hỏi theo từng dòng. Kiểm chứng: `tests/test_submissions_api.py`, `tests/test_submissions_commit.py`
+- [x] T36.3 Trang nộp mẫu có chế độ "Nhiều mẫu": hai file, file TSV mẫu, kết quả từng dòng, nộp lại riêng các dòng giống hệt (`components/BatchSubmit.tsx`, `submit/batch.ts`). Kiểm chứng: `src/submit/batch.test.ts`, e2e `submission.spec.ts` (B9)
+- [x] T36.4 Reviewer hai pha (`do-dac/results/bang-chung/review-p36-pha{1,2}.txt`): chấp nhận; sửa lỗi bấm đúp gửi hai lô
+
+**Kiểm chứng (2026-10-27, mã cuối):** pytest api 1.209 passed / 15 skipped, worker 1.224 passed; `ruff` sạch; `npm test` 570 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 89 passed; `npm run e2e:web` 97 passed. Mutation check: 28/28 bị bắt (`do-dac/scripts/mutation/mutants_p36.py`). Ảnh: `do-dac/results/P36-nop-nhieu/`.
+
+**Điều cần biết:** trần lô là 20, không phải 50 như plan, vì trần 20 mẫu đang chờ làm lô lớn hơn không bao giờ qua được. Lô toàn dòng hỏng không tốn lượt nào của hai trần (như nộp lẻ), đã ghi vào "Chưa làm" của đặc tả.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

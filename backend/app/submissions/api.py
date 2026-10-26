@@ -22,7 +22,13 @@ from app.models import AppUser, Build, BuildSample, DatasetDef, Sample, SamplePl
 from app.pathogens.registry import PATHOGENS
 from app.submissions import service
 from app.submissions.attributes import provisional_attributes
-from app.submissions.validate import MAX_FASTA_CHARS, InvalidSubmission
+from app.submissions.validate import (
+    MAX_BATCH,
+    MAX_FASTA_CHARS,
+    MAX_METADATA_CHARS,
+    MAX_NAME_LENGTH,
+    InvalidSubmission,
+)
 
 router = APIRouter(prefix="/api/submissions", tags=["submissions"])
 placements_router = APIRouter(prefix="/api/datasets", tags=["submissions"])
@@ -45,6 +51,18 @@ class SubmissionIn(ApiModel):
     fasta: str = Field(max_length=MAX_FASTA_CHARS + 1024 * 1024)
     # Người nộp đã được báo chuỗi giống hệt một mẫu đã có và xác nhận đây là một mẫu khác.
     allow_identical: bool = False
+
+
+class BatchIn(ApiModel):
+    """Một lô (Phase 36): file FASTA nhiều bản ghi và file TSV metadata, dưới dạng văn bản như nộp lẻ."""
+
+    fasta: str = Field(max_length=MAX_FASTA_CHARS + 1024 * 1024)
+    # Rộng hơn giới hạn thật một chút, để file hơi quá cỡ nhận lỗi `METADATA_TOO_LARGE` có mã.
+    metadata: str = Field(max_length=MAX_METADATA_CHARS + 64 * 1024)
+    # Tên các dòng mà người nộp đã được báo là giống hệt một mẫu đã có và xác nhận là mẫu khác.
+    allow_identical: list[Annotated[str, Field(max_length=MAX_NAME_LENGTH)]] = Field(
+        default_factory=list, max_length=MAX_BATCH
+    )
 
 
 class CorrectionIn(ApiModel):
@@ -97,6 +115,29 @@ class SubmissionOut(ApiModel):
     in_datasets: list[DatasetRef]
     placements: list[PlacedOn]
     dropped_from: list[DatasetRef]  # các dataset mà lần dựng gần nhất đã lọc bỏ mẫu này
+
+
+class ProblemOut(ApiModel):
+    field: str
+    code: str
+    message: str
+
+
+class BatchItemOut(ApiModel):
+    """Kết quả của một dòng trong lô."""
+
+    name: str
+    status: Literal["submitted", "invalid", "identical"]
+    submission: SubmissionOut | None  # chỉ với dòng đã nộp
+    problems: list[ProblemOut]  # lỗi theo cột của file metadata (`sequence` cho chuỗi)
+    matches: list[IdenticalMatch]  # chỉ với dòng giống hệt: như 409 của nộp lẻ
+    match_count: int
+
+
+class BatchOut(ApiModel):
+    items: list[BatchItemOut]  # theo thứ tự bản ghi FASTA, rồi tới các dòng metadata không có bản ghi
+    submitted: int
+    refused: int
 
 
 class SubmissionPage(ApiModel):
@@ -194,6 +235,51 @@ def submit(body: SubmissionIn, user: CurrentUser, session: SessionDep) -> Submis
         ) from None
     session.commit()
     return SubmissionOut.model_validate(service.describe(session, [sample.id])[0])
+
+
+@router.post("/batch", status_code=201)
+def submit_batch(body: BatchIn, user: CurrentUser, session: SessionDep) -> BatchOut:
+    """Nộp nhiều genome một lần. Mỗi dòng đạt thành một mẫu như nộp lẻ.
+
+    Dòng không đạt được báo trong kết quả và không chặn các dòng khác.
+    """
+    try:
+        items = service.submit_batch(
+            session,
+            user,
+            fasta=body.fasta,
+            metadata=body.metadata,
+            today=service.today_in_vietnam(),
+            allow_identical=body.allow_identical,
+        )
+    except InvalidSubmission as error:
+        raise _invalid(error) from None
+    except service.TooManyPending:
+        raise ApiError(
+            429, "TOO_MANY_PENDING", "Too many of your submissions are still being checked; try again shortly"
+        ) from None
+    except service.TooManyToday:
+        raise ApiError(
+            429, "TOO_MANY_TODAY", f"No more than {service.MAX_PER_DAY} submissions are taken from one account in a day"
+        ) from None
+    session.commit()
+    described = {
+        found["internal_id"]: found
+        for found in service.describe(session, [item.sample.id for item in items if item.sample is not None])
+    }
+    out = [
+        BatchItemOut(
+            name=item.name,
+            status=item.status,
+            submission=SubmissionOut.model_validate(described[item.sample.internal_id]) if item.sample else None,
+            problems=[ProblemOut(field=one.field, code=one.code, message=one.message) for one in item.problems],
+            matches=[IdenticalMatch.model_validate(match) for match in item.matches],
+            match_count=item.match_count,
+        )
+        for item in items
+    ]
+    submitted = sum(item.status == "submitted" for item in items)
+    return BatchOut(items=out, submitted=submitted, refused=len(items) - submitted)
 
 
 @router.get("")

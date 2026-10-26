@@ -1744,6 +1744,44 @@ div.notice {
   vertical-align: middle;
 }
 
+/* Nộp nhiều mẫu (Phase 36): nút trông như liên kết (tải file mẫu), và kết quả từng dòng của một lô. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.batch-result {
+  margin-top: 1.5rem;
+}
+
+.batch-result__list {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+}
+
+.batch-result__item {
+  margin-bottom: 0.4rem;
+}
+
+.batch-result__item ul {
+  margin: 0.2rem 0;
+  padding-left: 1.2rem;
+}
+
+.batch-result__item[data-status="invalid"] {
+  color: var(--warn);
+}
+
+.batch-result__name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
 /* Câu hỏi lại trước khi huỷ một việc. */
 /* Lời hỏi lại khi chuỗi vừa nộp giống hệt một mẫu đã có: một câu hỏi, không phải một lỗi, nên chữ giữ màu thường. */
 .identical {

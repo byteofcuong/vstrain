@@ -1646,3 +1646,352 @@ def test_correcting_the_date_changes_what_the_next_tree_is_built_from_but_correc
 
     correct(client, sample, displayName="Tên đã sửa", host=None, collectionDate="2024-01-16")
     assert tree_inputs() != before
+
+
+# --- Nộp nhiều chuỗi một lần (Phase 36) ---
+
+HEADER = "name\tcollection_date\tprovince\thost"
+
+
+def batch(client, records, rows, *, allow=None, header=HEADER):
+    """Gửi một lô: `records` là các cặp (tên, chuỗi) của file FASTA, `rows` là các dòng của file TSV."""
+    body = {
+        "fasta": "".join(f">{name} mô tả\n{sequence}\n" for name, sequence in records),
+        "metadata": "\n".join([header, *rows]) + "\n",
+    }
+    if allow is not None:
+        body["allowIdentical"] = allow
+    return client.post("/api/submissions/batch", json=body, headers=BROWSER)
+
+
+def rows_for(names, date="2024", province="vn63:ha-noi"):
+    return [f"{name}\t{date}\t{province}\t" for name in names]
+
+
+def outcome(response):
+    assert response.status_code == 201, response.json()
+    return [
+        (item["name"], item["status"], [(problem["field"], problem["code"]) for problem in item["problems"]])
+        for item in response.json()["items"]
+    ]
+
+
+def batches_logged(session):
+    return list(session.scalars(select(AuditLog.detail).where(AuditLog.action == "batch_submitted")))
+
+
+def test_a_batch_needs_a_login_and_the_header_of_the_app(session, client):
+    assert batch(client, [("a", fresh_genome())], rows_for(["a"])).status_code == 401
+    make_user(session, "lab@example.org")
+    log_in(client, "lab@example.org")
+
+    without_header = client.post("/api/submissions/batch", json={"fasta": ">a\nACGT\n", "metadata": HEADER})
+
+    assert (without_header.status_code, without_header.json()["error"]["code"]) == (403, "CSRF_HEADER_REQUIRED")
+    assert counts(session) == (0, 0, 0)
+
+
+def test_each_good_row_of_a_batch_becomes_a_sample_with_its_own_check_and_a_bad_row_leaves_nothing(
+    session, client, lab
+):
+    build_job = queue.enqueue(session, "build_dataset", {"dataset": "dengue-denv1"})
+
+    response = batch(
+        client,
+        [("Hà_Nội/01/2024", fresh_genome()), ("hong", "ACGT" * 10), ("Đà_Nẵng/02/2024", fresh_genome())],
+        [
+            "Hà_Nội/01/2024\t2024-01-15\tvn63:ha-noi\tHomo sapiens",
+            "hong\t2024-01-15\tvn63:ha-noi\t",
+            "Đà_Nẵng/02/2024\t2024-02\tĐà Nẵng\t",
+        ],
+    )
+
+    assert outcome(response) == [
+        ("Hà_Nội/01/2024", "submitted", []),
+        ("hong", "invalid", [("sequence", "SEQUENCE_TOO_SHORT")]),
+        ("Đà_Nẵng/02/2024", "submitted", []),
+    ]
+    body = response.json()
+    assert (body["submitted"], body["refused"]) == (2, 1)
+    first, bad, third = body["items"]
+    assert (bad["submission"], bad["matches"], bad["matchCount"]) == (None, [], 0)
+    assert (first["submission"]["displayName"], first["submission"]["status"]) == ("Hà_Nội/01/2024", "received")
+    assert first["submission"]["host"] == "Homo sapiens"
+    assert (third["submission"]["unitCode"], third["submission"]["collectionDate"]) == ("vn63:da-nang", "2024-02-XX")
+    # Mẫu trả về giống hệt thứ người nộp đọc lại được.
+    assert client.get(f"/api/submissions/{first['submission']['internalId']}").json() == first["submission"]
+    # Hai mẫu, hai lần nộp, hai chuỗi, hai job kiểm tra đứng trước job dựng cây; dòng hỏng không để lại gì.
+    assert counts(session) == (2, 2, 3)
+    assert session.scalar(select(func.count()).select_from(SampleSequence)) == 2
+    ingest = session.scalars(select(Job).where(Job.kind == "ingest_sample")).all()
+    assert len(ingest) == 2 and all(job.priority > build_job.priority for job in ingest)
+    assert session.scalars(select(Submission.submitter_id)).all() == [lab.id, lab.id]
+    assert submissions_logged(session) == [{}, {}]
+    assert batches_logged(session) == [{"submitted": 2, "refused": 1}]
+
+
+def test_a_batch_where_no_row_is_taken_still_answers_and_is_logged(session, client, lab):
+    response = batch(client, [("hong", "ACGT")], rows_for(["hong"]))
+
+    assert outcome(response) == [("hong", "invalid", [("sequence", "SEQUENCE_TOO_SHORT")])]
+    assert (response.json()["submitted"], response.json()["refused"]) == (0, 1)
+    assert counts(session) == (0, 0, 0)
+    assert batches_logged(session) == [{"submitted": 0, "refused": 1}]
+
+
+def test_every_rule_of_a_single_submission_holds_for_each_row(session, client, lab):
+    response = batch(
+        client,
+        [(f"m{number}", fresh_genome()) for number in range(6)] + [("m6", fresh_genome().lower().replace("t", "u"))],
+        [
+            "m0\t2099-01-01\tvn63:ha-noi\t",
+            "m1\t15/01/2024\tvn63:ha-noi\t",
+            "m2\t2024\tvn63:khong-co\t",
+            "m3\t2026-01-01\tvn63:ha-noi\t",  # bộ 63 đã hết hiệu lực từ 2025-07-01
+            "m4\t2024\tvn63:ha-noi\t" + "x" * 200,
+            "m5\t\tvn63:ha-noi\t",
+            "m6\t2024\tvn63:ha-noi\t",  # chữ thường và U: như nộp lẻ, được nhận
+        ],
+    )
+
+    assert [(name, problems) for name, _, problems in outcome(response)] == [
+        ("m0", [("collection_date", "DATE_IN_FUTURE")]),
+        ("m1", [("collection_date", "INVALID_DATE")]),
+        ("m2", [("province", "UNKNOWN_UNIT")]),
+        ("m3", [("province", "UNIT_NOT_VALID_ON_DATE")]),
+        ("m4", [("host", "INVALID_HOST")]),
+        ("m5", [("collection_date", "INVALID_DATE")]),
+        ("m6", []),
+    ]
+    assert counts(session) == (1, 1, 1)
+
+
+def test_a_name_that_a_single_submission_would_refuse_is_refused_on_its_row(session, client, lab):
+    response = batch(
+        client,
+        [("tốt", fresh_genome()), ("ẩn\u202ekhuất", fresh_genome()), ("x" * 301, fresh_genome())],
+        rows_for(["tốt", "ẩn\u202ekhuất", "x" * 301]),
+    )
+
+    assert outcome(response) == [
+        ("tốt", "submitted", []),
+        ("ẩn\u202ekhuất", "invalid", [("name", "INVALID_NAME")]),
+        ("x" * 301, "invalid", [("name", "INVALID_NAME")]),
+    ]
+
+
+def test_a_province_is_found_by_its_code_or_its_vietnamese_name(session, client, lab):
+    response = batch(
+        client,
+        [(f"m{number}", fresh_genome()) for number in range(7)],
+        [
+            "m0\t2024-01-15\tvn63:ha-noi\t",
+            "m1\t2024-01-15\t  hà nội \t",  # không phân biệt hoa thường, bỏ khoảng trắng hai đầu
+            "m2\t2025-08-01\tHà Nội\t",  # sau ngày sáp nhập: Hà Nội của bộ 34
+            "m3\t2025\tHà Nội\t",  # năm 2025 có cả hai bộ: phải ghi mã
+            "m4\t2024\tHa Noi\t",  # không bỏ dấu: tên phải đúng như trong danh mục
+            "m5\t2025\tvn34:ha-noi\t",  # mã thì không bao giờ mơ hồ
+            "m6\t2024\tHa\u0300 No\u0302\u0323i\t",  # gõ dạng tổ hợp
+        ],
+    )
+
+    assert [(name, status, problems) for name, status, problems in outcome(response)] == [
+        ("m0", "submitted", []),
+        ("m1", "submitted", []),
+        ("m2", "submitted", []),
+        ("m3", "invalid", [("province", "AMBIGUOUS_UNIT")]),
+        ("m4", "invalid", [("province", "UNKNOWN_UNIT")]),
+        ("m5", "submitted", []),
+        ("m6", "submitted", []),
+    ]
+    items = response.json()["items"]
+    assert [items[k]["submission"]["unitCode"] for k in (0, 1, 2, 5, 6)] == [
+        "vn63:ha-noi",
+        "vn63:ha-noi",
+        "vn34:ha-noi",
+        "vn34:ha-noi",
+        "vn63:ha-noi",
+    ]
+
+
+def test_a_wrong_date_is_the_only_problem_reported_even_for_a_name_both_province_sets_have(session, client, lab):
+    # Ngày sai thì không xét hiệu lực của tỉnh: lời báo chỉ nói về ngày, không nói tên tỉnh mơ hồ hay không tồn tại.
+    response = batch(client, [("m", fresh_genome())], ["m\t2025-13\tHà Nội\t"])
+
+    assert outcome(response) == [("m", "invalid", [("collection_date", "INVALID_DATE")])]
+
+
+def test_a_province_name_that_existed_only_before_the_merger_is_not_valid_after_it(session, client, lab):
+    gone = session.scalars(
+        select(AdminUnit).where(AdminUnit.unit_set == "vn63", AdminUnit.valid_to.is_not(None)).order_by(AdminUnit.code)
+    ).all()
+    kept = {name for (name,) in session.execute(select(AdminUnit.name_vi).where(AdminUnit.unit_set == "vn34"))}
+    merged = next(unit for unit in gone if unit.name_vi not in kept)
+
+    response = batch(
+        client,
+        [("truoc", fresh_genome()), ("sau", fresh_genome())],
+        [f"truoc\t2024\t{merged.name_vi}\t", f"sau\t2026-01-01\t{merged.name_vi}\t"],
+    )
+
+    assert outcome(response) == [
+        ("truoc", "submitted", []),
+        ("sau", "invalid", [("province", "UNIT_NOT_VALID_ON_DATE")]),
+    ]
+    assert response.json()["items"][0]["submission"]["unitCode"] == merged.code
+
+
+def test_rows_that_do_not_pair_are_refused_one_by_one_in_the_order_of_the_files(session, client, lab):
+    response = batch(
+        client,
+        [("a", fresh_genome()), ("b", fresh_genome()), ("b", fresh_genome()), ("c", fresh_genome())],
+        rows_for(["e", "a", "d", "c"]),
+    )
+
+    assert outcome(response) == [
+        ("a", "submitted", []),
+        ("b", "invalid", [("name", "DUPLICATE_NAME")]),
+        ("b", "invalid", [("name", "DUPLICATE_NAME")]),
+        ("c", "submitted", []),
+        ("e", "invalid", [("name", "MISSING_SEQUENCE")]),
+        ("d", "invalid", [("name", "MISSING_SEQUENCE")]),
+    ]
+    assert counts(session) == (2, 2, 2)
+
+
+def test_a_batch_that_cannot_be_read_is_refused_whole(session, client, lab):
+    good = [("a", fresh_genome())]
+
+    not_fasta = client.post(
+        "/api/submissions/batch", json={"fasta": "ACGT", "metadata": f"{HEADER}\na\t2024\tx\t\n"}, headers=BROWSER
+    )
+    no_column = batch(client, good, ["a\t2024"], header="name\tcollection_date")
+    twice = batch(client, good, ["a\t2024\tx\ty"], header="name\tcollection_date\tprovince\tName")
+    empty = batch(client, good, [])
+    too_many = batch(client, [(f"m{n}", fresh_genome()) for n in range(21)], rows_for(["m0"]))
+    too_big = client.post(
+        "/api/submissions/batch",
+        json={"fasta": f">a\n{GENOME}\n", "metadata": HEADER + "\n" + "x" * (256 * 1024)},
+        headers=BROWSER,
+    )
+    wrong_type = client.post(
+        "/api/submissions/batch", json={"fasta": 12, "metadata": None, "allowIdentical": "a"}, headers=BROWSER
+    )
+    too_many_names = batch(client, good, rows_for(["a"]), allow=[f"m{n}" for n in range(21)])
+
+    assert codes(not_fasta) == [("fasta", "NOT_FASTA")]
+    assert codes(no_column) == [("metadata", "MISSING_COLUMN")]
+    assert codes(twice) == [("metadata", "DUPLICATE_COLUMN")]
+    assert codes(empty) == [("metadata", "EMPTY_METADATA")]
+    assert codes(too_many) == [("fasta", "TOO_MANY_SEQUENCES")]
+    assert codes(too_big) == [("metadata", "METADATA_TOO_LARGE")]
+    responses = (not_fasta, no_column, twice, empty, too_many, too_big, wrong_type, too_many_names)
+    assert {response.status_code for response in responses} == {422}
+    # Lời báo không chép lại nội dung người gửi lên.
+    assert "12" not in json.dumps(wrong_type.json()["error"]["details"])
+    assert counts(session) == (0, 0, 0)
+    assert batches_logged(session) == []
+
+
+def test_a_batch_counts_whole_against_the_waiting_limit(session, client, lab, monkeypatch):
+    monkeypatch.setattr(service, "MAX_PENDING", 4)
+    assert submit(client).status_code == 201
+
+    # Đếm mọi bản ghi của lô, kể cả bản ghi sẽ bị từ chối (chuỗi hỏng, không có dòng metadata): 1 đang chờ + 4 > 4.
+    over = batch(
+        client, [("a", fresh_genome()), ("b", fresh_genome()), ("c", fresh_genome()), ("d", "ACGT")], rows_for("a")
+    )
+    assert (over.status_code, over.json()["error"]["code"]) == (429, "TOO_MANY_PENDING")
+    assert counts(session) == (1, 1, 1)
+    assert batches_logged(session) == []
+
+    # Vừa đúng trần: 1 + 3 = 4.
+    fits = batch(client, [(name, fresh_genome()) for name in "abc"], rows_for("abc"))
+    assert fits.status_code == 201
+    assert counts(session) == (4, 4, 4)
+
+
+def test_a_batch_counts_whole_against_the_daily_limit(session, client, lab, monkeypatch):
+    monkeypatch.setattr(service, "MAX_PER_DAY", 4)
+    assert submit(client).status_code == 201
+    session.execute(update(Job).values(status="succeeded"))
+
+    over = batch(client, [(name, fresh_genome()) for name in "abcd"], rows_for("abcd"))
+    assert (over.status_code, over.json()["error"]["code"]) == (429, "TOO_MANY_TODAY")
+    assert counts(session) == (1, 1, 1)
+
+    fits = batch(client, [(name, fresh_genome()) for name in "abc"], rows_for("abc"))
+    assert fits.status_code == 201
+    assert counts(session) == (4, 4, 4)
+
+
+def test_a_batch_that_cannot_be_read_is_refused_before_the_limits_are_looked_at(session, client, lab, monkeypatch):
+    monkeypatch.setattr(service, "MAX_PENDING", 0)
+
+    response = batch(client, [(f"m{n}", fresh_genome()) for n in range(21)], rows_for(["m0"]))
+
+    assert codes(response) == [("fasta", "TOO_MANY_SEQUENCES")]
+
+
+def test_an_identical_sequence_in_a_batch_is_asked_about_row_by_row(session, client, lab):
+    first = submit(client, fasta=f">a\n{GENOME}\n").json()
+    twin = fresh_genome()
+
+    asked = batch(
+        client,
+        [("cu", GENOME.lower()), ("moi", fresh_genome()), ("sinh-doi-1", twin), ("sinh-doi-2", twin)],
+        rows_for(["cu", "moi", "sinh-doi-1", "sinh-doi-2"]),
+    )
+
+    assert [(name, status) for name, status, _ in outcome(asked)] == [
+        ("cu", "identical"),
+        ("moi", "submitted"),
+        ("sinh-doi-1", "submitted"),
+        # Giống hệt dòng trước của chính lô này, dòng vừa được lưu.
+        ("sinh-doi-2", "identical"),
+    ]
+    old, _, saved_twin, second_twin = asked.json()["items"]
+    assert (old["matchCount"], old["matches"][0]["internalId"], old["submission"]) == (1, first["internalId"], None)
+    assert second_twin["matches"] == [
+        {
+            "internalId": saved_twin["submission"]["internalId"],
+            "displayName": "sinh-doi-1",
+            "source": "submission",
+            "accession": None,
+            "mine": True,
+        }
+    ]
+    assert counts(session) == (3, 3, 3)
+
+    # Xác nhận chỉ cho đúng tên được nêu: "cu" được nhận, "sinh-doi-2" (không nêu) vẫn bị hỏi; tên lạ bị bỏ qua.
+    again = batch(client, [("cu", GENOME), ("sinh-doi-2", twin)], rows_for(["cu", "sinh-doi-2"]), allow=["cu", "khac"])
+    assert [(name, status) for name, status, _ in outcome(again)] == [("cu", "submitted"), ("sinh-doi-2", "identical")]
+    assert submissions_logged(session)[-1] == {"identical_to": 1}
+    assert counts(session) == (4, 4, 4)
+
+
+def test_a_refused_row_is_not_something_a_later_row_can_be_identical_to(session, client, lab):
+    same = fresh_genome()
+
+    response = batch(client, [("dau", same), ("sau", same)], ["dau\t2099\tvn63:ha-noi\t", *rows_for(["sau"])])
+
+    assert outcome(response) == [("dau", "invalid", [("collection_date", "DATE_IN_FUTURE")]), ("sau", "submitted", [])]
+
+
+def test_a_row_that_is_wrong_and_identical_is_wrong_and_names_no_sample(session, client, lab):
+    submit(client, fasta=f">a\n{GENOME}\n")
+
+    response = batch(client, [("cu", GENOME)], ["cu\t2099\tvn63:ha-noi\t"])
+
+    assert outcome(response) == [("cu", "invalid", [("collection_date", "DATE_IN_FUTURE")])]
+    assert (response.json()["items"][0]["matches"], response.json()["items"][0]["matchCount"]) == ([], 0)
+
+
+def test_a_batch_does_not_reveal_that_another_lab_holds_the_same_unpublished_sequence(session, client, lab):
+    other = make_user(session, "other@example.org")
+    submitted_by(session, other, name="Của phòng khác", status="received")
+
+    response = batch(client, [("cua-toi", GENOME)], rows_for(["cua-toi"]))
+
+    assert outcome(response) == [("cua-toi", "submitted", [])]
+    assert response.json()["items"][0]["matches"] == []

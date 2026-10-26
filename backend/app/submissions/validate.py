@@ -9,6 +9,7 @@ import calendar
 import datetime as dt
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
@@ -125,6 +126,150 @@ def read_single_fasta(text: str, limits: SequenceLimits) -> str:
             f"Only {known} positions are A, C, G or T; at least {limits.min_length} are needed",
         )
     return sequence
+
+
+# --- Nộp nhiều chuỗi một lần (Phase 36) ---
+
+# Bằng trần số mẫu đang chờ của một người (`service.MAX_PENDING`): lô lớn hơn không bao giờ qua được trần đó.
+MAX_BATCH = 20
+MAX_METADATA_CHARS = 256 * 1024
+METADATA_COLUMNS = ("name", "collection_date", "province")
+OPTIONAL_METADATA_COLUMNS = ("host",)
+# Tên của một bản ghi: mọi thứ sau `>` tới khoảng trắng đầu tiên; `> mô tả` là một bản ghi không tên.
+_RECORD_NAME = re.compile(r"\S*")
+
+
+@dataclass(frozen=True)
+class FastaRecord:
+    """Một bản ghi của file FASTA nhiều bản ghi: tên của nó, và bản ghi đứng riêng như một file một bản ghi."""
+
+    name: str
+    text: str
+
+
+@dataclass(frozen=True)
+class BatchRow:
+    """Một dòng của lô sau khi ghép bản ghi FASTA với dòng metadata cùng tên; `problems` là lỗi của việc ghép."""
+
+    name: str
+    record: FastaRecord | None
+    row: dict[str, str] | None
+    problems: list[Problem]
+
+
+def batch_name(raw: str) -> str:
+    """Tên dùng để ghép bản ghi với dòng metadata, và để xác nhận chuỗi giống hệt: NFC, bỏ khoảng trắng hai đầu."""
+    return unicodedata.normalize("NFC", raw).strip()
+
+
+def _text_lines(text: str) -> list[str]:
+    return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def read_fasta_records(text: str) -> list[FastaRecord]:
+    """Các bản ghi của một file FASTA, theo thứ tự trong file; tối đa `MAX_BATCH` bản ghi.
+
+    Mỗi bản ghi được trả lại ở dạng một file một bản ghi, để qua đúng phép kiểm tra của nộp lẻ (`read_single_fasta`).
+    Dòng tiêu đề của nó không mang tên: tên chỉ để ghép với metadata và làm tên hiển thị, không tới công cụ.
+    """
+    if len(text) > MAX_FASTA_CHARS:
+        raise _refuse("fasta", "FASTA_TOO_LARGE", f"The file is larger than {MAX_FASTA_CHARS // (1024 * 1024)} MB")
+    lines = [line.strip() for line in _text_lines(text)]
+    while lines and not lines[0]:
+        lines.pop(0)
+    if not lines or not lines[0].startswith(">"):
+        raise _refuse("fasta", "NOT_FASTA", "The file does not start with a FASTA header line ('>')")
+    records: list[tuple[str, list[str]]] = []
+    for line in lines:
+        if line.startswith(">"):
+            # Dừng ngay ở bản ghi thứ 21, trước khi đọc tiếp phần còn lại của file.
+            if len(records) == MAX_BATCH:
+                raise _refuse(
+                    "fasta",
+                    "TOO_MANY_SEQUENCES",
+                    f"The file holds more than {MAX_BATCH} sequences; send fewer at a time",
+                )
+            records.append((_RECORD_NAME.match(line[1:]).group(), []))
+        else:
+            records[-1][1].append(line)
+    return [FastaRecord(batch_name(name), "\n".join([">record", *body]) + "\n") for name, body in records]
+
+
+def read_metadata(text: str) -> list[dict[str, str]]:
+    """Các dòng của file TSV metadata, mỗi dòng là các ô của cột cần dùng (ô thiếu là chuỗi rỗng).
+
+    Cột được tìm theo dòng tiêu đề, không phân biệt hoa thường, theo thứ tự bất kỳ; cột khác bị bỏ qua. Dòng trống bị
+    bỏ qua. Không đọc dấu nháy kiểu CSV: một ô là đúng phần văn bản giữa hai dấu tab.
+    """
+    if len(text) > MAX_METADATA_CHARS:
+        raise _refuse(
+            "metadata", "METADATA_TOO_LARGE", f"The metadata file is larger than {MAX_METADATA_CHARS // 1024} KB"
+        )
+    lines = _text_lines(text)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if not lines:
+        raise _refuse(
+            "metadata",
+            "MISSING_COLUMN",
+            f"The metadata has no header line with the columns {', '.join(METADATA_COLUMNS)}",
+        )
+    header = [cell.strip().lower() for cell in lines[0].split("\t")]
+    named = [cell for cell in header if cell]
+    if len(set(named)) != len(named):
+        raise _refuse("metadata", "DUPLICATE_COLUMN", "A column is named twice in the header line")
+    missing = [column for column in METADATA_COLUMNS if column not in header]
+    if missing:
+        raise _refuse("metadata", "MISSING_COLUMN", f"The metadata has no column {', '.join(missing)}")
+
+    position = {
+        column: header.index(column) for column in (*METADATA_COLUMNS, *OPTIONAL_METADATA_COLUMNS) if column in header
+    }
+    rows = []
+    for line in lines[1:]:
+        cells = line.split("\t")
+        if not any(cell.strip() for cell in cells):
+            continue
+        row = {column: cells[at].strip() if at < len(cells) else "" for column, at in position.items()}
+        rows.append({"host": "", **row})
+    if not rows:
+        raise _refuse("metadata", "EMPTY_METADATA", "The metadata has a header line but no sample")
+    return rows
+
+
+def pair_batch(records: list[FastaRecord], rows: list[dict[str, str]]) -> list[BatchRow]:
+    """Ghép mỗi bản ghi FASTA với dòng metadata cùng tên: theo thứ tự của FASTA, rồi tới các dòng không có bản ghi.
+
+    Tên trống không bao giờ được ghép. Tên lặp lại (ở FASTA hay ở metadata) là lỗi của mọi bản sao: không biết bản nào
+    là bản đúng.
+    """
+    in_fasta = Counter(record.name for record in records)
+    in_metadata = Counter(batch_name(row["name"]) for row in rows)
+    first_row: dict[str, dict[str, str]] = {}
+    for row in rows:
+        first_row.setdefault(batch_name(row["name"]), row)
+
+    paired: list[BatchRow] = []
+    for record in records:
+        name = record.name
+        if not name:
+            problem = Problem("name", "INVALID_NAME", "A sequence has no name in its header line")
+        elif in_fasta[name] > 1 or in_metadata[name] > 1:
+            problem = Problem("name", "DUPLICATE_NAME", "This name is given to more than one sample in the batch")
+        elif name not in first_row:
+            problem = Problem("name", "MISSING_METADATA", "No metadata row has this name")
+        else:
+            problem = None
+        paired.append(BatchRow(name, record, first_row.get(name) if name else None, [problem] if problem else []))
+    listed: set[str] = set()
+    for row in rows:
+        name = batch_name(row["name"])
+        if not name:
+            paired.append(BatchRow("", None, row, [Problem("name", "INVALID_NAME", "A metadata row has no name")]))
+        elif name not in in_fasta and name not in listed:
+            listed.add(name)
+            paired.append(BatchRow(name, None, row, [Problem("name", "MISSING_SEQUENCE", "No sequence has this name")]))
+    return paired
 
 
 def _readable(text: str) -> bool:

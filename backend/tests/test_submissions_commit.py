@@ -156,3 +156,39 @@ def test_the_same_sequence_sent_twice_at_the_same_moment_is_taken_once_and_quest
     assert sorted(statuses) == [201, 409]
     with sessions() as check:
         assert len(check.scalars(select(Sample)).all()) == 1
+
+
+def test_two_batches_sent_at_the_same_moment_cannot_get_past_the_limit_of_waiting_samples(real, monkeypatch):
+    # Phase 36: lô được đếm như một khối dưới khoá dòng tài khoản. Không khoá thì hai lô cùng đếm thấy 0 và cùng lọt.
+    client, sessions = real
+    monkeypatch.setattr(service, "MAX_PENDING", 4)
+    check_submission = service.check_submission
+
+    def slow_check(**fields):
+        time.sleep(0.05)
+        return check_submission(**fields)
+
+    monkeypatch.setattr(service, "check_submission", slow_check)
+    log_in(client, "lab@example.org")
+    statuses: list[int] = []
+
+    def attempt(number: int):
+        names = [f"lo{number}-{row}" for row in range(3)]
+        sequences = [GENOME[:-4] + "ACGT"[number] * 2 + "ACGT"[row] * 2 for row in range(3)]
+        body = {
+            "fasta": "".join(f">{name}\n{sequence}\n" for name, sequence in zip(names, sequences, strict=True)),
+            "metadata": "name\tcollection_date\tprovince\n" + "".join(f"{name}\t2024\tvn63:ha-noi\n" for name in names),
+        }
+        statuses.append(client.post("/api/submissions/batch", json=body, headers=BROWSER).status_code)
+
+    threads = [threading.Thread(target=attempt, args=(number,)) for number in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(statuses) == [201, 429]
+    with sessions() as check:
+        assert len(check.scalars(select(Sample)).all()) == 3
+        assert len(check.scalars(select(Job)).all()) == 3
+        assert len(check.scalars(select(Submission)).all()) == 3

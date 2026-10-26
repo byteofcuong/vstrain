@@ -41,6 +41,7 @@ Vấn đề đã đo: với Nextstrain, thêm một mẫu là dựng lại toàn
 | Endpoint | Ai | Việc |
 |---|---|---|
 | `POST /api/submissions` | người nộp | nộp một mẫu; 201 kèm tình trạng của mẫu |
+| `POST /api/submissions/batch` | người nộp | nộp tới 20 mẫu một lần (FASTA nhiều bản ghi và TSV); 201 kèm kết quả từng dòng (Phase 36) |
 | `GET /api/submissions` | người nộp | mẫu của mình, mới nhất trước; admin thêm `scope=all` để xem của mọi người |
 | `GET /api/submissions/{id}` | người nộp, admin | một mẫu; mẫu của người khác trả 404 |
 | `GET /api/datasets/{slug}/placements` | mọi người | tip tạm của build hiện hành, kèm chỉ số node trong `tree.json` của bản publish đang phát |
@@ -258,9 +259,115 @@ Kiểm chứng (Git Bash): pytest api 1.169 passed / 15 skipped, worker 1.184 pa
 - Hai test của `test_ingest.py` (chỉ chạy ở image worker) so nguyên kết quả job, nên phải thêm `full` và `skipped`; chạy pytest ở image api không thấy chúng.
 - Dòng "Đang hiện N trong M mẫu" ở thanh bên vẫn chỉ đếm tip của build; tip tạm có dòng riêng ở mục "Mẫu tạm".
 
+## Nộp nhiều chuỗi một lần (Phase 36)
+
+Trạng thái: **xong** (2026-10-27). Plan: `do-dac/bao-cao/PLAN-P33-P37-THIET-KE.md`. Có reviewer hai pha: phase đụng luồng nộp mẫu và thêm một endpoint ghi.
+
+### Objective
+
+Một phòng xét nghiệm có một đợt giải trình tự hai chục mẫu phải nộp từng mẫu một qua form. Phase này cho nộp một file FASTA nhiều bản ghi kèm một file TSV metadata. Mỗi chuỗi thành một mẫu với một job kiểm tra riêng, đúng như nộp lẻ: cùng quy tắc kiểm tra, cùng trần, cùng cách báo chuỗi giống hệt, cùng job `ingest_sample`. Không đổi cách kiểm tra, cách gắn tạm hay workflow.
+
+### Thiết kế
+
+**Đầu vào.** `POST /api/submissions/batch`, thân JSON như đường nộp lẻ (không dùng multipart):
+
+| Trường | Ý nghĩa |
+|---|---|
+| `fasta` | nội dung file FASTA, tối đa 2 MB như nộp lẻ, 1 tới 20 bản ghi |
+| `metadata` | nội dung file TSV, tối đa 256 KB, UTF-8 |
+| `allowIdentical` | danh sách tên mà người nộp đã được báo là giống hệt một mẫu đã có và xác nhận là mẫu khác; mặc định rỗng |
+
+File TSV có dòng tiêu đề. Cột bắt buộc: `name`, `collection_date`, `province`; cột tuỳ chọn: `host`. Cột khác bị bỏ qua; thứ tự cột tuỳ ý; tên cột không phân biệt hoa thường và bỏ khoảng trắng hai đầu. Dòng trống bị bỏ qua.
+
+- `name` là tên của bản ghi FASTA (chữ đầu tiên sau `>`, tới khoảng trắng đầu tiên) và cũng là tên hiển thị của mẫu. Nó qua cùng phép kiểm tra tên như nộp lẻ (NFC, 1–300 ký tự, không ký tự điều khiển). Công cụ vẫn chỉ thấy mã nội bộ (ADR-003).
+- `collection_date`, `host`: như nộp lẻ.
+- `province`: mã đơn vị cấp tỉnh (`vn63:ha-noi`), hoặc tên tiếng Việt của tỉnh đúng như trong danh mục (so sau NFC, không phân biệt hoa thường). Tỉnh phải còn hiệu lực trong khoảng ngày lấy mẫu như nộp lẻ. Tên khớp nhiều tỉnh còn hiệu lực (năm 2025 có cả bộ 63 và bộ 34) thì báo `AMBIGUOUS_UNIT` và người nộp ghi mã.
+
+**Ghép.** Mỗi bản ghi FASTA ghép với dòng TSV cùng `name`. Tên lặp lại trong FASTA hay trong TSV (`DUPLICATE_NAME`), bản ghi không có dòng (`MISSING_METADATA`), dòng không có bản ghi (`MISSING_SEQUENCE`) là lỗi của chính các dòng đó.
+
+**Lỗi của cả lô** (422 `VALIDATION_ERROR`, không mẫu nào được lưu): file FASTA không đọc được (`NOT_FASTA`, `FASTA_TOO_LARGE`), quá 20 bản ghi (`TOO_MANY_SEQUENCES`), TSV quá cỡ (`METADATA_TOO_LARGE`), thiếu dòng tiêu đề hay thiếu cột bắt buộc (`MISSING_COLUMN`), không có dòng nào (`EMPTY_METADATA`). Mỗi lỗi có trường (`fasta` hay `metadata`), mã, và câu tiếng Anh không chép nội dung file.
+
+**Trần.** Lô được xét như một khối trước khi kiểm tra từng dòng, dưới khoá dòng tài khoản như nộp lẻ: số mẫu đang chờ cộng số bản ghi của lô không vượt 20 (429 `TOO_MANY_PENDING`), số mẫu đã nộp trong 24 giờ cộng số bản ghi không vượt 200 (429 `TOO_MANY_TODAY`). Plan ghi trần lô 50 chuỗi; trần đang chờ 20 làm lô lớn hơn 20 không bao giờ qua được, nên trần lô là 20. Bị 429 thì không mẫu nào được lưu.
+
+**Từng dòng.** Mỗi dòng qua đúng các phép kiểm tra của nộp lẻ (`check_submission`, `_unit_of`), rồi phép so chuỗi giống hệt (`identical_samples`, kể cả với các dòng trước của cùng lô). Dòng đạt thì được lưu và xếp job như nộp lẻ; dòng không đạt thì không lưu gì cho nó, và các dòng khác vẫn được lưu. Chuỗi giống hệt mà tên không có trong `allowIdentical` là dòng `identical`, kèm các mẫu giống hệt ở mức người nộp được phép biết (như 409 của nộp lẻ).
+
+**Kết quả** (201, kể cả khi không dòng nào đạt):
+
+```
+{ "items": [ { "name": "...", "status": "submitted" | "invalid" | "identical",
+               "submission": <như POST /api/submissions> | null,
+               "problems": [ { "field", "code", "message" } ],
+               "matches": [...], "matchCount": 0 } ],
+  "submitted": 18, "refused": 2 }
+```
+
+`items` theo thứ tự bản ghi FASTA, rồi tới các dòng TSV không có bản ghi. `field` của lỗi từng dòng là tên cột TSV (`name`, `collection_date`, `province`, `host`) hoặc `sequence`. Nhật ký ghi `sample_submitted` cho từng mẫu như nộp lẻ, và một dòng `batch_submitted` với số đạt và số bị từ chối.
+
+**Giao diện** (`#/submit`). Một công tắc "Một mẫu" / "Nhiều mẫu". Chế độ nhiều mẫu có hai ô chọn file (FASTA, TSV), một liên kết tải file TSV mẫu (tạo trên trình duyệt), và lời giải thích các cột. Sau khi gửi, trang liệt kê từng dòng: đã nộp (liên kết tới "Mẫu của tôi"), bị từ chối (lý do theo mã, như form lẻ), hay giống hệt (các mẫu giống hệt, và một nút nộp lại riêng những dòng đó với `allowIdentical` là đúng các tên ấy). Nộp lại chỉ gửi bản ghi FASTA và dòng TSV của các tên đó, nên các mẫu đã lưu không bị nộp lần hai.
+
+### Quyết định cho các chỗ đặc tả còn bỏ ngỏ
+
+Chốt sau pha 1 của reviewer (`do-dac/results/bang-chung/review-p36-pha1.txt`, mục 5, 6, 17, 21, 22, 53):
+
+- **Thứ tự xét:** đọc cả lô (422) → khoá dòng tài khoản và hai trần (429) → từng dòng. Trần cần số bản ghi, nên phải đọc FASTA trước. Trong một dòng: lỗi dữ liệu trước, chuỗi giống hệt sau (như nộp lẻ); dòng vừa sai vừa giống hệt là `invalid`, không kèm mẫu giống hệt.
+- **Lỗi database giữa chừng** (không phải lỗi dữ liệu): cả request bị huỷ (500), không dòng nào được lưu. Mọi dòng được kiểm tra xong mới ghi, nên lỗi dữ liệu không bao giờ để lại dòng ghi dở.
+- **Giới hạn cỡ** tính bằng ký tự như nộp lẻ (`MAX_FASTA_CHARS`), và được xét trước mọi việc đọc, băm hay truy vấn. Thân request vẫn chịu trần 4 MB chung của mọi request ghi.
+- **Tên:** so sau NFC và bỏ khoảng trắng hai đầu, phân biệt hoa thường (hai tên khác hoa thường là hai mẫu). Tên trống, ở FASTA hay ở TSV, là lỗi `INVALID_NAME` của dòng đó và không bao giờ được ghép. Tên lặp: mọi bản sao bị `DUPLICATE_NAME`, không bản nào được lưu.
+- **Cột lặp lại** trong dòng tiêu đề TSV: lỗi của cả lô `DUPLICATE_COLUMN`. Không đọc dấu nháy kiểu CSV; CR đứng một mình cũng là xuống dòng.
+- **`allowIdentical`:** tối đa 20 tên, mỗi tên tối đa 300 ký tự; tên không có trong lô bị bỏ qua. Dòng giống hệt một dòng trước của cùng lô thì `matches` nêu mẫu vừa lưu của dòng đó (mẫu của chính mình, có mã nội bộ).
+- **Trần theo ngày** tính mọi bản ghi của lô lúc xét; dòng bị từ chối không được lưu nên không bị đếm về sau.
+- **nginx:** không thêm vùng giới hạn riêng; như `POST /api/submissions`, giới hạn nằm ở ứng dụng (hai trần, khoá dòng).
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| B1 | Đọc FASTA nhiều bản ghi và TSV: tên bản ghi, cột theo tiêu đề (hoa thường, khoảng trắng, thứ tự, cột thừa), dòng trống; lỗi của cả lô có mã | pytest (hàm thuần) |
+| B2 | Ghép theo tên; tên lặp, bản ghi không dòng, dòng không bản ghi là lỗi của dòng | pytest |
+| B3 | Tỉnh theo mã hoặc tên; tên không khớp, khớp nhiều tỉnh, tỉnh hết hiệu lực vào ngày lấy mẫu | pytest |
+| B4 | Lô có dòng hỏng: dòng đạt được lưu kèm job, dòng hỏng không để lại gì (mẫu, chuỗi, job, nhật ký); kết quả đúng thứ tự | pytest |
+| B5 | Trần: đang chờ + lô > 20 hay 24 giờ + lô > 200 thì 429 và không lưu gì; lô 21 bản ghi bị 422 | pytest |
+| B6 | Chuỗi giống hệt: với mẫu đã có và giữa hai dòng của cùng lô; `allowIdentical` chỉ cho đúng các tên được nêu; chỉ lộ mẫu người nộp được phép biết | pytest |
+| B7 | Cần đăng nhập, `X-Requested-With` như mọi request ghi; mẫu lưu đúng người nộp | pytest |
+| B8 | Giao diện: đọc kết quả, dựng lại FASTA và TSV cho riêng các dòng giống hệt, lời báo theo mã | vitest |
+| B9 | Trên stack thật: nộp lô ba chuỗi (một hỏng) thấy hai mẫu ở "Mẫu của tôi" và lý do của dòng hỏng; nộp lại cả lô thì hai dòng giống hệt, xác nhận thì chỉ hai dòng đó được nộp | e2e `submission.spec.ts` |
+| B10 | Mutation check; ảnh 1280/390 px; reviewer hai pha; mọi bộ test qua | `mutants_p36.py`; `do-dac/results/P36-nop-nhieu/`; `review-p36-pha{1,2}.txt` |
+
+### Kết quả (2026-10-27)
+
+| # | Kết quả |
+|---|---|
+| B1–B3 | Đạt (pytest: `test_submission_validate.py` phần Phase 36, `test_submissions_api.py`) |
+| B4–B7 | Đạt (pytest), kể cả hai lô gửi cùng lúc qua session thật (`test_submissions_commit.py`): đúng một 201 và một 429 |
+| B8 | Đạt (`src/submit/batch.test.ts`) |
+| B9 | Đạt trên stack thật, qua vite preview và qua nginx: lô ba dòng (một hỏng) cho hai mẫu; gửi lại cả lô thì hai dòng giống hệt, không mẫu nào thêm; xác nhận thì đúng hai mẫu nữa (tổng 4); bấm đúp chỉ gửi một lô |
+| B10 | Mutation 28/28 bị bắt; ảnh ở `do-dac/results/P36-nop-nhieu/anh/`, không tràn ngang ở 390 px; reviewer hai pha chấp nhận, không có phát hiện mức cao hay trung bình |
+
+Kiểm chứng (Git Bash): pytest api 1.209 passed / 15 skipped, worker 1.224 passed; `ruff check`, `ruff format --check` sạch; `npm test` 570 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 89 passed; `npm run e2e:web` 97 passed. Mutation: `do-dac/scripts/mutation/mutants_p36.py` (danh sách `mutants_p36_list.py`, kiểm biên dịch `kiem_bien_dich_p36.py`), kết quả `do-dac/results/bang-chung/evidence-p36-mutation-cuoi.txt`.
+
+### Review độc lập (2026-10-27)
+
+Pha 1 (`review-p36-pha1.txt`) viết 53 điểm cần kiểm khi chỉ có đặc tả. Các chỗ đặc tả còn bỏ ngỏ được chốt ở mục "Quyết định" phía trên trước khi viết mã. Pha 2 (`review-p36-pha2.txt`) đối chiếu patch với danh sách đó: 45 điểm đạt, 0 hỏng, 8 cần chạy thật để xác định (đã chạy: e2e, ảnh, mutation). Bốn phát hiện mức thấp:
+
+1. Bấm đúp nút nộp gửi hai lô (đọc file chạy trước khi nút bị khoá). Có test e2e hỏng trước (2 request), đã sửa: nút khoá ngay khi bấm, cộng khoá bằng `ref`.
+2. Lô toàn dòng hỏng không tốn lượt nào của hai trần; nộp lẻ cũng vậy. Không sửa ở phase này, ghi vào "Chưa làm".
+3. Định nghĩa khoảng trắng của JS và Python khác nhau ở vài ký tự điều khiển. Tên chứa chúng đã bị phép kiểm tên từ chối, nên không sửa.
+4. Ngày sai thì không xét tỉnh. Thêm test ghim hành vi này; không đổi mã.
+
+Thiếu bằng chứng đã bổ sung: mutant L06 cho thấy test hai lô cùng lúc tự bắt được việc bỏ khoá dòng tài khoản.
+
+### Điều cần biết
+
+- Trần đếm mọi bản ghi của lô lúc xét, kể cả bản ghi sẽ bị từ chối. Mutant "đếm dòng metadata thay bản ghi" chỉ bị bắt sau khi test có một lô với số bản ghi khác số dòng metadata.
+- Phép so chuỗi giống hệt giữa các dòng của cùng lô có được là nhờ autoflush: dòng vừa lưu được flush trước truy vấn của dòng sau. Không có mutant một dòng cho việc này; test `sinh-doi-2` kiểm hành vi.
+- Lỗi database giữa chừng huỷ cả request (một transaction, commit sau vòng lặp). Không có test riêng; reviewer xác nhận bằng cách đọc mã.
+- Phía trình duyệt dựng lại file cho lần nộp lại bằng `\S`, `trim` của JS; server dùng của Python. Hai định nghĩa khác nhau ở U+0085, U+001C–U+001F, U+FEFF, nhưng tên có các ký tự này đã bị từ chối.
+- Khi viết test: công cụ ghi file đã đổi chuỗi escape `\uXXXX` thành ký tự thật (BOM, dấu tổ hợp, U+202E). Các file của phase đã được kiểm và đổi lại thành escape.
+
 ## Chưa làm
 
-- Nộp nhiều chuỗi một lần.
+- ~~Nộp nhiều chuỗi một lần.~~ *Làm ở Phase 36.*
+- Giới hạn tần suất cho request ghi bị từ chối: lần nộp (lẻ hay theo lô) có mọi dòng hỏng, hay bị hỏi lại vì chuỗi giống hệt, không tốn lượt nào của hai trần. Một lô thử được 20 hash với dữ liệu công khai mỗi request (review P36, phát hiện 2). Bị chặn bởi trần thân 4 MB và trần 20 bản ghi.
 - ~~Tip tạm trên bản đồ: bản đồ chỉ đếm tip của build.~~ *Làm ở Phase 34.*
 - ~~Lọc tip tạm theo thuộc tính (tỉnh, vật chủ, genotype).~~ *Làm ở Phase 34, cho mọi cột hệ thống biết giá trị.*
 - Phát hiện nộp trùng: hai lần nộp cùng một chuỗi thành hai mẫu. *Sau mốc M7: hệ thống báo chuỗi giống hệt và hỏi lại, xem mục "Báo chuỗi giống hệt khi nộp".*

@@ -6,9 +6,11 @@ Các hàm ở đây chỉ flush; bên gọi (API) quyết định lúc commit.
 import datetime as dt
 import hashlib
 import re
+import unicodedata
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import suppress
+from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from sqlalchemy import false, func, or_, select
@@ -36,13 +38,18 @@ from app.models import (
 )
 from app.pathogens import get_pathogen
 from app.submissions.validate import (
+    CleanSubmission,
     CollectionDate,
     InvalidSubmission,
     Problem,
     SequenceLimits,
+    batch_name,
     check_metadata,
     check_submission,
     clean_collection_date,
+    pair_batch,
+    read_fasta_records,
+    read_metadata,
 )
 
 PATHOGEN = "dengue"
@@ -122,14 +129,47 @@ def _unit_of(session: Session, code: str, date: CollectionDate | None) -> AdminU
     unit = session.get(AdminUnit, code) if _UNIT_CODE.fullmatch(code) else None
     if unit is None or unit.level != UnitLevel.PROVINCE.value:
         raise InvalidSubmission([Problem("unitCode", "UNKNOWN_UNIT", "No province with this code")])
-    if date is not None:
-        started = unit.valid_from is None or unit.valid_from <= date.last
-        ended = unit.valid_to is not None and unit.valid_to < date.first
-        if not started or ended:
-            raise InvalidSubmission(
-                [Problem("unitCode", "UNIT_NOT_VALID_ON_DATE", "This province did not exist on the collection date")]
-            )
+    if date is not None and not _valid_on(unit, date):
+        raise InvalidSubmission(
+            [Problem("unitCode", "UNIT_NOT_VALID_ON_DATE", "This province did not exist on the collection date")]
+        )
     return unit
+
+
+def _valid_on(unit: AdminUnit, date: CollectionDate) -> bool:
+    """Tỉnh tồn tại vào một lúc nào đó trong khoảng ngày lấy mẫu."""
+    started = unit.valid_from is None or unit.valid_from <= date.last
+    ended = unit.valid_to is not None and unit.valid_to < date.first
+    return started and not ended
+
+
+def _province_named(
+    session: Session, value: str, date: CollectionDate | None, provinces: Sequence[AdminUnit]
+) -> AdminUnit:
+    """Tỉnh theo mã (như form) hoặc theo tên tiếng Việt đúng như trong danh mục (NFC, không phân biệt hoa thường).
+
+    Tên khớp nhiều tỉnh còn hiệu lực trong khoảng ngày lấy mẫu (năm 2025 có cả bộ 63 và bộ 34) thì không đoán: người
+    nộp phải ghi mã. Ngày sai thì không xét hiệu lực, để lời báo chỉ nói về ngày.
+    """
+    text = value.strip()
+    if _UNIT_CODE.fullmatch(text):
+        return _unit_of(session, text, date)
+    key = unicodedata.normalize("NFC", text).casefold()
+    named = [unit for unit in provinces if unicodedata.normalize("NFC", unit.name_vi).casefold() == key]
+    if not named:
+        raise InvalidSubmission([Problem("unitCode", "UNKNOWN_UNIT", "No province with this code or name")])
+    if date is None:
+        return named[0]
+    valid = [unit for unit in named if _valid_on(unit, date)]
+    if not valid:
+        raise InvalidSubmission(
+            [Problem("unitCode", "UNIT_NOT_VALID_ON_DATE", "This province did not exist on the collection date")]
+        )
+    if len(valid) > 1:
+        raise InvalidSubmission(
+            [Problem("unitCode", "AMBIGUOUS_UNIT", "More than one province had this name then; give its code")]
+        )
+    return valid[0]
 
 
 def identical_samples(session: Session, user: AppUser, sha256: str) -> tuple[list[dict[str, Any]], int]:
@@ -162,9 +202,18 @@ def identical_samples(session: Session, user: AppUser, sha256: str) -> tuple[lis
 
 
 def _checked_with_unit(
-    session: Session, check: Callable[[], _Checked], *, collection_date: str, unit_code: str, today: dt.date
+    session: Session,
+    check: Callable[[], _Checked],
+    *,
+    collection_date: str,
+    unit_code: str,
+    today: dt.date,
+    unit_of: Callable[[str, CollectionDate | None], AdminUnit] | None = None,
 ) -> tuple[_Checked, AdminUnit]:
-    """Chạy phép kiểm tra các trường rồi xét tỉnh; ném `InvalidSubmission` kèm mọi lỗi của cả hai."""
+    """Chạy phép kiểm tra các trường rồi xét tỉnh; ném `InvalidSubmission` kèm mọi lỗi của cả hai.
+
+    `unit_of` tìm tỉnh từ thứ người nộp ghi; mặc định là theo mã (form).
+    """
     problems: list[Problem] = []
     cleaned = unit = None
     try:
@@ -177,7 +226,7 @@ def _checked_with_unit(
         with suppress(InvalidSubmission):
             date = clean_collection_date(collection_date, today=today)
     try:
-        unit = _unit_of(session, unit_code, date)
+        unit = unit_of(unit_code, date) if unit_of else _unit_of(session, unit_code, date)
     except InvalidSubmission as error:
         problems.extend(error.problems)
     if problems or cleaned is None or unit is None:
@@ -202,27 +251,7 @@ def submit(
     Ném `InvalidSubmission` kèm mọi lỗi tìm được, `TooManyPending`, `TooManyToday`, hoặc `IdenticalSequence` khi chuỗi
     giống hệt một mẫu đã có và người nộp chưa xác nhận (`allow_identical`); khi đó chưa có gì được ghi.
     """
-    # Khoá dòng của tài khoản cho tới khi request này commit hoặc bị huỷ: các request cùng lúc của một người lần
-    # lượt đếm rồi ghi, nên không cùng lọt qua hai trần bên dưới.
-    session.execute(select(AppUser.id).where(AppUser.id == user.id).with_for_update())
-    # Đang chờ là có job còn trong hàng đợi hoặc đang chạy, không phải là mẫu chưa có kết luận: job hỏng không tự
-    # chạy lại và mẫu của nó ở lại trạng thái `received`, nên đếm theo trạng thái mẫu thì vài sự cố của worker đủ
-    # khoá một phòng xét nghiệm vĩnh viễn.
-    pending = session.scalar(
-        select(func.count())
-        .select_from(Submission)
-        .join(Job, Job.id == Submission.job_id)
-        .where(Submission.submitter_id == user.id, Job.status.in_(_WAITING))
-    )
-    if (pending or 0) >= MAX_PENDING:
-        raise TooManyPending(f"{pending} submissions are still being checked")
-    recent = session.scalar(
-        select(func.count())
-        .select_from(Submission)
-        .where(Submission.submitter_id == user.id, Submission.created_at > func.now() - _DAY)
-    )
-    if (recent or 0) >= MAX_PER_DAY:
-        raise TooManyToday(f"{recent} submissions in the last 24 hours")
+    _hold_limits(session, user, 1)
 
     cleaned, unit = _checked_with_unit(
         session,
@@ -238,12 +267,45 @@ def submit(
         unit_code=unit_code,
         today=today,
     )
-    # Hai lần nộp cùng lúc của một tài khoản đi lần lượt nhờ khoá ở trên, nên lần sau thấy mẫu của lần trước.
+    # Hai lần nộp cùng lúc của một tài khoản đi lần lượt nhờ khoá ở `_hold_limits`, nên lần sau thấy mẫu của lần trước.
     sha256 = hashlib.sha256(cleaned.sequence.encode("ascii")).hexdigest()
     matches, identical_to = identical_samples(session, user, sha256)
     if identical_to and not allow_identical:
         raise IdenticalSequence(matches, identical_to)
+    return _store(session, user, cleaned, unit, sha256, identical_to)
 
+
+def _hold_limits(session: Session, user: AppUser, count: int) -> None:
+    """Khoá dòng tài khoản rồi xét hai trần cho `count` mẫu sắp nộp; ném `TooManyPending` hoặc `TooManyToday`.
+
+    Khoá giữ tới khi request commit hoặc bị huỷ: các request cùng lúc của một người lần lượt đếm rồi ghi, nên không
+    cùng lọt qua hai trần.
+    """
+    session.execute(select(AppUser.id).where(AppUser.id == user.id).with_for_update())
+    # Đang chờ là có job còn trong hàng đợi hoặc đang chạy, không phải là mẫu chưa có kết luận: job hỏng không tự
+    # chạy lại và mẫu của nó ở lại trạng thái `received`, nên đếm theo trạng thái mẫu thì vài sự cố của worker đủ
+    # khoá một phòng xét nghiệm vĩnh viễn.
+    pending = session.scalar(
+        select(func.count())
+        .select_from(Submission)
+        .join(Job, Job.id == Submission.job_id)
+        .where(Submission.submitter_id == user.id, Job.status.in_(_WAITING))
+    )
+    if (pending or 0) + count > MAX_PENDING:
+        raise TooManyPending(f"{pending} submissions are still being checked")
+    recent = session.scalar(
+        select(func.count())
+        .select_from(Submission)
+        .where(Submission.submitter_id == user.id, Submission.created_at > func.now() - _DAY)
+    )
+    if (recent or 0) + count > MAX_PER_DAY:
+        raise TooManyToday(f"{recent} submissions in the last 24 hours")
+
+
+def _store(
+    session: Session, user: AppUser, cleaned: CleanSubmission, unit: AdminUnit, sha256: str, identical_to: int
+) -> Sample:
+    """Lưu một mẫu đã qua kiểm tra ở trạng thái `received`, kèm chuỗi, lần nộp, job kiểm tra và dòng nhật ký."""
     sample = Sample(
         display_name=cleaned.display_name,
         pathogen=PATHOGEN,
@@ -278,6 +340,113 @@ def submit(
     record(session, user.id, "sample_submitted", f"sample:{sample.internal_id}", **noted)
     session.flush()
     return sample
+
+
+# Tên trường của nộp lẻ thành tên cột của file metadata, để lỗi của một dòng chỉ đúng ô cần sửa.
+_BATCH_FIELDS = {
+    "displayName": "name",
+    "collectionDate": "collection_date",
+    "unitCode": "province",
+    "host": "host",
+    "fasta": "sequence",
+}
+
+
+@dataclass
+class BatchItem:
+    """Kết quả của một dòng trong lô: `submitted` (kèm mẫu), `invalid` (kèm lỗi) hay `identical` (kèm mẫu giống hệt)."""
+
+    name: str
+    status: str
+    sample: Sample | None = None
+    problems: list[Problem] = field(default_factory=list)
+    matches: list[dict[str, Any]] = field(default_factory=list)
+    match_count: int = 0
+
+
+def submit_batch(
+    session: Session,
+    user: AppUser,
+    *,
+    fasta: str,
+    metadata: str,
+    today: dt.date,
+    allow_identical: Collection[str] = (),
+) -> list[BatchItem]:
+    """Nộp nhiều mẫu một lần: mỗi dòng đạt thành một mẫu với job kiểm tra riêng, đúng như nộp lẻ. Chỉ flush.
+
+    Ném `InvalidSubmission` khi cả lô không đọc được, `TooManyPending` hay `TooManyToday` khi cả lô (tính mọi bản ghi)
+    vượt trần; khi đó chưa có gì được ghi. Dòng không đạt không để lại gì, và không chặn các dòng khác.
+    """
+    problems: list[Problem] = []
+    records = rows = None
+    try:
+        records = read_fasta_records(fasta)
+    except InvalidSubmission as error:
+        problems.extend(error.problems)
+    try:
+        rows = read_metadata(metadata)
+    except InvalidSubmission as error:
+        problems.extend(error.problems)
+    if problems or records is None or rows is None:
+        raise InvalidSubmission(problems)
+
+    _hold_limits(session, user, len(records))
+    allowed = {batch_name(name) for name in allow_identical}
+    provinces = session.scalars(select(AdminUnit).where(AdminUnit.level == UnitLevel.PROVINCE.value)).all()
+    limits = sequence_limits()
+    items: list[BatchItem] = []
+    for paired in pair_batch(records, rows):
+        if paired.problems or paired.record is None or paired.row is None:
+            items.append(BatchItem(paired.name, "invalid", problems=paired.problems))
+            continue
+        try:
+            cleaned, unit = _checked_row(session, paired.name, paired.record.text, paired.row, limits, today, provinces)
+        except InvalidSubmission as error:
+            moved = [Problem(_BATCH_FIELDS.get(one.field, one.field), one.code, one.message) for one in error.problems]
+            items.append(BatchItem(paired.name, "invalid", problems=moved))
+            continue
+        # Các dòng trước của lô đã được flush, nên một dòng giống hệt dòng trước của chính lô cũng được hỏi lại.
+        sha256 = hashlib.sha256(cleaned.sequence.encode("ascii")).hexdigest()
+        matches, identical_to = identical_samples(session, user, sha256)
+        if identical_to and paired.name not in allowed:
+            items.append(BatchItem(paired.name, "identical", matches=matches, match_count=identical_to))
+            continue
+        items.append(
+            BatchItem(paired.name, "submitted", sample=_store(session, user, cleaned, unit, sha256, identical_to))
+        )
+
+    submitted = sum(item.status == "submitted" for item in items)
+    record(session, user.id, "batch_submitted", f"user:{user.id}", submitted=submitted, refused=len(items) - submitted)
+    session.flush()
+    return items
+
+
+def _checked_row(
+    session: Session,
+    name: str,
+    fasta: str,
+    row: dict[str, str],
+    limits: SequenceLimits,
+    today: dt.date,
+    provinces: Sequence[AdminUnit],
+) -> tuple[CleanSubmission, AdminUnit]:
+    """Một dòng của lô qua đúng các phép kiểm tra của nộp lẻ; tỉnh theo mã hoặc theo tên."""
+    return _checked_with_unit(
+        session,
+        lambda: check_submission(
+            display_name=name,
+            collection_date=row["collection_date"],
+            host=row["host"] or None,
+            fasta=fasta,
+            limits=limits,
+            today=today,
+        ),
+        collection_date=row["collection_date"],
+        unit_code=row["province"],
+        today=today,
+        unit_of=lambda value, date: _province_named(session, value, date, provinces),
+    )
 
 
 def edit(

@@ -1,3 +1,4 @@
+import type { IdenticalSample } from "./submit/form";
 import type { ProvisionalTip } from "./tree/provisional";
 
 /** Các lời gọi tới API của backend. Kiểu dữ liệu theo hợp đồng trong các file `schemas.py` và `api.py` của backend. */
@@ -231,6 +232,37 @@ export interface SubmissionPage {
  */
 export function submitSample(input: SubmissionInput, { allowIdentical = false } = {}): Promise<Submission> {
   return send<Submission>("POST", "/api/submissions", allowIdentical ? { ...input, allowIdentical } : input);
+}
+
+/** Kết quả của một dòng trong lô (`POST /api/submissions/batch`). */
+export interface BatchItem {
+  name: string;
+  status: "submitted" | "invalid" | "identical";
+  /** Chỉ với dòng đã nộp. */
+  submission: Submission | null;
+  /** Lỗi theo cột của file metadata (`sequence` cho chuỗi). */
+  problems: { field: string; code: string; message: string }[];
+  /** Chỉ với dòng giống hệt: các mẫu có cùng chuỗi, như lời hỏi lại 409 của nộp lẻ. */
+  matches: IdenticalSample[];
+  matchCount: number;
+}
+
+export interface BatchResult {
+  items: BatchItem[];
+  submitted: number;
+  refused: number;
+}
+
+/** Nộp nhiều mẫu một lần; `allowIdentical` là tên các dòng người nộp đã xác nhận là mẫu khác dù chuỗi giống hệt. */
+export function submitBatch(
+  input: { fasta: string; metadata: string },
+  allowIdentical: readonly string[] = [],
+): Promise<BatchResult> {
+  return send<BatchResult>(
+    "POST",
+    "/api/submissions/batch",
+    allowIdentical.length > 0 ? { ...input, allowIdentical } : input,
+  );
 }
 
 /** Thứ form sửa mẫu gửi đi: các trường người nộp khai, không có chuỗi. */

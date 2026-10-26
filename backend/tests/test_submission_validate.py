@@ -4,13 +4,18 @@ import unicodedata
 import pytest
 
 from app.submissions.validate import (
+    MAX_BATCH,
     MAX_FASTA_CHARS,
+    MAX_METADATA_CHARS,
     InvalidSubmission,
     SequenceLimits,
     check_submission,
     clean_collection_date,
     clean_host,
     clean_name,
+    pair_batch,
+    read_fasta_records,
+    read_metadata,
     read_single_fasta,
 )
 
@@ -271,3 +276,168 @@ def test_every_problem_is_reported_at_once_so_the_form_can_show_them_together():
         ("host", "INVALID_HOST"),
         ("fasta", "NOT_FASTA"),
     ]
+
+
+# --- Nộp nhiều chuỗi (Phase 36) ---
+
+
+def batch_problems(call, *args) -> list[tuple[str, str]]:
+    with pytest.raises(InvalidSubmission) as caught:
+        call(*args)
+    return [(one.field, one.code) for one in caught.value.problems]
+
+
+def test_each_record_of_a_fasta_file_is_named_by_the_first_word_of_its_header():
+    records = read_fasta_records(
+        "\ufeff\r\n>Hà_Nội/01/2024 phần mô tả\r\nACGT\r\nACGT\r\n>mau-2\nTTTT\n\n>mau-3\tghi chú\nGG\n"
+    )
+
+    assert [record.name for record in records] == ["Hà_Nội/01/2024", "mau-2", "mau-3"]
+    # Mỗi bản ghi đứng riêng như một file một bản ghi, để qua đúng phép kiểm tra của nộp lẻ.
+    assert read_single_fasta(records[0].text, SequenceLimits(min_length=8, max_length=8)) == "ACGTACGT"
+    assert ">" not in records[1].text.split("\n", 1)[1]
+
+
+def test_a_record_with_no_name_keeps_an_empty_name():
+    # Tên trống bị bắt ở bước kiểm tra tên của dòng đó, không làm hỏng cả lô.
+    assert [record.name for record in read_fasta_records(">\nACGT\n> \nACGT\n")] == ["", ""]
+
+
+@pytest.mark.parametrize("text", ["", "   \n", "ACGT\n>mau\nACGT\n"])
+def test_a_batch_file_that_does_not_start_with_a_header_is_not_fasta(text):
+    assert batch_problems(read_fasta_records, text) == [("fasta", "NOT_FASTA")]
+
+
+def test_a_batch_holds_at_most_twenty_records():
+    twenty = "".join(f">mau-{number}\nACGT\n" for number in range(MAX_BATCH))
+    assert len(read_fasta_records(twenty)) == MAX_BATCH
+
+    assert batch_problems(read_fasta_records, twenty + ">mau-thua\nACGT\n") == [("fasta", "TOO_MANY_SEQUENCES")]
+
+
+def test_a_batch_file_over_the_size_limit_is_refused_before_it_is_read():
+    assert batch_problems(read_fasta_records, ">a\n" + "A" * MAX_FASTA_CHARS) == [("fasta", "FASTA_TOO_LARGE")]
+
+
+def test_the_metadata_columns_are_found_by_their_header_in_any_order_and_case():
+    rows = read_metadata(
+        "\ufeff Province \tHOST\tcollection_date\tghi chú\tName\r\n"
+        "vn63:ha-noi\tHomo sapiens\t2024-01-15\tbỏ qua\tHà_Nội/01/2024\r\n"
+        "\r\n"
+        "Đà Nẵng\t\t2024\n"
+        "\t\t\t\t\n"
+    )
+
+    assert rows == [
+        {"name": "Hà_Nội/01/2024", "collection_date": "2024-01-15", "province": "vn63:ha-noi", "host": "Homo sapiens"},
+        # Ô thiếu ở cuối dòng là ô trống.
+        {"name": "", "collection_date": "2024", "province": "Đà Nẵng", "host": ""},
+    ]
+
+
+def test_the_metadata_without_host_column_has_no_host():
+    assert read_metadata("name\tcollection_date\tprovince\nmau\t2024\tvn63:ha-noi\n") == [
+        {"name": "mau", "collection_date": "2024", "province": "vn63:ha-noi", "host": ""}
+    ]
+
+
+def test_metadata_missing_a_required_column_names_none_of_the_file():
+    found = batch_problems(read_metadata, "name\tprovince\nbí mật\tvn63:ha-noi\n")
+
+    assert found == [("metadata", "MISSING_COLUMN")]
+    with pytest.raises(InvalidSubmission) as caught:
+        read_metadata("name\tprovince\nbí mật\tvn63:ha-noi\n")
+    assert "collection_date" in str(caught.value) and "bí mật" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "text", ["", "\n\n", "name\tcollection_date\tprovince\n", "name\tcollection_date\tprovince\n\t\t\n"]
+)
+def test_metadata_with_no_row_is_refused(text):
+    assert batch_problems(read_metadata, text) == [
+        ("metadata", "MISSING_COLUMN" if not text.strip() else "EMPTY_METADATA")
+    ]
+
+
+def test_metadata_over_its_size_limit_is_refused():
+    big = "name\tcollection_date\tprovince\n" + "x" * MAX_METADATA_CHARS
+    assert batch_problems(read_metadata, big) == [("metadata", "METADATA_TOO_LARGE")]
+
+
+def test_records_and_rows_are_paired_by_name_and_what_does_not_pair_is_a_problem_of_that_row():
+    records = read_fasta_records(">a\nACGT\n>b\nACGT\n>b\nACGT\n>c\nACGT\n>Ha\u0300\nACGT\n")
+    rows = read_metadata(
+        "name\tcollection_date\tprovince\n"
+        "a\t2024\tx\nc\t2024\tx\nc\t2024\tx\nd\t2024\tx\n"
+        # Tên gõ dạng dựng sẵn vẫn khớp tên trong FASTA gõ dạng tổ hợp.
+        "H\u00e0\t2024\tx\n"
+    )
+
+    paired = pair_batch(records, rows)
+
+    assert [
+        (one.name, one.record is not None, one.row is not None, [p.code for p in one.problems]) for one in paired
+    ] == [
+        ("a", True, True, []),
+        ("b", True, False, ["DUPLICATE_NAME"]),
+        ("b", True, False, ["DUPLICATE_NAME"]),
+        ("c", True, True, ["DUPLICATE_NAME"]),
+        ("H\u00e0", True, True, []),
+        ("d", False, True, ["MISSING_SEQUENCE"]),
+    ]
+    assert {problem.field for one in paired for problem in one.problems} == {"name"}
+
+
+def test_a_record_with_no_row_is_missing_its_metadata():
+    paired = pair_batch(
+        read_fasta_records(">a\nACGT\n"), read_metadata("name\tcollection_date\tprovince\nb\t2024\tx\n")
+    )
+
+    assert [(one.name, [p.code for p in one.problems]) for one in paired] == [
+        ("a", ["MISSING_METADATA"]),
+        ("b", ["MISSING_SEQUENCE"]),
+    ]
+
+
+def test_an_empty_name_is_never_paired_and_is_a_problem_of_its_own_row():
+    paired = pair_batch(
+        read_fasta_records(">\nACGT\n> mô tả\nACGT\n"),
+        read_metadata("name\tcollection_date\tprovince\n\t2024\tx\n"),
+    )
+
+    assert [
+        (one.name, one.record is not None, one.row is not None, [p.code for p in one.problems]) for one in paired
+    ] == [
+        ("", True, False, ["INVALID_NAME"]),
+        ("", True, False, ["INVALID_NAME"]),
+        ("", False, True, ["INVALID_NAME"]),
+    ]
+
+
+def test_a_name_with_spaces_around_it_in_the_metadata_still_pairs():
+    paired = pair_batch(
+        read_fasta_records(">A1\nACGT\n"), read_metadata("name\tcollection_date\tprovince\n  A1 \t2024\tx\n")
+    )
+
+    assert [(one.name, [p.code for p in one.problems]) for one in paired] == [("A1", [])]
+
+
+def test_names_that_differ_only_in_case_are_two_samples():
+    paired = pair_batch(
+        read_fasta_records(">a1\nACGT\n>A1\nACGT\n"),
+        read_metadata("name\tcollection_date\tprovince\na1\t2024\tx\nA1\t2024\tx\n"),
+    )
+
+    assert [(one.name, [p.code for p in one.problems]) for one in paired] == [("a1", []), ("A1", [])]
+
+
+def test_a_column_named_twice_in_the_header_is_refused():
+    assert batch_problems(read_metadata, "name\tcollection_date\tprovince\tNAME\na\t2024\tx\tb\n") == [
+        ("metadata", "DUPLICATE_COLUMN")
+    ]
+
+
+def test_old_mac_line_breaks_and_quotes_are_read_as_they_are():
+    rows = read_metadata('name\tcollection_date\tprovince\r"a"\t2024\tx\r')
+
+    assert rows == [{"name": '"a"', "collection_date": "2024", "province": "x", "host": ""}]

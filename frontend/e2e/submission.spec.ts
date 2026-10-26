@@ -423,3 +423,71 @@ test("an administrator sees the sample of a lab but cannot correct it", async ({
     "tên do admin đặt",
   );
 });
+
+test("a lab submits several genomes at once, and sending the batch again submits only what it confirms (B9)", async ({
+  page,
+}) => {
+  // Hai genome thật đổi một base, để chưa trùng mẫu nào; một dòng hỏng (chuỗi quá ngắn).
+  const [, first, second] = genomesOutsideBuild(SLUG, 3);
+  const changed = (sequence: string) =>
+    sequence.slice(0, 100) + (sequence[100] === "A" ? "C" : "A") + sequence.slice(101);
+  const names = ["Lô/01/2024", "Lô/02/2024", "Lô/hỏng"];
+  const fasta = `>${names[0]} ghi chú\n${changed(first.sequence)}\n>${names[1]}\n${changed(second.sequence)}\n>${names[2]}\nACGT\n`;
+  const metadata = [
+    "name\tcollection_date\tprovince\thost",
+    `${names[0]}\t${first.date}\tHà Nội\tHomo sapiens`,
+    `${names[1]}\t${second.date}\tvn63:da-nang\t`,
+    `${names[2]}\t${first.date}\tHà Nội\t`,
+  ].join("\n");
+  const mine = async () =>
+    (await (await page.request.get("/api/submissions?limit=200")).json()).items.filter(
+      (item: { displayName: string }) => item.displayName.startsWith("Lô/"),
+    ).length;
+
+  await logIn(page, lab);
+  const send = async () => {
+    await page.goto("/#/submit");
+    await page.getByLabel("Nhiều mẫu").check();
+    await page.getByLabel("File FASTA (nhiều genome)").setInputFiles(fastaFile("lo.fasta", fasta));
+    await page.getByLabel("File TSV thông tin mẫu").setInputFiles(fastaFile("lo.tsv", metadata));
+    await page.getByRole("button", { name: "Nộp các mẫu" }).click();
+  };
+  const result = page.locator(".batch-result");
+  const row = (name: string) => result.locator(".batch-result__item").filter({ hasText: name });
+
+  await send();
+  await expect(result.getByRole("heading")).toHaveText("Đã nộp 2 mẫu, 1 dòng chưa nộp được.");
+  await expect(row(names[0])).toHaveAttribute("data-status", "submitted");
+  await expect(row(names[2])).toHaveAttribute("data-status", "invalid");
+  await expect(row(names[2])).toContainText("Chuỗi quá ngắn");
+  expect(await mine()).toBe(2);
+  await result.getByRole("link", { name: /Mẫu của tôi/ }).click();
+  await expect(page.getByRole("row", { name: /Lô\/02\/2024/ })).toContainText("Đà Nẵng");
+
+  // Gửi lại cả lô: hai dòng đã nộp giờ giống hệt mẫu của chính mình và chưa được nộp lần hai.
+  await send();
+  await expect(result.getByRole("heading")).toHaveText("Đã nộp 0 mẫu, 3 dòng chưa nộp được.");
+  await expect(row(names[1])).toHaveAttribute("data-status", "identical");
+  await expect(row(names[1])).toContainText("mẫu bạn đã nộp");
+  expect(await mine()).toBe(2);
+
+  // Xác nhận: chỉ hai dòng giống hệt được gửi lại; dòng hỏng thì không.
+  await result.getByRole("button", { name: "Vẫn nộp 2 mẫu có chuỗi giống hệt" }).click();
+  await expect(result.getByRole("heading")).toHaveText("Đã nộp 2 mẫu, 1 dòng chưa nộp được.");
+  await expect(result.getByRole("button", { name: /Vẫn nộp/ })).toHaveCount(0);
+  expect(await mine()).toBe(4);
+
+  // Bấm đúp nút nộp chỉ gửi một lô: nút bị khoá ngay từ lúc đọc file, trước lần gửi đầu.
+  let posted = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/api/submissions/batch")) posted++;
+  });
+  await page.goto("/#/submit");
+  await page.getByLabel("Nhiều mẫu").check();
+  await page.getByLabel("File FASTA (nhiều genome)").setInputFiles(fastaFile("lo.fasta", fasta));
+  await page.getByLabel("File TSV thông tin mẫu").setInputFiles(fastaFile("lo.tsv", metadata));
+  await page.getByRole("button", { name: "Nộp các mẫu" }).dblclick();
+  await expect(result.getByRole("heading")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nộp các mẫu" })).toBeEnabled();
+  expect(posted).toBe(1);
+});

@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, submitSample } from "../api";
 import type { MessageKey } from "../i18n";
 import { useAuth } from "../state/auth";
+import { BatchSubmit } from "./BatchSubmit";
+import { Choice } from "./Choice";
 import { useT } from "../state/store";
 import { useSubmissions } from "../state/submissions";
 import {
@@ -20,9 +22,43 @@ type Problems = Partial<Record<Field, MessageKey>>;
 
 const FIELDS: readonly Field[] = [...METADATA_FIELDS, "fasta"];
 
+/** Trang nộp mẫu: một mẫu qua form, hoặc nhiều mẫu qua một file FASTA và một file metadata (Phase 36). */
 export function SubmitPage() {
   const t = useT();
   const user = useAuth((state) => state.user);
+  const [mode, setMode] = useState<"one" | "many">("one");
+
+  if (user === undefined) return <main className="page" />;
+  if (user === null) {
+    return (
+      <main className="page">
+        <h1>{t("submitSample")}</h1>
+        <p>
+          {t("submitNeedsLogin")} <a href="#/login">{t("logIn")}</a>
+        </p>
+      </main>
+    );
+  }
+  return (
+    <main className="page">
+      <h1>{t("submitSample")}</h1>
+      <Choice<"one" | "many">
+        legend={t("submitMode")}
+        value={mode}
+        options={[
+          ["one", t("submitOne")],
+          ["many", t("submitMany")],
+        ]}
+        onChange={setMode}
+      />
+      {/* Mỗi chế độ giữ trạng thái riêng: đổi chế độ là bỏ file, lời báo và lời hỏi lại của chế độ kia. */}
+      {mode === "one" ? <SingleSubmit key="one" /> : <BatchSubmit key="many" />}
+    </main>
+  );
+}
+
+function SingleSubmit() {
+  const t = useT();
   const setJustSubmitted = useSubmissions((state) => state.setJustSubmitted);
   const fields = useSampleFields();
   const [file, setFile] = useState<File | null>(null);
@@ -47,18 +83,6 @@ export function SubmitPage() {
   useEffect(() => {
     if (identical) question.current?.focus();
   }, [identical]);
-
-  if (user === undefined) return <main className="page" />;
-  if (user === null) {
-    return (
-      <main className="page">
-        <h1>{t("submitSample")}</h1>
-        <p>
-          {t("submitNeedsLogin")} <a href="#/login">{t("logIn")}</a>
-        </p>
-      </main>
-    );
-  }
 
   const fail = (found: Problems, general: MessageKey) => {
     setProblems(found);
@@ -120,8 +144,7 @@ export function SubmitPage() {
   };
 
   return (
-    <main className="page">
-      <h1>{t("submitSample")}</h1>
+    <>
       <p>{t("submitIntro")}</p>
       <form className="form" onSubmit={submit} noValidate>
         <p ref={summary} tabIndex={-1} className={failure ? "notice" : "visually-hidden"} role="alert">
@@ -172,6 +195,6 @@ export function SubmitPage() {
           {t(sending ? "submitting" : "submitSample")}
         </button>
       </form>
-    </main>
+    </>
   );
 }

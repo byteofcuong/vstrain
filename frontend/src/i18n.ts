@@ -448,6 +448,77 @@ const MESSAGES = {
     en: "Two different cases can carry the exact same sequence, especially within one outbreak. If this is another sample, choose “Submit anyway”. If you sent a sample you had already submitted, there is nothing more to do.",
   },
   submitAnyway: { vi: "Vẫn nộp", en: "Submit anyway" },
+  submitMode: { vi: "Nộp", en: "Submit" },
+  submitOne: { vi: "Một mẫu", en: "One sample" },
+  submitMany: { vi: "Nhiều mẫu", en: "Several samples" },
+  batchIntro: {
+    vi: "Nộp tới 20 genome dengue một lần: một file FASTA chứa các genome, và một file TSV ghi thông tin của từng mẫu. Mỗi genome được kiểm tra và gắn tạm lên cây như khi nộp một mẫu; dòng nào sai thì chỉ dòng đó không được nộp.",
+    en: "Submit up to 20 dengue genomes at once: one FASTA file with the genomes, and one TSV file with the details of each sample. Each genome is checked and attached to the tree as for a single sample; a wrong row keeps only that row out.",
+  },
+  batchColumns: {
+    vi: "File TSV có dòng tiêu đề với các cột name (đúng tên ghi sau dấu > trong file FASTA, cũng là tên mẫu), collection_date (YYYY, YYYY-MM hoặc YYYY-MM-DD), province (tên tỉnh, thành như trong danh sách, hoặc mã của nó), và host nếu có.",
+    en: "The TSV file has a header line with the columns name (exactly the name after > in the FASTA file, also the sample name), collection_date (YYYY, YYYY-MM or YYYY-MM-DD), province (the province name as in the list, or its code), and host if known.",
+  },
+  batchTemplate: { vi: "Tải file TSV mẫu", en: "Download a template TSV" },
+  fastaFileMany: { vi: "File FASTA (nhiều genome)", en: "FASTA file (several genomes)" },
+  fastaManyHint: {
+    vi: "Tối đa 20 genome, 2 MB. Tên mỗi genome là chữ đầu tiên sau dấu >.",
+    en: "At most 20 genomes, 2 MB. Each genome is named by the first word after >.",
+  },
+  metadataFile: { vi: "File TSV thông tin mẫu", en: "TSV file of sample details" },
+  metadataHint: { vi: "Tối đa 256 KB, mã UTF-8.", en: "At most 256 KB, UTF-8." },
+  batchSubmit: { vi: "Nộp các mẫu", en: "Submit the samples" },
+  batchResultTitle: {
+    vi: "Đã nộp {submitted} mẫu, {refused} dòng chưa nộp được.",
+    en: "{submitted} sample(s) submitted, {refused} row(s) not submitted.",
+  },
+  batchSeeMine: { vi: "Xem các mẫu đã nộp ở “Mẫu của tôi”", en: "See the submitted samples in “My samples”" },
+  batchStatus_submitted: { vi: "đã nộp", en: "submitted" },
+  batchStatus_invalid: { vi: "chưa nộp được", en: "not submitted" },
+  batchStatus_identical: {
+    vi: "chưa nộp, chuỗi giống hệt một mẫu đã có",
+    en: "not submitted, the sequence is identical to an existing sample",
+  },
+  batchSubmitIdentical: {
+    vi: "Vẫn nộp {count} mẫu có chuỗi giống hệt",
+    en: "Submit the {count} identical sample(s) anyway",
+  },
+  batchNoName: { vi: "(không tên)", en: "(no name)" },
+  batch_TOO_MANY_SEQUENCES: {
+    vi: "File có hơn 20 genome. Chia thành nhiều lần nộp.",
+    en: "The file holds more than 20 genomes. Split it into several submissions.",
+  },
+  batch_METADATA_TOO_LARGE: { vi: "File TSV lớn hơn 256 KB.", en: "The TSV file is larger than 256 KB." },
+  batch_METADATA_REQUIRED: { vi: "Chọn một file TSV thông tin mẫu.", en: "Choose a TSV file of sample details." },
+  batch_MISSING_COLUMN: {
+    vi: "File TSV thiếu dòng tiêu đề hoặc thiếu cột name, collection_date hay province.",
+    en: "The TSV file lacks a header line, or the column name, collection_date or province.",
+  },
+  batch_DUPLICATE_COLUMN: {
+    vi: "Một cột có hai lần trong dòng tiêu đề.",
+    en: "A column appears twice in the header line.",
+  },
+  batch_EMPTY_METADATA: { vi: "File TSV không có dòng mẫu nào.", en: "The TSV file has no sample row." },
+  batch_DUPLICATE_NAME: {
+    vi: "Tên này có ở hơn một mẫu trong lô; mỗi mẫu cần một tên riêng.",
+    en: "More than one sample in the batch has this name; each needs its own.",
+  },
+  batch_MISSING_METADATA: {
+    vi: "File TSV không có dòng nào mang tên này.",
+    en: "No row of the TSV file has this name.",
+  },
+  batch_MISSING_SEQUENCE: {
+    vi: "File FASTA không có genome nào mang tên này.",
+    en: "No genome in the FASTA file has this name.",
+  },
+  batch_AMBIGUOUS_UNIT: {
+    vi: "Tên này ứng với hai tỉnh, thành vào ngày lấy mẫu (năm 2025 có cả bộ 63 và bộ 34). Ghi mã, ví dụ vn63:ha-noi.",
+    en: "This name matches two provinces on the collection date (2025 has both the 63 and the 34 sets). Write the code, for example vn63:ha-noi.",
+  },
+  batch_UNKNOWN_UNIT: {
+    vi: "Không có tỉnh, thành nào mang tên hay mã này.",
+    en: "No province has this name or code.",
+  },
   submitNeedsLogin: { vi: "Đăng nhập để nộp mẫu.", en: "Log in to submit a sample." },
   submitFailed: {
     vi: "Không gửi được vì lỗi của máy chủ hoặc đường truyền. Thử lại.",
