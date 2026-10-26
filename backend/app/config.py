@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # Giờ (UTC) mà lịch xếp việc nạp GenBank hằng ngày; mặc định 20 giờ UTC là 3 giờ sáng ở Việt Nam. Rỗng thì tắt.
     ingest_hour_utc: int | None = Field(20, ge=0, le=23)
     cookie_secure: bool = False  # cookie phiên chỉ đi qua HTTPS; bật khi triển khai sau HTTPS
+    # Trần của một lần tải FASTA của phần đang lọc: số mẫu (sau khi bỏ mã trùng) và tổng byte của các chuỗi.
+    fasta_max_samples: int = Field(5000, ge=1)
+    fasta_max_bytes: int = Field(64 * 1024 * 1024, ge=1)
 
     @field_validator("ingest_hour_utc", mode="before")
     @classmethod

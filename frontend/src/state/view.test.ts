@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+
+import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewState } from "./view";
+
+const view = (patch: Partial<ViewState>): ViewState => ({ ...DEFAULT_VIEW, colorKey: "clade", ...patch });
+
+describe("viewQuery: trạng thái xem thành tham số URL như của Auspice", () => {
+  it("không ghi gì khi mọi thứ là mặc định", () => {
+    expect(viewQuery(view({}), "clade")).toBe("");
+  });
+
+  it("ghi mọi tham số khác mặc định, theo thứ tự cố định", () => {
+    const query = viewQuery(
+      view({
+        colorKey: "country",
+        filters: [
+          ["country", ["Vietnam", "Lao, PDR"]],
+          ["authors", ["Henn et al."]],
+        ],
+        dateFrom: "2015-01-01",
+        dateTo: "2024-12-31",
+        layout: "radial",
+        axis: "div",
+        branchLabel: "aa",
+        tipLabel: "country",
+        showConfidence: true,
+        mapOpen: false,
+        frequenciesOpen: true,
+        clade: "DENV1/III",
+        selected: "S0000042",
+        area: { level: "region", codes: ["vnm:south", "vnm:north"] },
+      }),
+      "clade",
+    );
+
+    expect(query).toBe(
+      "c=country&f_country=Vietnam,Lao%2C%20PDR&f_authors=Henn%20et%20al.&dmin=2015-01-01&dmax=2024-12-31" +
+        "&l=radial&m=div&branchLabel=aa&tl=country&ci&d=tree,frequencies&label=clade:DENV1%2FIII&s=S0000042" +
+        "&area=region:vnm%3Asouth,vnm%3Anorth",
+    );
+  });
+
+  it("không tô màu là c=none; bản đồ đóng, tần suất đóng là d=tree", () => {
+    expect(viewQuery(view({ colorKey: null, mapOpen: false }), "clade")).toBe("c=none&d=tree");
+  });
+
+  it("bộ lọc rỗng không được ghi", () => {
+    expect(viewQuery(view({ filters: [["country", []]] }), "clade")).toBe("");
+  });
+});
+
+describe("parseViewQuery", () => {
+  it("đọc lại đúng những gì viewQuery ghi", () => {
+    const state = view({
+      colorKey: "country",
+      filters: [["country", ["Vietnam", "Lao, PDR"]]],
+      dateFrom: "2015-01-01",
+      layout: "radial",
+      axis: "div",
+      branchLabel: "none",
+      tipLabel: "none",
+      showConfidence: true,
+      mapOpen: false,
+      frequenciesOpen: true,
+      clade: "DENV1/III",
+      selected: "S0000042",
+      area: { level: "vn34", codes: ["79"] },
+    });
+    const parsed = parseViewQuery(viewQuery(state, "clade"));
+
+    expect(parsed).toEqual({
+      colorKey: "country",
+      filters: [["country", ["Vietnam", "Lao, PDR"]]],
+      dateFrom: "2015-01-01",
+      layout: "radial",
+      axis: "div",
+      branchLabel: "none",
+      tipLabel: "none",
+      showConfidence: true,
+      mapOpen: false,
+      frequenciesOpen: true,
+      clade: "DENV1/III",
+      selected: "S0000042",
+      area: { level: "vn34", codes: ["79"] },
+    });
+  });
+
+  it("không có tham số nào thì mọi thứ là không chỉ định (undefined), không phải mặc định", () => {
+    expect(parseViewQuery("")).toEqual({ filters: [], showConfidence: false });
+  });
+
+  it("bỏ qua từng tham số hỏng, giữ các tham số đúng", () => {
+    const parsed = parseViewQuery(
+      "c=&f_=x&f_country=&dmin=2015-13-01&dmax=hôm-qua&l=unrooted&m=clock&branchLabel=all&d=tree,globe" +
+        "&label=lineage:X&s=../etc&area=planet:x&area2=1&tl=&%E0%A4%A=1&c2=country",
+    );
+    expect(parsed).toEqual({ filters: [], showConfidence: false, mapOpen: false, frequenciesOpen: false });
+  });
+
+  it("tham số lặp lại thì lấy lần đầu", () => {
+    expect(parseViewQuery("c=country&c=region").colorKey).toBe("country");
+  });
+
+  it("c=none là không tô màu", () => {
+    expect(parseViewQuery("c=none").colorKey).toBeNull();
+  });
+});

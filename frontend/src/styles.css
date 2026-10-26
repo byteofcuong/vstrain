@@ -645,11 +645,26 @@ div.notice {
   outline-offset: -3px;
 }
 
-.tree__zoom {
+.tree__bar {
   position: absolute;
   top: 0.75rem;
+  right: 0.75rem;
   left: 0.75rem;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem;
+  /* Khoảng trống giữa hai nhóm nút vẫn để chuột tới được cây. */
+  pointer-events: none;
+}
+
+.tree__bar > * {
+  pointer-events: auto;
+}
+
+.tree__zoom {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 
@@ -657,6 +672,205 @@ div.notice {
   min-width: 2rem;
   padding: 0.2rem 0.5rem;
   background: rgb(252 252 251 / 92%);
+}
+
+/* Hướng dẫn thao tác, mở ra từ hàng nút của cây. */
+/* Hộp hướng dẫn neo vào cả hàng nút (`.tree__bar`), mở từ mép trái, để không bị khung cây cắt khi nút ở cuối hàng. */
+.tree__help {
+  align-self: center;
+}
+
+.tree__help summary {
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgb(252 252 251 / 92%);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tree__help p {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  width: min(24rem, 80vw);
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/* Đơn vị của trục độ phân kỳ, ngay trên dải nhãn trục. */
+.tree__unit {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 2.4rem;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  pointer-events: none;
+}
+
+/* Khung trang: chọn dataset, byline, tóm tắt, ghi công, cảnh báo. */
+.sidebar__top {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.dataset-picker {
+  display: grid;
+  flex: 1;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.dataset-picker select {
+  width: 100%;
+}
+
+.sidebar__collapse {
+  font-size: var(--step--1);
+}
+
+.byline {
+  margin-top: 0.35rem;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.byline p {
+  margin-top: 0.2rem;
+}
+
+.credits {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.warning-banner {
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #c8a53a;
+  border-radius: var(--radius);
+  background: #fbf3d6;
+  color: var(--ink);
+}
+
+.workspace--collapsed {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.sidebar-expand {
+  align-self: start;
+  margin: 0.75rem 0.5rem;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+/* Hộp "Tải về" */
+.downloads {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.downloads::backdrop {
+  background: rgb(23 36 43 / 35%);
+}
+
+.downloads__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.downloads__head h2 {
+  font-size: var(--step-1);
+  font-weight: 650;
+}
+
+.downloads__list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+  list-style: none;
+}
+
+.downloads__list button,
+.downloads__list a {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+
+.downloads__list a {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.downloads__scope {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.downloads__message {
+  min-height: 1.4em;
+  color: var(--ink-soft);
+}
+
+.downloads__message--error {
+  color: var(--danger, #a1260d);
+}
+
+/* Các nút chia sẻ, ở đầu bên phải của hàng nút. */
+.tree__tools {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.tree__tools button {
+  padding: 0.2rem 0.5rem;
+  background: rgb(252 252 251 / 92%);
+}
+
+.share {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.share__status {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 0.25rem;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  white-space: nowrap;
+}
+
+.share__manual input {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(28rem, 80vw);
+  margin-top: 0.25rem;
 }
 
 .tree__empty {

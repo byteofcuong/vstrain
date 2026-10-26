@@ -1,6 +1,6 @@
 # Spec: viewer, việc 2 "tình hình" (Phase 28, nhóm 2)
 
-Trạng thái: **nhóm 2 xong** (Phase 28, 2026-10-24); chờ nhóm 3 và chốt phase. Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md` (V2.1–V2.5, V6.1); làm sau `specs/SPEC-viewer-cum-dich.md` (nhóm 1).
+Trạng thái: **xong** (Phase 28, 2026-10-24). Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md` (V2.1–V2.5, V6.1); làm sau `specs/SPEC-viewer-cum-dich.md` (nhóm 1).
 
 ## Objective
 

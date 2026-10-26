@@ -1,6 +1,6 @@
 import { useId, useMemo } from "react";
 
-import type { Manifest, TipInfo } from "../data/load";
+import type { DatasetMeta, Manifest, TipInfo } from "../data/load";
 import type { MapData } from "../map/types";
 import { useT, useUi } from "../state/store";
 import type { Coloring } from "../tree/colors";
@@ -11,6 +11,7 @@ import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "../state/store";
 import type { Tree } from "../tree/parse";
 import { Choice } from "./Choice";
+import { Byline, Credits, DatasetPicker, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
 import { Legend, TemporalLegend } from "./Legend";
 import { NUM_DATE, type TemporalColoring } from "../tree/temporal";
@@ -36,6 +37,10 @@ interface Props {
   provisional: { failed: boolean; total: number; filteredOut: boolean; onRetry(): void };
   /** Yêu cầu tải một cột (khi người xem chọn nó trong bảng lọc). */
   onNeedColumn(key: string): void;
+  slug: string;
+  meta: DatasetMeta | null;
+  /** Số mẫu Việt Nam trên cây; `null` khi chưa biết (cột quốc gia chưa tải). */
+  homeCount: number | null;
 }
 
 export function Sidebar({
@@ -53,6 +58,9 @@ export function Sidebar({
   mapAvailable,
   provisional,
   onNeedColumn,
+  slug,
+  meta,
+  homeCount,
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
@@ -96,7 +104,15 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar__summary">
+        <div className="sidebar__top">
+          <DatasetPicker slug={slug} />
+          <button type="button" className="quiet sidebar__collapse" onClick={() => ui.setSidebarOpen(false)}>
+            {t("sidebarCollapse")}
+          </button>
+        </div>
+        <WarningBanner meta={meta} />
         <h1>{manifest.dataset.title}</h1>
+        <Byline manifest={manifest} meta={meta} tree={tree} homeCount={homeCount} />
         <p aria-live="polite">{t("showing", { shown: visibleCount, total: tree.tipCount })}</p>
         {hasFilters(ui.filters) && (
           <button type="button" className="quiet" onClick={ui.clearFilters}>
@@ -311,6 +327,7 @@ export function Sidebar({
           onChange={(value) => ui.setFrequenciesOpen(value === "shown")}
         />
       </section>
+      <Credits authors={tips?.authors ?? null} />
     </aside>
   );
 }

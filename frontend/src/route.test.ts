@@ -6,7 +6,7 @@ describe("parseRoute", () => {
   it("reads each page from the part of the address after #", () => {
     expect(parseRoute("")).toEqual({ page: "list" });
     expect(parseRoute("#/")).toEqual({ page: "list" });
-    expect(parseRoute("#/d/dengue-denv1")).toEqual({ page: "dataset", slug: "dengue-denv1", tip: null });
+    expect(parseRoute("#/d/dengue-denv1")).toEqual({ page: "dataset", slug: "dengue-denv1", tip: null, query: "" });
     expect(parseRoute("#/login")).toEqual({ page: "login" });
     expect(parseRoute("#/submit")).toEqual({ page: "submit" });
     expect(parseRoute("#/mine")).toEqual({ page: "mine" });
@@ -23,6 +23,22 @@ describe("parseRoute", () => {
       page: "dataset",
       slug: "dengue-denv1",
       tip: "S0059552",
+      query: "",
+    });
+  });
+
+  it("keeps the view state after the dataset address, for the dataset page to check", () => {
+    expect(parseRoute("#/d/dengue-denv1?c=country&f_country=Vietnam")).toEqual({
+      page: "dataset",
+      slug: "dengue-denv1",
+      tip: null,
+      query: "c=country&f_country=Vietnam",
+    });
+    expect(parseRoute("#/d/dengue-denv1/t/S0059552?ci")).toEqual({
+      page: "dataset",
+      slug: "dengue-denv1",
+      tip: "S0059552",
+      query: "ci",
     });
   });
 

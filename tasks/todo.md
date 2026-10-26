@@ -716,6 +716,22 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** `region` nay là vùng (châu lục) của workflow; vùng Việt Nam là `vn_region`. Thứ tự chú giải của workflow nằm ở thứ tự khoá của `colors`, không ở `values`. Build dựng trước Phase 27 publish với `toolVersions: {}` và `workflow.commit: null` cho tới lần dựng lại. Đọc JSON cây bằng `load_json`, không `json.loads`.
 
+## Phase 28: viewer ngang Auspice cho ba việc đầu (cụm dịch, tình hình, chia sẻ)
+
+Đặc tả: `specs/SPEC-viewer-cum-dich.md`, `specs/SPEC-viewer-tinh-hinh.md`, `specs/SPEC-viewer-chia-se.md`; dòng V1–V3, V6.1 của `specs/SPEC-parity.md`. Không thêm dependency, không migration. Một endpoint mới (`POST /api/datasets/{slug}/sequences`) và một zone giới hạn tần suất của nginx.
+
+- [x] T28.1 Cụm dịch: tip 4/7 px, độ dày nhánh, thanh CI, nhãn nhánh và nhãn tip theo ngưỡng của Auspice; rê chuột vào nhánh (số mẫu, ngày + CI, đột biến phân loại như Auspice, nạp lười qua worker); bấm phóng vào clade, Esc lùi, "Phóng vào phần đang lọc"; bảng đột biến của mẫu. Kiểm chứng: `src/tree/{mutations,draw.parity,grid,clade}.test.ts`, `e2e/parity.spec.ts`
+- [x] T28.2 Tình hình: màu như `calcColorScale` (bảng `colors` của Auspice, scale của workflow, không gộp "Khác"), tô theo ngày, lọc theo mọi thuộc tính và tác giả, tìm theo thuộc tính, rê legend vẽ to tip, panel tần suất (mặc định mẫu Việt Nam). Kiểm chứng: `src/tree/{colors,temporal,frequencies}.test.ts`, `e2e/situation.spec.ts`
+- [x] T28.3 Trạng thái xem trên URL theo tên tham số của Auspice; nút sao chép liên kết. Kiểm chứng: `src/state/view.test.ts`, `src/route.test.ts`, `e2e/share.spec.ts`
+- [x] T28.4 Tải về: Newick (thời gian, độ phân kỳ), Nexus, metadata, tác giả, ghi công của phần đang lọc; Auspice JSON; ảnh SVG (bộ vẽ của cây ghi ra SVG) và PNG. Kiểm chứng: `src/tree/{export,svg}.test.ts`, `e2e/download.spec.ts`
+- [x] T28.5 `POST /api/datasets/{slug}/sequences`: FASTA chỉ của mẫu công khai trong build hiện hành của dataset, trần số mẫu và dung lượng, viết trọn trước khi trả; nginx giới hạn 6 lần/phút mỗi địa chỉ. Kiểm chứng: `tests/test_sequences_api.py`, `e2e/limits.spec.ts`
+- [x] T28.6 Khung trang: chọn dataset, byline, tóm tắt, ghi công, banner `meta.warning`, đơn vị trục độ phân kỳ, thanh bên thu gọn, hướng dẫn trên màn hình. Kiểm chứng: `e2e/frame.spec.ts`
+- [x] T28.7 Reviewer độc lập hai pha cho endpoint FASTA: 4 phát hiện (1 trung bình, 3 thấp) cùng 2 điểm thấp ở lượt đọc lại; sửa mã ở F1, F2, N1 (có test thấy đỏ trước), ghi nhận F3, F4, N2. Kiểm chứng: mục review của `specs/SPEC-viewer-chia-se.md`
+
+**Kiểm chứng (2026-10-24, mã cuối):** backend `pytest` trong image api → 1.116 passed, 14 skipped; trong image worker → 1.130 passed; `ruff` sạch. Frontend: `npx vitest run` → 423 passed; `typecheck`, `lint` sạch; `npm run e2e` → 73 passed; `npm run build && npm run e2e:web` → 81 passed. Mutation check: 95 chỗ sửa thử (nhóm 1: 35, nhóm 2: 29, nhóm 3: 31), tất cả bị bắt. Ảnh 1280/390 px: `do-dac/results/P28-viewer/anh-nhom{1,2,3}/`.
+
+**Điều cần biết:** e2e:web bắt được hai lỗi mà `vite preview` không thấy: CSP chặn ảnh `blob:` (xuất PNG hỏng; nay `img-src 'self' blob:`) và giới hạn thân của location regex mới. Chụp ảnh bắt được hai lỗi bố cục: chú thích của panel tần suất ẩn hiện làm cột bên phải co giãn, và nút chia sẻ đè lên nút phóng khi khung cây hẹp. Phần 35 nghìn tip của C9 dời sang Phase 29. Trên Docker Desktop, giới hạn tải FASTA là chung cho mọi người dùng ở máy phát triển.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import { translate, type Lang, type MessageKey } from "../i18n";
 import type { MapLevel } from "../map/types";
-import { NO_FILTERS, toggleArea, type Filters } from "../tree/filter";
+import { NO_FILTERS, toggleArea, type AreaFilter, type Filters } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 
 /**
@@ -36,6 +36,8 @@ interface UiState {
   showProvisional: boolean;
   /** Bảng bản đồ có đang mở không. */
   mapOpen: boolean;
+  /** Thanh bên đang mở hay thu gọn; nhớ theo trình duyệt. */
+  sidebarOpen: boolean;
   /** Panel tần suất có đang mở không; `frequencies.json` chỉ được tải khi panel mở lần đầu. */
   frequenciesOpen: boolean;
   /** Panel tần suất tính trên tip Việt Nam (`home`) hay trên mọi tip đang hiện. */
@@ -49,6 +51,10 @@ interface UiState {
   tipLabel: string;
   /** Vẽ thanh khoảng tin cậy của ngày ở các node (tham số `ci` của Auspice). */
   showConfidence: boolean;
+  /** Nhãn clade mà cây đang phóng vào (tham số `label=clade:…` của URL); `null` khi không phóng vào clade có nhãn. */
+  zoomClade: string | null;
+  /** Lần gần nhất có yêu cầu phóng vào một clade theo nhãn (từ URL); `version` tăng mỗi lần. */
+  cladeRequest: { label: string; version: number } | null;
 
   setLang(lang: Lang): void;
   setLayout(layout: Layout): void;
@@ -59,11 +65,17 @@ interface UiState {
   /** Bật hoặc tắt một giá trị trong bộ lọc của một cột. */
   toggleValue(key: string, code: number): void;
   clearColumnFilter(key: string): void;
+  /** Đặt cả bộ lọc của một cột (khôi phục từ URL); danh sách rỗng là bỏ lọc cột đó. */
+  setColumnFilter(key: string, codes: number[]): void;
+  setArea(area: AreaFilter | null): void;
+  setZoomClade(label: string | null): void;
+  requestClade(label: string): void;
   /** Bật hoặc tắt một địa bàn trong bộ lọc của bản đồ. */
   toggleArea(level: MapLevel, code: string): void;
   clearArea(): void;
   clearFilters(): void;
   setMapOpen(open: boolean): void;
+  setSidebarOpen(open: boolean): void;
   setFrequenciesOpen(open: boolean): void;
   setFrequencyScope(scope: FrequencyScope): void;
   setMapGrain(grain: MapGrain): void;
@@ -82,6 +94,15 @@ interface UiState {
 }
 
 const LANG_STORAGE_KEY = "vietstrain.lang";
+const SIDEBAR_STORAGE_KEY = "vietstrain.sidebar";
+
+function initialSidebar(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(SIDEBAR_STORAGE_KEY) !== "closed";
+  } catch {
+    return true;
+  }
+}
 
 function initialLang(): Lang {
   try {
@@ -105,6 +126,7 @@ export const useUi = create<UiState>((set) => ({
   selectedProvisional: null,
   showProvisional: true,
   mapOpen: true,
+  sidebarOpen: initialSidebar(),
   frequenciesOpen: false,
   frequencyScope: "home",
   mapGrain: null,
@@ -112,6 +134,8 @@ export const useUi = create<UiState>((set) => ({
   branchLabel: "clade",
   tipLabel: "name",
   showConfidence: false,
+  zoomClade: null,
+  cladeRequest: null,
 
   setLang(lang) {
     try {
@@ -144,8 +168,27 @@ export const useUi = create<UiState>((set) => ({
   toggleArea: (level, code) =>
     set((state) => ({ filters: { ...state.filters, area: toggleArea(state.filters.area, level, code) } })),
   clearArea: () => set((state) => ({ filters: { ...state.filters, area: null } })),
+  setColumnFilter: (key, codes) =>
+    set((state) => {
+      const values = { ...state.filters.values };
+      if (codes.length > 0) values[key] = codes;
+      else delete values[key];
+      return { filters: { ...state.filters, values } };
+    }),
+  setArea: (area) => set((state) => ({ filters: { ...state.filters, area } })),
+  setZoomClade: (zoomClade) => set({ zoomClade }),
+  requestClade: (label) =>
+    set((state) => ({ cladeRequest: { label, version: (state.cladeRequest?.version ?? 0) + 1 } })),
   clearFilters: () => set({ filters: NO_FILTERS }),
   setMapOpen: (mapOpen) => set({ mapOpen }),
+  setSidebarOpen(sidebarOpen) {
+    try {
+      globalThis.localStorage?.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "open" : "closed");
+    } catch {
+      // Không lưu được thì lựa chọn chỉ có hiệu lực trong lần mở này.
+    }
+    set({ sidebarOpen });
+  },
   setFrequenciesOpen: (frequenciesOpen) => set({ frequenciesOpen }),
   setFrequencyScope: (frequencyScope) => set({ frequencyScope }),
   setMapGrain: (mapGrain) => set({ mapGrain }),
@@ -180,6 +223,8 @@ export const useUi = create<UiState>((set) => ({
       branchLabel: "clade",
       tipLabel: "name",
       showConfidence: false,
+      zoomClade: null,
+      cladeRequest: null,
     }),
 }));
 

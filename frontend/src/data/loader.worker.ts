@@ -14,6 +14,7 @@ import {
   loadColumn,
   loadFrequencies,
   loadManifest,
+  loadMeta,
   loadMutations,
   loadTips,
   treeBuffers,
@@ -50,6 +51,11 @@ async function open(url: string): Promise<void> {
   reply({ type: "tree", tree, milliseconds }, treeBuffers(tree));
 
   reply({ type: "tips", tips: await loadTips(fetchJson, url, manifest) });
+  // Byline và footer cần `meta.json`; không đọc được thì trang vẫn dùng được, chỉ thiếu các dòng đó.
+  loadMeta(fetchJson, url, manifest).then(
+    (meta) => reply({ type: "meta", meta }),
+    () => undefined,
+  );
 }
 
 async function column(key: string): Promise<void> {

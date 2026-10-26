@@ -16,6 +16,7 @@ import {
   type Theme,
 } from "../tree/draw";
 import { cladeBox, commonAncestor, subtreeEnd } from "../tree/clade";
+import { SvgSurface } from "../tree/svg";
 import { nodeMask } from "../tree/filter";
 import { buildBranchGrid, buildTipGrid, nearestBranch, nearestTip } from "../tree/grid";
 import { computePositions, type Positions } from "../tree/layout";
@@ -41,6 +42,9 @@ import {
   type Padding,
   type View,
 } from "../tree/view";
+
+/** Hình cây đang xem dạng SVG (phần thân, chưa có tiêu đề và legend), cùng font và màu nền của cây. */
+export type TreeExport = () => { width: number; height: number; body: string; font: string; background: string } | null;
 
 const THEME: Theme = {
   branch: "#5b6870",
@@ -102,6 +106,10 @@ interface Props {
   mutations: Mutations | null;
   mutationsFailed: boolean;
   onNeedMutations(): void;
+  /** Các nút chia sẻ (sao chép liên kết, tải về), đặt ở góc trên bên phải của cây. */
+  tools?: React.ReactNode;
+  /** Nhận hàm vẽ khung nhìn hiện tại ra SVG (để tải về); `null` khi cây chưa có khung nhìn. */
+  exportRef?: React.MutableRefObject<TreeExport | null>;
 }
 
 interface TooltipRow {
@@ -173,6 +181,8 @@ export function TreeCanvas({
   mutations,
   mutationsFailed,
   onNeedMutations,
+  tools,
+  exportRef,
 }: Props) {
   const t = useT();
   const layout = useUi((state) => state.layout);
@@ -180,6 +190,8 @@ export function TreeCanvas({
   const selectedTip = useUi((state) => state.selectedTip);
   const selectTip = useUi((state) => state.selectTip);
   const focus = useUi((state) => state.focus);
+  const cladeRequest = useUi((state) => state.cladeRequest);
+  const setZoomClade = useUi((state) => state.setZoomClade);
   const legendHover = useUi((state) => state.legendHover);
 
   const frameRef = useRef<HTMLDivElement>(null);
@@ -193,8 +205,8 @@ export function TreeCanvas({
   const hoverRef = useRef(-1);
   const hoverProvisionalRef = useRef(-1);
   const hoverBranchRef = useRef(-1);
-  /** Các khung nhìn trước mỗi lần phóng vào một clade, để Esc lùi lại từng bước. */
-  const historyRef = useRef<View[]>([]);
+  /** Các khung nhìn trước mỗi lần phóng (cùng nhãn clade lúc đó, cho URL), để Esc lùi lại từng bước. */
+  const historyRef = useRef<{ view: View; clade: string | null }[]>([]);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const provisionalDrawnRef = useRef(0);
   const pendingRef = useRef(0);
@@ -305,6 +317,27 @@ export function TreeCanvas({
       requestAnimationFrame(() => performance.mark("vietstrain:first-frame-presented"));
     }
   }, [scene, provisionalLayer]);
+
+  // Tải về dạng ảnh: vẽ lại đúng cảnh đang xem lên bề mặt SVG, không có tip đang được rê chuột.
+  useEffect(() => {
+    if (!exportRef) return;
+    exportRef.current = () => {
+      const current = scene();
+      if (!current) return null;
+      const surface = new SvgSurface();
+      drawTree(surface, { ...current, hoverTip: -1 }, createScratch());
+      return {
+        width: current.width,
+        height: current.height,
+        body: surface.body(),
+        font: THEME.font.replace(/^\s*\d+px\s+/, ""),
+        background: THEME.background,
+      };
+    };
+    return () => {
+      exportRef.current = null;
+    };
+  }, [exportRef, scene]);
 
   /** Gom mọi yêu cầu vẽ trong một khung hình thành một lần vẽ. */
   const requestDraw = useCallback(() => {
@@ -497,24 +530,29 @@ export function TreeCanvas({
 
   const resetView = useCallback(() => {
     historyRef.current = [];
+    setZoomClade(null);
     if (fitRef.current) setView(fitRef.current);
-  }, [setView]);
+  }, [setView, setZoomClade]);
 
-  /** Phóng vừa một vùng của cây; khung nhìn hiện tại được lưu để Esc quay lại. */
+  /**
+   * Phóng vừa một vùng của cây; khung nhìn hiện tại được lưu để Esc quay lại. `clade` là nhãn clade của vùng đó (để
+   * ghi lên URL), `null` khi vùng không phải một clade có nhãn.
+   */
   const zoomToBox = useCallback(
-    (box: Box) => {
+    (box: Box, clade: string | null = null) => {
       const view = viewRef.current;
       const { width, height } = sizeRef.current;
       if (!view || width === 0 || height === 0) return;
-      historyRef.current.push(view);
+      historyRef.current.push({ view, clade: useUi.getState().zoomClade });
+      setZoomClade(clade);
       setView(fitView(width, height, padding, layout, box));
     },
-    [padding, layout, setView],
+    [padding, layout, setView, setZoomClade],
   );
 
   const zoomToClade = useCallback(
-    (node: number) => zoomToBox(cladeBox(tree, positions, node, ends)),
-    [zoomToBox, tree, positions, ends],
+    (node: number) => zoomToBox(cladeBox(tree, positions, node, ends), cladeOf.get(node) ?? null),
+    [zoomToBox, tree, positions, ends, cladeOf],
   );
 
   /** Clade nhỏ nhất chứa mọi tip đang hiện. */
@@ -549,9 +587,29 @@ export function TreeCanvas({
   const goBack = useCallback((): boolean => {
     const previous = historyRef.current.pop();
     if (!previous) return false;
-    setView(previous);
+    setZoomClade(previous.clade);
+    setView(previous.view);
     return true;
-  }, [setView]);
+  }, [setView, setZoomClade]);
+
+  // URL yêu cầu phóng vào một clade theo nhãn: phóng khi khung nhìn đầu đã có; nhãn không có trên cây thì bỏ qua.
+  // Khung nhìn đầu có thể chưa dựng xong lúc yêu cầu tới (canvas chưa có kích thước): thử lại ở khung hình sau.
+  const handledClade = useRef(0);
+  useEffect(() => {
+    if (!cladeRequest || cladeRequest.version === handledClade.current) return;
+    let frame = 0;
+    const attempt = () => {
+      if (!viewRef.current) {
+        frame = requestAnimationFrame(attempt);
+        return;
+      }
+      handledClade.current = cladeRequest.version;
+      const node = tree.branchLabels.clade.find(([, label]) => label === cladeRequest.label)?.[0];
+      if (node !== undefined) zoomToClade(node);
+    };
+    attempt();
+    return () => cancelAnimationFrame(frame);
+  }, [cladeRequest, tree, zoomToClade]);
 
   // Sự kiện lăn chuột phải đăng ký không thụ động thì mới chặn được việc cuộn trang.
   useEffect(() => {
@@ -851,29 +909,37 @@ export function TreeCanvas({
         onDoubleClick={resetView}
         onKeyDown={onKeyDown}
       />
-      <p id="tree-help" className="visually-hidden">
-        {t("treeHelp")}
-      </p>
 
-      <div className="tree__zoom" role="group" aria-label={t("zoomReset")}>
-        <button type="button" onClick={() => zoomBy(1.6)} aria-label={t("zoomIn")} title={t("zoomIn")}>
-          +
-        </button>
-        <button type="button" onClick={() => zoomBy(1 / 1.6)} aria-label={t("zoomOut")} title={t("zoomOut")}>
-          −
-        </button>
-        <button type="button" className="tree__zoom-reset" onClick={resetView}>
-          {t("zoomReset")}
-        </button>
-        <button
-          type="button"
-          className="tree__zoom-reset"
-          onClick={zoomToFiltered}
-          disabled={visibleCount === 0 || visibleCount === tree.tipCount}
-        >
-          {t("zoomToFiltered")}
-        </button>
+      {/* Một hàng cho nút phóng (trái) và nút chia sẻ (phải); khung cây hẹp thì xuống dòng thay vì đè lên nhau. */}
+      <div className="tree__bar">
+        <div className="tree__zoom" role="group" aria-label={t("zoomReset")}>
+          <button type="button" onClick={() => zoomBy(1.6)} aria-label={t("zoomIn")} title={t("zoomIn")}>
+            +
+          </button>
+          <button type="button" onClick={() => zoomBy(1 / 1.6)} aria-label={t("zoomOut")} title={t("zoomOut")}>
+            −
+          </button>
+          <button type="button" className="tree__zoom-reset" onClick={resetView}>
+            {t("zoomReset")}
+          </button>
+          <button
+            type="button"
+            className="tree__zoom-reset"
+            onClick={zoomToFiltered}
+            disabled={visibleCount === 0 || visibleCount === tree.tipCount}
+          >
+            {t("zoomToFiltered")}
+          </button>
+          <details className="tree__help">
+            <summary>{t("help")}</summary>
+            <p id="tree-help">{t("treeHelp")}</p>
+          </details>
+        </div>
+
+        {tools && <div className="tree__tools">{tools}</div>}
       </div>
+
+      {layout === "rect" && axis === "div" && <p className="tree__unit">{t("divergenceUnit")}</p>}
 
       {visibleCount === 0 && <p className="tree__empty">{t("noSamplesMatch")}</p>}
 

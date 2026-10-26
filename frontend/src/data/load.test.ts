@@ -10,6 +10,7 @@ import {
   loadColumn,
   loadManifest,
   loadFrequencies,
+  loadMeta,
   loadMutations,
   loadTips,
   treeBuffers,
@@ -364,5 +365,48 @@ describe("loadFrequencies", () => {
     const { get } = server({ [`${BASE}frequencies.json`]: { pivots: [2019], tips: [[0.1]] } });
 
     await expect(loadFrequencies(get, MANIFEST_URL, manifest(), 5)).rejects.toThrow("expected 5 tips");
+  });
+});
+
+describe("loadMeta", () => {
+  it("keeps the fields the page frame shows, as text, and drops anything of the wrong kind", async () => {
+    const { get } = server({
+      [`${BASE}meta.json`]: {
+        title: "Real-time tracking of dengue virus evolution",
+        updated: "2026-10-23",
+        maintainers: [{ name: "the Nextstrain team", url: "https://nextstrain.org/team" }, { name: 3 }],
+        dataProvenance: [{ name: "GenBank", url: "https://www.ncbi.nlm.nih.gov/genbank/" }],
+        warning: "Data are preliminary",
+        workflow: { commit: "f6bb8a3" },
+        description: "We gratefully acknowledge the authors.",
+        toolVersions: {},
+      },
+    });
+
+    expect(await loadMeta(get, MANIFEST_URL, manifest())).toEqual({
+      updated: "2026-10-23",
+      maintainers: [{ name: "the Nextstrain team", url: "https://nextstrain.org/team" }],
+      dataProvenance: [{ name: "GenBank", url: "https://www.ncbi.nlm.nih.gov/genbank/" }],
+      warning: "Data are preliminary",
+      workflowCommit: "f6bb8a3",
+    });
+  });
+
+  it("gives empty fields for a meta file without them, and refuses a link that is not http(s)", async () => {
+    const { get } = server({
+      [`${BASE}meta.json`]: {
+        warning: null,
+        workflow: { commit: null },
+        maintainers: [{ name: "x", url: "javascript:alert(1)" }],
+      },
+    });
+
+    expect(await loadMeta(get, MANIFEST_URL, manifest())).toEqual({
+      updated: null,
+      maintainers: [{ name: "x", url: null }],
+      dataProvenance: [],
+      warning: null,
+      workflowCommit: null,
+    });
   });
 });

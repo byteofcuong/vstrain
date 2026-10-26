@@ -1,0 +1,152 @@
+import { useEffect, useId, useState } from "react";
+
+import { listDatasets, type DatasetInfo } from "../api";
+import type { DatasetMeta, Link, Manifest } from "../data/load";
+import { formatNumber } from "../i18n";
+import { useT, useUi } from "../state/store";
+import { isoDate } from "../tree/dates";
+import type { Tree } from "../tree/parse";
+
+/**
+ * Khung trang của một dataset (`specs/SPEC-viewer-chia-se.md`, V3.5, V3.6): chọn dataset, byline, tóm tắt, ghi công,
+ * banner cảnh báo. Như byline và footer của Auspice.
+ */
+
+function Linked({ link }: { link: Link }) {
+  return link.url ? (
+    <a href={link.url} target="_blank" rel="noreferrer">
+      {link.name}
+    </a>
+  ) : (
+    <>{link.name}</>
+  );
+}
+
+/** Chọn dataset khác ngay trong viewer; giữ cách tô màu nếu dataset mới có cột đó (URL tự kiểm). */
+export function DatasetPicker({ slug }: { slug: string }) {
+  const t = useT();
+  const id = useId();
+  const colorKey = useUi((state) => state.colorKey);
+  const [datasets, setDatasets] = useState<DatasetInfo[] | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listDatasets(controller.signal).then(setDatasets, () => setDatasets(null));
+    return () => controller.abort();
+  }, []);
+
+  if (!datasets || datasets.length < 2) return null;
+  return (
+    <div className="dataset-picker">
+      <label htmlFor={id}>{t("dataset")}</label>
+      <select
+        id={id}
+        value={slug}
+        onChange={(event) => {
+          const query = colorKey ? `?c=${encodeURIComponent(colorKey)}` : "";
+          window.location.hash = `#/d/${event.target.value}${query}`;
+        }}
+      >
+        {datasets.map((dataset) => (
+          <option key={dataset.slug} value={dataset.slug} disabled={!dataset.currentBuild && dataset.slug !== slug}>
+            {dataset.title}
+            {dataset.currentBuild ? "" : ` (${t("notBuilt")})`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** Byline và tóm tắt: workflow, thời điểm dựng, nguồn dữ liệu; số mẫu, số mẫu Việt Nam, khoảng ngày lấy mẫu. */
+export function Byline({
+  manifest,
+  meta,
+  tree,
+  homeCount,
+}: {
+  manifest: Manifest;
+  meta: DatasetMeta | null;
+  tree: Tree;
+  homeCount: number | null;
+}) {
+  const t = useT();
+  const lang = useUi((state) => state.lang);
+  let first = Infinity;
+  let last = -Infinity;
+  for (const node of tree.tipNode) {
+    const date = tree.numDate[node];
+    if (date < first) first = date;
+    if (date > last) last = date;
+  }
+  const built = new Intl.DateTimeFormat(lang === "vi" ? "vi-VN" : "en-GB", { dateStyle: "medium" }).format(
+    new Date(manifest.build.createdAt),
+  );
+
+  return (
+    <div className="byline">
+      <p>
+        {t("bylineWorkflow")}{" "}
+        <a href="https://github.com/nextstrain/dengue" target="_blank" rel="noreferrer">
+          nextstrain/dengue
+        </a>
+        {meta?.workflowCommit && <code> @{meta.workflowCommit.slice(0, 7)}</code>}
+        {meta && meta.maintainers.length > 0 && (
+          <>
+            {" "}
+            (
+            {meta.maintainers.map((one, index) => (
+              <span key={one.name}>
+                {index > 0 && ", "}
+                <Linked link={one} />
+              </span>
+            ))}
+            )
+          </>
+        )}
+        {" · "}
+        {t("bylineBuilt", { date: built })}
+        {meta && meta.dataProvenance.length > 0 && (
+          <>
+            {" · "}
+            {t("bylineData")}{" "}
+            {meta.dataProvenance.map((one, index) => (
+              <span key={one.name}>
+                {index > 0 && ", "}
+                <Linked link={one} />
+              </span>
+            ))}
+          </>
+        )}
+      </p>
+      <p className="byline__summary">
+        {t("summaryTips", { count: formatNumber(lang, tree.tipCount) })}
+        {homeCount !== null && ` · ${t("summaryHome", { count: formatNumber(lang, homeCount) })}`}
+        {Number.isFinite(first) && ` · ${t("summaryDates", { from: isoDate(first), to: isoDate(last) })}`}
+      </p>
+    </div>
+  );
+}
+
+/** Lời cảm ơn người tạo dữ liệu (như footer của Auspice), số nhóm tác giả, và chỗ tải bảng ghi công. */
+export function Credits({ authors }: { authors: readonly (string | null)[] | null }) {
+  const t = useT();
+  const lang = useUi((state) => state.lang);
+  const groups = authors ? new Set(authors.filter((one) => one !== null)).size : null;
+  return (
+    <footer className="credits">
+      <p>{t("creditsThanks")}</p>
+      {groups !== null && <p>{t("creditsGroups", { count: formatNumber(lang, groups) })}</p>}
+    </footer>
+  );
+}
+
+/** Cảnh báo của workflow (`meta.warning`), như banner của Auspice. */
+export function WarningBanner({ meta }: { meta: DatasetMeta | null }) {
+  if (!meta?.warning) return null;
+  return (
+    <p className="warning-banner" role="alert">
+      {meta.warning}
+    </p>
+  );
+}

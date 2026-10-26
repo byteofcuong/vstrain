@@ -2,7 +2,7 @@ import type { Column } from "../tree/columns";
 import type { Frequencies } from "../tree/frequencies";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
-import type { Manifest, TipInfo } from "./load";
+import type { DatasetMeta, Manifest, TipInfo } from "./load";
 import type { Reply, Request } from "./protocol";
 
 /**
@@ -17,6 +17,8 @@ export interface DatasetSnapshot {
   manifest: Manifest | null;
   tree: Tree | null;
   tips: TipInfo | null;
+  /** Byline, footer, banner của bản publish; `null` khi chưa đọc được. */
+  meta: DatasetMeta | null;
   /** Các cột đã tải. Map được thay bằng bản mới mỗi khi có thêm cột, để React nhận ra thay đổi. */
   columns: ReadonlyMap<string, Column>;
   /** Các cột tải không được, kèm thông báo lỗi; một cột rời khỏi đây khi được yêu cầu tải lại. */
@@ -40,6 +42,7 @@ const EMPTY: DatasetSnapshot = {
   manifest: null,
   tree: null,
   tips: null,
+  meta: null,
   columns: new Map(),
   columnErrors: new Map(),
   mutations: null,
@@ -83,6 +86,26 @@ export class DatasetSession {
     this.send({ type: "column", key });
   }
 
+  /** Tải các cột (nếu chưa có) và chờ tới khi có đủ; một cột tải không được thì lời hứa bị từ chối. */
+  loadColumns(keys: readonly string[]): Promise<Column[]> {
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        const { columns, columnErrors } = this.snapshot;
+        const failed = keys.find((key) => columnErrors.has(key));
+        if (failed !== undefined) {
+          stop();
+          reject(new Error(columnErrors.get(failed)));
+        } else if (keys.every((key) => columns.has(key))) {
+          stop();
+          resolve(keys.map((key) => columns.get(key)!));
+        }
+      };
+      const stop = this.subscribe(check);
+      for (const key of keys) this.requestColumn(key);
+      check();
+    });
+  }
+
   /** Yêu cầu tải đột biến (lần đầu người xem rê chuột vào nhánh hay mở bảng của tip); chỉ tải một lần. */
   requestMutations(): void {
     if (this.mutationsRequested) return;
@@ -123,6 +146,9 @@ export class DatasetSession {
         break;
       case "tips":
         this.update({ tips: reply.tips });
+        break;
+      case "meta":
+        this.update({ meta: reply.meta });
         break;
       case "column": {
         const columns = new Map(this.snapshot.columns);

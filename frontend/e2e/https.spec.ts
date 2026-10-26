@@ -42,7 +42,7 @@ test("over HTTPS the page keeps its security headers and tells the browser to st
   expect(response.status()).toBe(200);
   const headers = response.headers();
   expect(headers["content-security-policy"]).toBe(
-    "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   );
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["cache-control"]).toBe("no-cache");

@@ -1,0 +1,91 @@
+import { expect, test } from "@playwright/test";
+
+import { openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
+
+/**
+ * Khung trang của viewer (`specs/SPEC-viewer-chia-se.md`, V3.5, V3.6): byline, tóm tắt, ghi công, banner cảnh báo,
+ * đơn vị trục, hướng dẫn, thanh bên thu gọn, chọn dataset.
+ */
+
+test("the side panel names the workflow, the build and the data, sums up the tree and thanks the authors", async ({
+  page,
+  request,
+}) => {
+  const read = await publishedFiles(request);
+  const tree = await read<{ tipNode: number[] }>("tree.json");
+  const tips = await read<{ authors: (string | null)[] }>("tips.json");
+  const country = await read<ColumnFile>("col.country.json");
+  const vietnam = country.values.indexOf("Vietnam");
+  const home = tree.tipNode.filter((node, tip) => country.codes[country.scope === "node" ? node : tip] === vietnam);
+  const groups = new Set(tips.authors.filter((one) => one !== null)).size;
+  await openTree(page);
+
+  const byline = page.locator(".byline");
+  await expect(byline.getByRole("link", { name: "nextstrain/dengue" })).toHaveAttribute(
+    "href",
+    "https://github.com/nextstrain/dengue",
+  );
+  await expect(byline).toContainText("cây dựng ngày");
+  await expect(byline.getByRole("link", { name: "GenBank" })).toBeVisible();
+  await expect(byline).toContainText(`${vi(tree.tipNode.length)} mẫu trên cây`);
+  await expect(byline).toContainText(`${vi(home.length)} mẫu Việt Nam`);
+  await expect(byline).toContainText(/lấy mẫu \d{4}-\d{2}-\d{2} – \d{4}-\d{2}-\d{2}/);
+  await expect(page.locator(".credits")).toContainText(`dữ liệu của ${vi(groups)} nhóm tác giả`);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a warning from the workflow is shown above the tree", async ({ page }) => {
+  await page.route("**/meta.json", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), warning: "Dữ liệu sơ bộ" } });
+  });
+  await openTree(page);
+  await expect(page.getByRole("alert")).toHaveText("Dữ liệu sơ bộ");
+});
+
+test("the divergence axis names its unit, and the help opens on screen", async ({ page }) => {
+  await openTree(page);
+  await expect(page.getByText("Độ phân kỳ: số thay thế trên mỗi vị trí")).toHaveCount(0);
+  await page.getByRole("group", { name: "Trục" }).getByText("Độ phân kỳ").click();
+  await expect(page.getByText("Độ phân kỳ: số thay thế trên mỗi vị trí")).toBeVisible();
+
+  const help = page.locator(".tree__help");
+  await expect(help.locator("p")).toBeHidden();
+  await help.getByText("Cách dùng").click();
+  await expect(help.locator("p")).toBeVisible();
+  await expect(help.locator("p")).toContainText("Esc");
+});
+
+test("the side panel folds away, stays folded after a reload, and opens again", async ({ page }) => {
+  await openTree(page);
+  const width = await page.evaluate(() => document.querySelector(".stage")!.clientWidth);
+  await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".stage")!.clientWidth)).toBeGreaterThan(width);
+
+  await page.reload();
+  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0);
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+});
+
+test("another dataset opens from the viewer, keeping the coloring when it has that column", async ({
+  page,
+  request,
+}) => {
+  const datasets = (await (await request.get("/api/datasets?limit=500")).json()).items as {
+    slug: string;
+    currentBuild: unknown;
+  }[];
+  const other = datasets.find((one) => one.slug !== SLUG && one.currentBuild);
+  test.skip(!other, "only one dataset has a tree");
+  await openTree(page);
+  await page.getByLabel("Tô màu theo").selectOption("country");
+
+  await page.getByLabel("Bộ dữ liệu").selectOption(other!.slug);
+  await page.waitForURL(new RegExp(`#/d/${other!.slug}`));
+  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await expect(page.getByLabel("Bộ dữ liệu")).toHaveValue(other!.slug);
+  await expect(page.getByLabel("Tô màu theo")).toHaveValue("country");
+});

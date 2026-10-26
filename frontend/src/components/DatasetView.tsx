@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError, getDataset, getPlacements, type DatasetInfo, type Placements } from "../api";
+import type { Manifest } from "../data/load";
 import { DatasetSession } from "../data/session";
 import { AUTHORS_KEY } from "./FilterPanel";
 import { useMapData } from "../map/load";
 import { HOME_COUNTRY, homeMask, selectionMask } from "../map/placement";
 import { useT, useUi } from "../state/store";
+import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
 import { colorize } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
@@ -17,6 +19,9 @@ import { rangeLabel } from "./Legend";
 import { MapPanel } from "./MapPanel";
 import { ProvisionalPanel } from "./ProvisionalPanel";
 import { SamplePanel } from "./SamplePanel";
+import { CopyLink } from "./ShareTools";
+import { DownloadPanel } from "./DownloadPanel";
+import type { TreeExport } from "./TreeCanvas";
 import { Sidebar } from "./Sidebar";
 import { TreeCanvas } from "./TreeCanvas";
 
@@ -34,6 +39,11 @@ const PLACEMENTS_TIMEOUT = 3000;
 
 /** Cột được tô màu khi vừa mở dataset: genotype nếu có, không thì cột đầu tiên. */
 const PREFERRED_COLOR = "clade";
+
+function defaultColorKey(manifest: Manifest): string | null {
+  const keys = manifest.columns.map((column) => column.key);
+  return keys.includes(PREFERRED_COLOR) ? PREFERRED_COLOR : (keys[0] ?? null);
+}
 
 /** Các cột mà bản đồ đọc: mã tỉnh, mã vùng hoặc miền, và quốc gia (để biết mẫu nào của Việt Nam). */
 const MAP_COLUMNS = ["unit", "vn_region", "country"];
@@ -58,9 +68,23 @@ interface OpenProps {
   onReloadPlacements(): void;
   /** Mã nội bộ của mẫu mà địa chỉ trang chỉ vào; được chọn sẵn khi cây mở. */
   wantedTip: string | null;
+  slug: string;
+  /** Trạng thái xem đọc từ URL lúc mở (`state/view.ts`); `fromLink` khi URL có phần `?…`. */
+  request: ViewRequest;
+  fromLink: boolean;
+  manifestUrl: string;
 }
 
-function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: OpenProps) {
+function OpenDataset({
+  session,
+  placements,
+  onReloadPlacements,
+  wantedTip,
+  slug,
+  request,
+  fromLink,
+  manifestUrl,
+}: OpenProps) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const colorKey = useUi((state) => state.colorKey);
@@ -78,7 +102,9 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   const selectTip = useUi((state) => state.selectTip);
   const data = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { manifest, tree, tips, columns: published, columnErrors, mutations, mutationsError } = data;
-  const { frequencies, frequenciesError } = data;
+  const { frequencies, frequenciesError, meta } = data;
+  const sidebarOpen = useUi((state) => state.sidebarOpen);
+  const setSidebarOpen = useUi((state) => state.setSidebarOpen);
   // Các cột của bản publish cộng cột "Tác giả" dựng từ `tips.json`, để lọc và tìm theo tác giả như theo một cột.
   const authors = useMemo(() => (tips ? columnFromValues(AUTHORS_KEY, tips.authors) : null), [tips]);
   const columns = useMemo(
@@ -87,12 +113,33 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   );
   const needColumn = useCallback((key: string) => session.requestColumn(key), [session]);
 
-  // Vừa có manifest: chọn cột tô màu mặc định.
+  // Vừa có manifest: áp trạng thái xem của URL, kiểm theo manifest; phần nào không khớp thì dùng mặc định. Bộ lọc
+  // của một cột chờ cột đó tải xong (`pendingFilters`).
+  const defaultColor = manifest ? defaultColorKey(manifest) : null;
+  const pendingFilters = useRef<[string, string[]][] | null>(null);
+  const [restored, setRestored] = useState(false);
   useEffect(() => {
     if (!manifest) return;
-    const keys = manifest.columns.map((column) => column.key);
-    setColorKey(keys.includes(PREFERRED_COLOR) ? PREFERRED_COLOR : (keys[0] ?? null));
-  }, [manifest, setColorKey]);
+    const keys = new Set(manifest.columns.map((column) => column.key));
+    const ui = useUi.getState();
+    const color = request.colorKey;
+    const known = color === undefined ? false : color === null || color === NUM_DATE || keys.has(color);
+    setColorKey(known ? (color ?? null) : defaultColorKey(manifest));
+    if (request.layout) ui.setLayout(request.layout);
+    if (request.axis) ui.setAxis(request.axis);
+    if (request.branchLabel) ui.setBranchLabel(request.branchLabel);
+    if (request.tipLabel && (request.tipLabel === "none" || keys.has(request.tipLabel)))
+      ui.setTipLabel(request.tipLabel);
+    if (request.showConfidence) ui.setShowConfidence(true);
+    // Link chia sẻ mang đủ góc nhìn: không có `d` là người gửi để các panel mặc định. Link trần giữ thói quen.
+    if (fromLink) {
+      ui.setMapOpen(request.mapOpen ?? DEFAULT_VIEW.mapOpen);
+      ui.setFrequenciesOpen(request.frequenciesOpen ?? DEFAULT_VIEW.frequenciesOpen);
+    }
+    if (request.dateFrom || request.dateTo) ui.setDateRange(request.dateFrom ?? null, request.dateTo ?? null);
+    if (request.area) ui.setArea(request.area);
+    pendingFilters.current = request.filters.filter(([key]) => key === AUTHORS_KEY || keys.has(key));
+  }, [manifest, request, fromLink, setColorKey]);
 
   // Bản đồ chỉ có nghĩa với dataset có cột địa bàn. Bộ lọc theo địa bàn chỉ đặt được từ bản đồ đã tải xong, nên
   // hình học và các cột của nó luôn đã có sẵn khi bộ lọc đó tồn tại, kể cả sau khi bảng bản đồ bị ẩn đi.
@@ -113,6 +160,86 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
     }
     if (frequenciesOpen) session.requestFrequencies();
   }, [session, manifest, tree, colorKey, tipLabel, filters.values, mapOpen, frequenciesOpen]);
+
+  useEffect(() => {
+    const pending = pendingFilters.current;
+    if (!pending || !tree) return;
+    // Worker chỉ dựng được cột khi đã có cây, nên các cột của bộ lọc chờ được xin từ lúc này.
+    for (const [key] of pending) if (key !== AUTHORS_KEY) session.requestColumn(key);
+    const left = pending.filter(([key, values]) => {
+      const column = columns.get(key);
+      if (column) {
+        const codes = values.map((value) => column.values.indexOf(value)).filter((code) => code >= 0);
+        useUi.getState().setColumnFilter(key, codes);
+        return false;
+      }
+      return !columnErrors.has(key);
+    });
+    pendingFilters.current = left;
+    if (left.length === 0) setRestored(true);
+  }, [columns, columnErrors, tree, session]);
+
+  // Mẫu đang chọn và clade đang phóng của URL: áp khi cây đã về.
+  useEffect(() => {
+    if (!tree) return;
+    const ui = useUi.getState();
+    if (request.selected && tree.tipNames.includes(request.selected)) {
+      ui.selectTip(tree.tipNames.indexOf(request.selected));
+    }
+    if (request.clade) ui.requestClade(request.clade);
+  }, [tree, request]);
+
+  // Ghi trạng thái xem lên URL (thay địa chỉ hiện tại, không thêm bước vào lịch sử), sau khi đã áp xong URL lúc mở.
+  const layout = useUi((state) => state.layout);
+  const axis = useUi((state) => state.axis);
+  const zoomClade = useUi((state) => state.zoomClade);
+  useEffect(() => {
+    if (!restored || !tree) return;
+    const chosen = Object.entries(filters.values).flatMap(([key, codes]): [string, string[]][] => {
+      const column = columns.get(key);
+      return column ? [[key, codes.map((code) => column.values[code])]] : [];
+    });
+    const query = viewQuery(
+      {
+        colorKey,
+        filters: chosen,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+        layout,
+        axis,
+        branchLabel,
+        tipLabel,
+        showConfidence,
+        mapOpen: mapWanted,
+        frequenciesOpen,
+        clade: zoomClade,
+        selected: selectedTip >= 0 && selectedTip < tree.tipCount ? tree.tipNames[selectedTip] : null,
+        area: filters.area,
+      },
+      defaultColor,
+    );
+    const provisionalPart = selectedProvisional ? `/t/${selectedProvisional}` : "";
+    const hash = `#/d/${slug}${provisionalPart}${query ? `?${query}` : ""}`;
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
+  }, [
+    restored,
+    tree,
+    columns,
+    colorKey,
+    defaultColor,
+    filters,
+    layout,
+    axis,
+    branchLabel,
+    tipLabel,
+    showConfidence,
+    mapWanted,
+    frequenciesOpen,
+    zoomClade,
+    selectedTip,
+    selectedProvisional,
+    slug,
+  ]);
 
   const colorColumn = colorKey ? (columns.get(colorKey) ?? null) : null;
   // Ngày trên cây là một cách tô màu như của Auspice, dựng từ cây chứ không từ một cột của bản publish.
@@ -176,6 +303,16 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
     };
   }, [tree, coloring, colorKey, colorColumn, lang]);
   const countryColumn = columns.get("country") ?? null;
+  const exportRef = useRef<TreeExport | null>(null);
+  // Legend vẽ vào ảnh tải về: các giá trị có mẫu đang hiện, theo thứ tự legend.
+  const pictureLegend = useMemo(() => {
+    if (!frequencyCategories) return [];
+    const shown = new Set<number>();
+    tipVisible.forEach((visible, tip) => visible && shown.add(frequencyCategories.tipCodes[tip]));
+    return frequencyCategories.order
+      .filter((code) => shown.has(code))
+      .map((code) => ({ label: frequencyCategories.label(code), color: frequencyCategories.color(code) }));
+  }, [frequencyCategories, tipVisible]);
   const home = useMemo(() => homeMask(countryColumn, HOME_COUNTRY), [countryColumn]);
 
   // Tip tạm chỉ có nghĩa với cây của đúng build mà chúng được gắn vào: build của trang khác đi thì bỏ qua.
@@ -217,28 +354,38 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   const selected = selectedTip >= 0 && selectedTip < tree.tipCount ? selectedTip : -1;
 
   return (
-    <div className="workspace">
-      <Sidebar
-        manifest={manifest}
-        tree={tree}
-        tips={tips}
-        columns={columns}
-        colorColumn={colorColumn}
-        coloring={coloring}
-        colorError={colorKey !== null && columnErrors.has(colorKey)}
-        onRetryColor={() => colorKey !== null && session.requestColumn(colorKey)}
-        tipVisible={tipVisible}
-        visibleCount={visibleCount}
-        map={map.data}
-        mapAvailable={hasGeo}
-        provisional={{
-          failed: placements.state === "error",
-          total: provisional?.tips.length ?? 0,
-          filteredOut: provisional !== null && hasFilters({ ...filters, dateFrom: null, dateTo: null }),
-          onRetry: onReloadPlacements,
-        }}
-        onNeedColumn={needColumn}
-      />
+    <div className={sidebarOpen ? "workspace" : "workspace workspace--collapsed"}>
+      {!sidebarOpen && (
+        <button type="button" className="sidebar-expand" onClick={() => setSidebarOpen(true)}>
+          {t("sidebarExpand")}
+        </button>
+      )}
+      {sidebarOpen && (
+        <Sidebar
+          manifest={manifest}
+          tree={tree}
+          tips={tips}
+          columns={columns}
+          colorColumn={colorColumn}
+          coloring={coloring}
+          colorError={colorKey !== null && columnErrors.has(colorKey)}
+          onRetryColor={() => colorKey !== null && session.requestColumn(colorKey)}
+          tipVisible={tipVisible}
+          visibleCount={visibleCount}
+          map={map.data}
+          mapAvailable={hasGeo}
+          provisional={{
+            failed: placements.state === "error",
+            total: provisional?.tips.length ?? 0,
+            filteredOut: provisional !== null && hasFilters({ ...filters, dateFrom: null, dateTo: null }),
+            onRetry: onReloadPlacements,
+          }}
+          onNeedColumn={needColumn}
+          slug={slug}
+          meta={meta}
+          homeCount={home ? home.reduce((sum, value) => sum + value, 0) : null}
+        />
+      )}
       <main className="stage">
         <TreeCanvas
           title={manifest.dataset.title}
@@ -260,6 +407,24 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
           mutations={mutations}
           mutationsFailed={mutationsError !== null}
           onNeedMutations={needMutations}
+          exportRef={exportRef}
+          tools={
+            <>
+              <CopyLink />
+              <DownloadPanel
+                session={session}
+                manifest={manifest}
+                manifestUrl={manifestUrl}
+                tree={tree}
+                tips={tips}
+                tipVisible={tipVisible}
+                visibleCount={visibleCount}
+                legend={pictureLegend}
+                colorTitle={colorTitle}
+                exportRef={exportRef}
+              />
+            </>
+          }
         />
         {(selected >= 0 || provisionalIndex >= 0 || mapOpen || frequenciesOpen) && (
           // Một cột bên phải cho cả hai: chi tiết của mẫu đang chọn nằm trên, bản đồ nằm dưới.
@@ -319,7 +484,7 @@ function OpenDataset({ session, placements, onReloadPlacements, wantedTip }: Ope
   );
 }
 
-export function DatasetView({ slug, tip }: { slug: string; tip: string | null }) {
+export function DatasetView({ slug, tip, query }: { slug: string; tip: string | null; query: string }) {
   const t = useT();
   const resetForDataset = useUi((state) => state.resetForDataset);
   const [lookup, setLookup] = useState<Lookup>({ state: "loading" });
@@ -328,6 +493,7 @@ export function DatasetView({ slug, tip }: { slug: string; tip: string | null })
   const [placements, setPlacements] = useState<PlacementsState>({ state: "loading" });
   const [placementsAttempt, setPlacementsAttempt] = useState(0);
   const askedFor = useRef<string | null>(null);
+  const request = useMemo(() => parseViewQuery(query), [query]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -398,6 +564,10 @@ export function DatasetView({ slug, tip }: { slug: string; tip: string | null })
       placements={placements}
       onReloadPlacements={() => setPlacementsAttempt((count) => count + 1)}
       wantedTip={tip}
+      slug={slug}
+      request={request}
+      fromLink={query !== ""}
+      manifestUrl={manifestUrl}
     />
   );
 }

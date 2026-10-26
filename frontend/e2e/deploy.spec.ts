@@ -22,7 +22,7 @@ test("the page comes with security headers and is checked again on every visit",
   expect(headers["cache-control"]).toBe("no-cache");
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["content-security-policy"]).toBe(
-    "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   );
   expect(headers["referrer-policy"]).toBe("no-referrer");
   // Không để lộ số phiên bản của nginx.

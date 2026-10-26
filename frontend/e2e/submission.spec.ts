@@ -224,7 +224,7 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   await expect(tooltip).toContainText("thay thế nucleotide so với chỗ gắn");
 
   // Đổi trục và bố cục: tip tạm vẫn được vẽ.
-  await page.getByText("Độ phân kỳ").click();
+  await page.getByRole("group", { name: "Trục" }).getByText("Độ phân kỳ").click();
   await expect.poll(() => hook(page)).toBe(listed.items.length);
   await page.getByText("Toả tròn").click();
   await expect.poll(() => hook(page)).toBe(listed.items.length);

@@ -2,7 +2,7 @@ import type { Column } from "../tree/columns";
 import type { Frequencies } from "../tree/frequencies";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
-import type { Manifest, TipInfo } from "./load";
+import type { DatasetMeta, Manifest, TipInfo } from "./load";
 
 /** Thông điệp main thread gửi cho worker. */
 export type Request =
@@ -19,6 +19,7 @@ export type Reply =
   | { type: "manifest"; manifest: Manifest }
   | { type: "tree"; tree: Tree; milliseconds: { fetch: number; parse: number } }
   | { type: "tips"; tips: TipInfo }
+  | { type: "meta"; meta: DatasetMeta }
   | { type: "column"; key: string; column: Column }
   | { type: "mutations"; mutations: Mutations }
   /** `null`: build không có tần suất. */

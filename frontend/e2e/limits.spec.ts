@@ -50,3 +50,34 @@ test("logins from one address beyond the limit are refused at the gateway, and t
     "Có quá nhiều lần đăng nhập từ mạng của bạn trong thời gian ngắn. Thử lại sau một phút.",
   );
 });
+
+// Tải FASTA từ một địa chỉ: 10 lần liền nhau, sau đó một lần mỗi 10 giây (`nginx/http.conf`, zone `fasta`).
+const FASTA_BURST = 10;
+const FASTA_SENT = 20;
+
+test("sequence downloads from one address beyond the limit are refused at the gateway with a code the page reads", async ({
+  request,
+}) => {
+  // Mã sai dạng: API trả 422 ngay mà không đọc chuỗi nào, nhưng nginx vẫn tính đó là một lần tải.
+  const responses = await Promise.all(
+    Array.from({ length: FASTA_SENT }, () =>
+      request.post("/api/datasets/dengue-denv1/sequences", {
+        data: { samples: ["S1"] },
+        headers: { "X-Requested-With": "test" },
+      }),
+    ),
+  );
+  const statuses = responses.map((response) => response.status());
+  const refused = responses.filter((response) => response.status() === 429);
+
+  expect(statuses.filter((status) => status !== 429).every((status) => status === 422)).toBe(true);
+  expect(statuses.filter((status) => status === 422).length).toBeLessThanOrEqual(FASTA_BURST + 1);
+  expect(refused.length).toBeGreaterThanOrEqual(FASTA_SENT - FASTA_BURST - 1);
+  for (const response of refused) {
+    expect(await response.json()).toEqual({
+      error: { code: "TOO_MANY_DOWNLOADS", message: "Too many sequence downloads from this address; try again soon" },
+    });
+  }
+  // Các đường khác của API không bị giới hạn này.
+  expect((await request.get("/api/datasets?limit=500")).status()).toBe(200);
+});

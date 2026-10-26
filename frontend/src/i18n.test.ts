@@ -35,8 +35,8 @@ describe("translate", () => {
 
 describe("parseRoute", () => {
   it("reads the dataset slug from the fragment of the URL", () => {
-    expect(parseRoute("#/d/dengue-denv1")).toEqual({ page: "dataset", slug: "dengue-denv1", tip: null });
-    expect(parseRoute("#/d/synth-35000")).toEqual({ page: "dataset", slug: "synth-35000", tip: null });
+    expect(parseRoute("#/d/dengue-denv1")).toEqual({ page: "dataset", slug: "dengue-denv1", tip: null, query: "" });
+    expect(parseRoute("#/d/synth-35000")).toEqual({ page: "dataset", slug: "synth-35000", tip: null, query: "" });
   });
 
   it.each([
@@ -49,7 +49,7 @@ describe("parseRoute", () => {
     "#/d/a/b",
     "#/d/a%2Fb",
     "#/d/../api",
-    "#/d/a?x=1",
+    "#/d/a%3Fx=1",
     "#/x/denv1",
     `#/d/${"a".repeat(101)}`,
   ])("shows the dataset list for %j", (hash) => {

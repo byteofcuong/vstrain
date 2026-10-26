@@ -95,27 +95,27 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 
 | ID | Việc | Chức năng | Auspice | Mức | Phase | Phép thử | Hiện tại | Kết quả |
 |---|---|---|---|---|---|---|---|---|
-| V1.1 | 1. Cụm dịch | Tip 4 px (7 px khi khớp legend hay đang chọn), nhánh 2 px | cỡ tip, nhánh mặc định | must | P28 | test `tipRadius`; ảnh 1280/390 | tip ~1 px ở 2.000 tip | |
-| V1.2 | 1. Cụm dịch | Rê chuột vào nhánh: số con cháu, đột biến nt/aa (đánh dấu homoplasy, reversion), ngày + CI, giá trị màu + độ tin cậy | tooltip nhánh | must | P28 | e2e kịch bản 1 | không | |
-| V1.3 | 1. Cụm dịch | Bấm nhánh để phóng vào clade; "Về gốc"; Esc để lùi | bấm nhánh, "Reset layout" | must | P28 | e2e kịch bản 1 | có phóng, chưa bấm nhánh | |
-| V1.4 | 1. Cụm dịch | Nhãn nhánh: clade / aa / không | `label` | must | P28 | test + ảnh | không | |
-| V1.5 | 1. Cụm dịch | Bảng đột biến của tip | bảng chi tiết tip | must | P28 | e2e kịch bản 4 | chỉ tip tạm | |
-| V1.6 | 1. Cụm dịch | Thanh CI ở node | `ci` | should | P28 | test + ảnh | dữ liệu có (`numDateLower/Upper`), chưa vẽ | |
-| V1.7 | 1. Cụm dịch | Nhãn tip khi phóng đủ lớn, chọn cột làm nhãn | `tl` | should | P28 | test + ảnh | không | |
-| V2.1 | 2. Tình hình | Tô theo mọi coloring của build (kể cả `num_date`, `major_lineage`, `minor_lineage`), thang liên tục và thời gian | `c` | must | P27, P28 | e2e kịch bản 2 | 6 cột phân loại | |
-| V2.2 | 2. Tình hình | Bảng màu đủ nhóm, lấy scale của upstream; không gộp "Khác" | `colors.tsv`, `color_schemes` | must | P28 | test `colors.ts` | gộp xám khi > 8 nhóm | |
-| V2.3 | 2. Tình hình | Lọc theo mọi trait, nhiều giá trị, kể cả `authors` | `f_<key>` | must | P28 | e2e kịch bản 2 | ngày, cột, bản đồ | |
-| V2.4 | 2. Tình hình | Panel tần suất xếp chồng theo màu đang chọn, mặc định trên tip Việt Nam, có công tắc "toàn bộ", theo bộ lọc | panel frequencies | must | P27, P28 | e2e kịch bản 2 | không | |
-| V2.5 | 2. Tình hình | Rê chuột vào dòng legend thì phóng to tip khớp | legend hover | should | P28 | test | không | |
-| V3.1 | 3. Chia sẻ | Trạng thái xem trên URL (`c`, `f_<key>`, `dmin`, `dmax`, `l`, `m`, `label`, `tl`, `ci`, `p`), mở link ra đúng góc nhìn | query string | must | P28 | e2e kịch bản 2 | không | |
-| V3.2 | 3. Chia sẻ | Xuất SVG và PNG của cây kèm legend | "Download data" → SVG | must | P28 | e2e | không | |
-| V3.3 | 3. Chia sẻ | Tải Newick (thời gian, độ phân kỳ), Nexus, metadata TSV, authors TSV, acknowledgements, Auspice JSON — **của phần đang lọc** khi có nghĩa | "Download data" | must | P28 | e2e kịch bản 3: số dòng = số tip đang hiện | không | |
-| V3.4 | 3. Chia sẻ | Tải FASTA của phần đang lọc (`POST /api/datasets/{slug}/sequences`, có trần, chỉ mẫu công khai) | — (Auspice không có) | must | P28 | test API + e2e kịch bản 3 | không | |
-| V3.5 | 3. Chia sẻ | Byline (nguồn, ngày cập nhật, người duy trì), tóm tắt dataset, footer ghi công, banner `meta.warning`, đơn vị trục độ phân kỳ | byline, footer | must | P27, P28 | e2e + ảnh | một phần | |
-| V3.6 | 3. Chia sẻ | Chọn dataset ngay trong viewer, sidebar thu gọn, hướng dẫn thao tác hiện trên màn hình | dataset selector, sidebar | should | P28 | e2e | không | |
+| V1.1 | 1. Cụm dịch | Tip 4 px (7 px khi khớp legend hay đang chọn), nhánh 2 px | cỡ tip, nhánh mặc định | must | P28 | test `tipRadius`; ảnh 1280/390 | tip ~1 px ở 2.000 tip | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V1.2 | 1. Cụm dịch | Rê chuột vào nhánh: số con cháu, đột biến nt/aa (đánh dấu homoplasy, reversion), ngày + CI, giá trị màu + độ tin cậy | tooltip nhánh | must | P28 | e2e kịch bản 1 | không | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V1.3 | 1. Cụm dịch | Bấm nhánh để phóng vào clade; "Về gốc"; Esc để lùi | bấm nhánh, "Reset layout" | must | P28 | e2e kịch bản 1 | có phóng, chưa bấm nhánh | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V1.4 | 1. Cụm dịch | Nhãn nhánh: clade / aa / không | `label` | must | P28 | test + ảnh | không | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V1.5 | 1. Cụm dịch | Bảng đột biến của tip | bảng chi tiết tip | must | P28 | e2e kịch bản 4 | chỉ tip tạm | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V1.6 | 1. Cụm dịch | Thanh CI ở node | `ci` | should | P28 | test + ảnh | dữ liệu có (`numDateLower/Upper`), chưa vẽ | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V1.7 | 1. Cụm dịch | Nhãn tip khi phóng đủ lớn, chọn cột làm nhãn | `tl` | should | P28 | test + ảnh | không | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
+| V2.1 | 2. Tình hình | Tô theo mọi coloring của build (kể cả `num_date`, `major_lineage`, `minor_lineage`), thang liên tục và thời gian | `c` | must | P27, P28 | e2e kịch bản 2 | 6 cột phân loại | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
+| V2.2 | 2. Tình hình | Bảng màu đủ nhóm, lấy scale của upstream; không gộp "Khác" | `colors.tsv`, `color_schemes` | must | P28 | test `colors.ts` | gộp xám khi > 8 nhóm | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
+| V2.3 | 2. Tình hình | Lọc theo mọi trait, nhiều giá trị, kể cả `authors` | `f_<key>` | must | P28 | e2e kịch bản 2 | ngày, cột, bản đồ | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
+| V2.4 | 2. Tình hình | Panel tần suất xếp chồng theo màu đang chọn, mặc định trên tip Việt Nam, có công tắc "toàn bộ", theo bộ lọc | panel frequencies | must | P27, P28 | e2e kịch bản 2 | không | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
+| V2.5 | 2. Tình hình | Rê chuột vào dòng legend thì phóng to tip khớp | legend hover | should | P28 | test | không | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
+| V3.1 | 3. Chia sẻ | Trạng thái xem trên URL (`c`, `f_<key>`, `dmin`, `dmax`, `l`, `m`, `label`, `tl`, `ci`, `p`), mở link ra đúng góc nhìn | query string | must | P28 | e2e kịch bản 2 | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
+| V3.2 | 3. Chia sẻ | Xuất SVG và PNG của cây kèm legend | "Download data" → SVG | must | P28 | e2e | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
+| V3.3 | 3. Chia sẻ | Tải Newick (thời gian, độ phân kỳ), Nexus, metadata TSV, authors TSV, acknowledgements, Auspice JSON — **của phần đang lọc** khi có nghĩa | "Download data" | must | P28 | e2e kịch bản 3: số dòng = số tip đang hiện | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
+| V3.4 | 3. Chia sẻ | Tải FASTA của phần đang lọc (`POST /api/datasets/{slug}/sequences`, có trần, chỉ mẫu công khai) | — (Auspice không có) | must | P28 | test API + e2e kịch bản 3 | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
+| V3.5 | 3. Chia sẻ | Byline (nguồn, ngày cập nhật, người duy trì), tóm tắt dataset, footer ghi công, banner `meta.warning`, đơn vị trục độ phân kỳ | byline, footer | must | P27, P28 | e2e + ảnh | một phần | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
+| V3.6 | 3. Chia sẻ | Chọn dataset ngay trong viewer, sidebar thu gọn, hướng dẫn thao tác hiện trên màn hình | dataset selector, sidebar | should | P28 | e2e | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
 | V4.1 | 4. Du nhập | Tô nhánh theo nước suy luận, hiện độ tin cậy | trait của node trong, `confidence` | should | P29 | test + ảnh | không | |
 | V5.1 | 5. Theo dõi đột biến | Panel entropy nt/aa, chọn gen (mặc định E); bấm vị trí để tô theo genotype tại đó (`gt`, `gmin`, `gmax`) | panel entropy | should | P29 | e2e | không | |
-| V6.1 | 6. Mẫu của tôi | Tìm theo mọi trait; chọn kết quả thì cuộn và phóng tới tip | search | must | P28 | e2e kịch bản 4 | tìm theo tên, accession | |
+| V6.1 | 6. Mẫu của tôi | Tìm theo mọi trait; chọn kết quả thì cuộn và phóng tới tip | search | must | P28 | e2e kịch bản 4 | tìm theo tên, accession | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V6.2 | 6. Mẫu của tôi | Từ trang "Mẫu của tôi" có lối tắt tới tip trên cây | — | should | P29 | e2e | tip tạm đã có | |
 | V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | |
 

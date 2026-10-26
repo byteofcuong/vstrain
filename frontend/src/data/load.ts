@@ -147,6 +147,45 @@ export async function loadFrequencies(
   return parseFrequencies(file, tipCount);
 }
 
+/** Phần của `meta.json` mà khung trang hiện (byline, footer, banner). */
+export interface DatasetMeta {
+  /** Ngày workflow dựng `auspice.json` (YYYY-MM-DD). */
+  updated: string | null;
+  maintainers: Link[];
+  dataProvenance: Link[];
+  warning: string | null;
+  workflowCommit: string | null;
+}
+
+export interface Link {
+  name: string;
+  /** Chỉ địa chỉ http(s); thứ khác thành `null`, không thành liên kết. */
+  url: string | null;
+}
+
+const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+
+function links(value: unknown): Link[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const name = text((item as { name?: unknown })?.name);
+    const url = text((item as { url?: unknown })?.url);
+    return name ? [{ name, url: url && /^https?:\/\//.test(url) ? url : null }] : [];
+  });
+}
+
+/** `meta.json` của bản publish: chỉ giữ các trường khung trang cần, đúng kiểu; trường sai kiểu thành rỗng. */
+export async function loadMeta(get: FetchJson, manifestUrl: string, manifest: Manifest): Promise<DatasetMeta> {
+  const meta = ((await get(fileUrl(manifestUrl, manifest.files.meta.path))) ?? {}) as Record<string, unknown>;
+  return {
+    updated: text(meta.updated),
+    maintainers: links(meta.maintainers),
+    dataProvenance: links(meta.dataProvenance),
+    warning: text(meta.warning),
+    workflowCommit: text((meta.workflow as { commit?: unknown } | undefined)?.commit),
+  };
+}
+
 /** Các buffer của một cây, để chuyển giữa worker và main thread mà không sao chép. */
 export function treeBuffers(tree: Tree): ArrayBuffer[] {
   return [

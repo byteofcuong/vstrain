@@ -1,6 +1,6 @@
 # Spec: viewer, việc 1 "cụm dịch" (Phase 28, nhóm 1)
 
-Trạng thái: **đang triển khai** (Phase 28). Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md` (V1.1–V1.7); dữ liệu từ publish định dạng 2 (`specs/SPEC-publish-v2.md`).
+Trạng thái: **xong** (Phase 28, 2026-10-24). Thuộc nhóm "Viewer theo việc" của `specs/SPEC-parity.md` (V1.1–V1.7); dữ liệu từ publish định dạng 2 (`specs/SPEC-publish-v2.md`).
 
 ## Objective
 

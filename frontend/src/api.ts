@@ -106,6 +106,20 @@ async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
+/**
+ * Chuỗi FASTA của các mẫu (mã nội bộ) trên cây hiện hành của một dataset; chỉ mẫu công khai được trả.
+ * `returned` là số mẫu server đã trả, để so với số mẫu đã hỏi.
+ */
+export async function fetchSequences(slug: string, samples: string[]): Promise<{ text: string; returned: number }> {
+  const response = await fetch(`/api/datasets/${encodeURIComponent(slug)}/sequences`, {
+    method: "POST",
+    headers: { Accept: "text/x-fasta", "Content-Type": "application/json", "X-Requested-With": "vietstrain" },
+    body: JSON.stringify({ samples }),
+  });
+  if (!response.ok) throw await failure(response);
+  return { text: await response.text(), returned: Number(response.headers.get("X-Samples-Returned") ?? 0) };
+}
+
 export async function listDatasets(signal?: AbortSignal): Promise<DatasetInfo[]> {
   const page = await get<{ items: DatasetInfo[] }>("/api/datasets?limit=500", signal);
   return page.items;

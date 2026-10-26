@@ -103,7 +103,9 @@ export function App() {
           </div>
         </div>
       </header>
-      {route.page === "dataset" && <DatasetView key={route.slug} slug={route.slug} tip={route.tip} />}
+      {route.page === "dataset" && (
+        <DatasetView key={`${route.slug}?${route.query}`} slug={route.slug} tip={route.tip} query={route.query} />
+      )}
       {route.page === "login" && <LoginPage />}
       {route.page === "submit" && <SubmitPage />}
       {route.page === "mine" && <MySamplesPage />}

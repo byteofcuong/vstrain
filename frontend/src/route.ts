@@ -1,7 +1,10 @@
 export type Route =
   | { page: "list" }
-  /** `tip` là mã nội bộ của một tip tạm cần chỉ ra ngay khi cây mở (đi từ trang "Mẫu của tôi"). */
-  | { page: "dataset"; slug: string; tip: string | null }
+  /**
+   * `tip` là mã nội bộ của một tip tạm cần chỉ ra ngay khi cây mở (đi từ trang "Mẫu của tôi"); `query` là trạng thái
+   * xem sau dấu `?` (`state/view.ts`), chưa kiểm, trang dataset tự đọc và kiểm.
+   */
+  | { page: "dataset"; slug: string; tip: string | null; query: string }
   | { page: "login" }
   | { page: "submit" }
   | { page: "mine" }
@@ -27,7 +30,7 @@ const PAGES: Record<string, Route> = {
 
 /**
  * Đường dẫn trong phần `#` của URL: `#/` là danh sách, `#/d/<slug>` là một dataset (thêm `/t/<mã mẫu>` để chỉ vào
- * một tip tạm), `#/login` là trang đăng nhập, `#/submit` là form nộp mẫu, `#/mine` là các mẫu đã nộp,
+ * một tip tạm, và `?<trạng thái xem>`), `#/login` là trang đăng nhập, `#/submit` là form nộp mẫu, `#/mine` là các mẫu đã nộp,
  * `#/mine/<mã mẫu>/edit` là form sửa một mẫu,
  * `#/account` là tài khoản của mình, `#/admin/jobs`, `#/admin/datasets`, `#/admin/places` và `#/admin/users` là
  * các trang quản trị.
@@ -38,6 +41,6 @@ export function parseRoute(hash: string): Route {
   if (Object.hasOwn(PAGES, hash)) return PAGES[hash];
   const edit = /^#\/mine\/(S[0-9]{7,18})\/edit$/.exec(hash);
   if (edit) return { page: "editSample", internalId: edit[1] };
-  const match = /^#\/d\/([a-z0-9][a-z0-9-]{0,99})(?:\/t\/(S[0-9]{7,18}))?$/.exec(hash);
-  return match ? { page: "dataset", slug: match[1], tip: match[2] ?? null } : { page: "list" };
+  const match = /^#\/d\/([a-z0-9][a-z0-9-]{0,99})(?:\/t\/(S[0-9]{7,18}))?(?:\?(.*))?$/.exec(hash);
+  return match ? { page: "dataset", slug: match[1], tip: match[2] ?? null, query: match[3] ?? "" } : { page: "list" };
 }

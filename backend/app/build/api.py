@@ -1,17 +1,21 @@
 import datetime as dt
 import re
-from typing import Annotated
+import tempfile
+from collections.abc import Iterator
+from typing import IO, Annotated
 
 from fastapi import APIRouter, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import Field, StrictStr, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.apimodel import ApiModel
 from app.build.publish import builds_root
+from app.config import settings
 from app.db import SessionDep
-from app.errors import ApiError
-from app.models import Build, DatasetDef, Job, JobStatus
+from app.errors import ApiError, invalid_parameter
+from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, Sample, SampleSequence, SampleStatus
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 files_router = APIRouter(tags=["builds"])
@@ -20,6 +24,15 @@ files_router = APIRouter(tags=["builds"])
 _IMMUTABLE = "public, max-age=31536000, immutable"
 # Đúng một dạng đường dẫn được phát: <slug>/b<mã build>/p-<12 chữ số hex>/<tên file>.
 _PUBLISHED_FILE = re.compile(r"[a-z0-9][a-z0-9-]*/b[0-9]+/p-[0-9a-f]{12}/[A-Za-z0-9][A-Za-z0-9._-]*")
+
+# FASTA của phần đang lọc (`specs/SPEC-viewer-chia-se.md`).
+_SAMPLE_ID = re.compile(r"S[0-9]{7,18}")
+# Ký tự điều khiển C0, C1 và hai ký tự ngắt dòng của Unicode: trình đọc FASTA có thể coi chúng là xuống dòng.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_FASTA_LINE = 60
+SEQUENCE_BATCH = 500  # số mẫu mỗi truy vấn đọc chuỗi
+_SPOOL_BYTES = 8 * 1024 * 1024
+_CHUNK_BYTES = 64 * 1024
 
 
 class CurrentBuild(ApiModel):
@@ -145,6 +158,112 @@ def get_dataset(slug: str, session: SessionDep) -> DatasetDetail:
     ]
     current = _current_builds(session, [dataset.id]).get(dataset.id)
     return DatasetDetail(**_dataset_info(dataset, current), builds=builds)
+
+
+class SequenceRequest(ApiModel):
+    # Trần cứng của danh sách, trước cả việc bỏ mã trùng; trần theo cấu hình kiểm sau đó.
+    samples: list[StrictStr] = Field(min_length=1, max_length=250_000)
+
+    @field_validator("samples")
+    @classmethod
+    def _sample_ids(cls, samples: list[str]) -> list[str]:
+        for sample in samples:
+            if _SAMPLE_ID.fullmatch(sample) is None:
+                raise ValueError("Each sample must be an internal sample id like S0000123")
+        return samples
+
+
+def _fasta_name(display_name: str, internal_id: str) -> str:
+    """Tên trong dòng tiêu đề: ký tự điều khiển và ký tự xuống dòng thành khoảng trắng, nên không mở được bản ghi
+    mới; tên chỉ có khoảng trắng thì lấy mã nội bộ."""
+    name = _CONTROL.sub(" ", display_name)
+    return name if name.strip() else internal_id
+
+
+def _public_in_build(build_id: int, sample_ids: list[str]):
+    """Điều kiện của mọi truy vấn đọc chuỗi: mẫu công khai, nằm trong đúng build đó, có trong danh sách. Mỗi truy vấn
+    tự mang điều kiện này (ở READ COMMITTED, hai truy vấn có thể thấy hai trạng thái khác nhau)."""
+    return (
+        select(Sample.internal_id, Sample.display_name, SampleSequence.sequence)
+        .join(BuildSample, BuildSample.sample_id == Sample.id)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
+        .where(
+            BuildSample.build_id == build_id,
+            Sample.status == SampleStatus.ACCEPTED.value,
+            Sample.internal_id.in_(sample_ids),
+        )
+    )
+
+
+@router.post("/{slug}/sequences")
+def dataset_sequences(slug: str, body: SequenceRequest, session: SessionDep) -> StreamingResponse:
+    """Chuỗi FASTA của các mẫu đang hiện trên cây: chỉ mẫu công khai (`accepted`) của build hiện hành của dataset này.
+
+    File được viết trọn (vào bộ nhớ, quá 8 MB thì ra đĩa) trước khi trả lời, nên vượt trần là 413 chứ không bao giờ
+    là một file cụt, và `X-Samples-Returned` là đúng số bản ghi đã viết.
+    """
+    sample_ids = list(dict.fromkeys(body.samples))
+    if len(sample_ids) > settings.fasta_max_samples:
+        raise invalid_parameter("samples", f"At most {settings.fasta_max_samples} samples at a time")
+    dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none()
+    if dataset is None:
+        raise ApiError(404, "DATASET_NOT_FOUND", f"No dataset with slug {slug}")
+    build_id = session.scalar(select(Build.id).where(Build.dataset_id == dataset.id, Build.is_current))
+    if build_id is None:
+        raise ApiError(409, "NO_CURRENT_BUILD", "This dataset has no tree yet")
+    too_large = ApiError(413, "FASTA_TOO_LARGE", f"The sequences add up to more than {settings.fasta_max_bytes} bytes")
+    # Từ chối sớm mà không phải đọc chuỗi; lúc viết vẫn đếm lại theo những gì thật sự được viết.
+    # Cột `length` (độ dài lưu sẵn) thay cho `octet_length(sequence)`: không phải giải nén mọi chuỗi chỉ để đếm.
+    public = (
+        select(SampleSequence.length)
+        .join(Sample, Sample.id == SampleSequence.sample_id)
+        .join(BuildSample, BuildSample.sample_id == Sample.id)
+        .where(
+            BuildSample.build_id == build_id,
+            Sample.status == SampleStatus.ACCEPTED.value,
+            Sample.internal_id.in_(sample_ids),
+        )
+        .subquery()
+    )
+    planned = session.scalar(select(func.coalesce(func.sum(public.c.length), 0)))
+    if planned is None or planned > settings.fasta_max_bytes:
+        raise too_large
+
+    position = {sample_id: index for index, sample_id in enumerate(sample_ids)}
+    output = tempfile.SpooledTemporaryFile(max_size=_SPOOL_BYTES)
+    written = 0
+    count = 0
+    try:
+        # Các lô theo đúng thứ tự gửi lên; trong mỗi lô, xếp lại theo vị trí.
+        for start in range(0, len(sample_ids), SEQUENCE_BATCH):
+            rows = session.execute(_public_in_build(build_id, sample_ids[start : start + SEQUENCE_BATCH])).all()
+            for internal_id, display_name, sequence in sorted(rows, key=lambda row: position[row[0]]):
+                residues = "".join(sequence.split())
+                written += len(residues.encode())
+                if written > settings.fasta_max_bytes:
+                    raise too_large
+                lines = [residues[at : at + _FASTA_LINE] for at in range(0, len(residues), _FASTA_LINE)]
+                output.write(f">{_fasta_name(display_name, internal_id)}\n".encode())
+                output.write("".join(f"{line}\n" for line in lines).encode())
+                count += 1
+    except BaseException:
+        output.close()
+        raise
+    output.seek(0)
+    return StreamingResponse(
+        read_and_close(output, _CHUNK_BYTES),
+        media_type="text/x-fasta",
+        headers={"X-Samples-Returned": str(count), "Content-Disposition": f'attachment; filename="{slug}.fasta"'},
+    )
+
+
+def read_and_close(output: IO[bytes], chunk_bytes: int) -> Iterator[bytes]:
+    """Đọc file tạm từng khúc; file được đóng (và xoá khỏi đĩa) cả khi người tải ngắt kết nối giữa chừng."""
+    try:
+        while chunk := output.read(chunk_bytes):
+            yield chunk
+    finally:
+        output.close()
 
 
 @files_router.get("/builds/{path:path}", include_in_schema=False)
