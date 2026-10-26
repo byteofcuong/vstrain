@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.png binary
 *.fasta -text
+# Workflow chép từ upstream giữ nguyên từng byte: SHA256SUMS tính trên bản gốc (vài file của ncov có CRLF).
+vendor/** -text
