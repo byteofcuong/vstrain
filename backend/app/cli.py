@@ -46,9 +46,9 @@ def run_import_genbank(args: argparse.Namespace) -> None:
     print()
 
 
-def run_geo_report(_args: argparse.Namespace) -> None:
+def run_geo_report(args: argparse.Namespace) -> None:
     with SessionLocal() as session:
-        report = geo_report(session)
+        report = geo_report(session, pathogen=args.pathogen)
     json.dump(report, sys.stdout, ensure_ascii=False, indent=2)
     print()
 
@@ -149,9 +149,9 @@ def main(argv: list[str] | None = None) -> None:
     genbank.add_argument("--pathogen", default="dengue")
     genbank.set_defaults(run=run_import_genbank)
 
-    commands.add_parser("geo-report", help="thống kê mức gán địa danh của mẫu Việt Nam (JSON)").set_defaults(
-        run=run_geo_report
-    )
+    report = commands.add_parser("geo-report", help="thống kê mức gán địa danh của mẫu Việt Nam (JSON)")
+    report.add_argument("--pathogen", help="chỉ mẫu của mầm bệnh này, ví dụ dengue")
+    report.set_defaults(run=run_geo_report)
 
     enqueue = commands.add_parser("enqueue", help="xếp một job vào hàng đợi, in ra mã job")
     enqueue.add_argument("kind", help="loại job, ví dụ tool_versions")

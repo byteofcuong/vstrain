@@ -33,6 +33,30 @@ Hai tiêu chí của các mốc sau, đo thêm vì chúng trả lời cùng năm
 | Sửa một cách viết địa danh chưa khớp, tới lúc người xem thấy tỉnh mới trên cây | Sửa file TSV trong repo rồi chạy lại cả workflow (771 giây ở 2.000 chuỗi) | 0,64 giây; không job dựng cây nào được xếp, `tree.json` giữ nguyên hash |
 | Mẫu nộp thành tip chính thức mà không ai gõ lệnh | Lịch nằm ngoài ứng dụng (GitHub Actions), chạy lại dù dữ liệu có đổi hay không | Worker tự xét mỗi phút, chỉ dựng khi tập mẫu đổi; một lần xét tốn 19–64 ms mỗi bộ dữ liệu |
 
+## Đo lại sau khi đưa dựng cây về workflow của Nextstrain (2026-10-26)
+
+Từ Phase 20 ứng dụng dựng cây bằng chính workflow `nextstrain/dengue` (thêm `nextstrain/measles`, `nextstrain/ncov`), publish định dạng 2 mang mọi thuộc tính của workflow, và viewer làm thêm các việc của Auspice ([`specs/SPEC-parity.md`](../specs/SPEC-parity.md)). Các tiêu chí ở trên được đo lại với cùng script, cùng máy, trên dữ liệu ngày 2026-10-26.
+
+| # | Ngưỡng | Mốc M7 (2026-10-13) | Đo lại | Đạt |
+|---|---|---|---|---|
+| 1 | ≤ 30 giây | 1,1 giây (cây 1.964 tip) | 2,1 giây, trung vị 20 lần (1,8 – 2,7), cây DENV1 1.705 tip | có |
+| 2 | — | 755 – 770 giây | bị thay bởi [ADR-011](decisions/ADR-011-khoa-hoc-chay-bang-workflow-nextstrain.md): cây dựng bằng workflow của Nextstrain, không còn bước dựng riêng của ứng dụng; xem dưới | — |
+| 3 | ≤ 1 giây ở 35 nghìn tip | 0,47 giây | 0,67 giây; 100 nghìn tip mở trong 1,40 giây, không lỗi | có |
+| 3b | ≤ 100 ms main thread | nhiều nhất 40 ms | nhiều nhất 98 ms (lọc theo ngày khi tô theo clade) | có, sát ngưỡng |
+| 3c | 100 tip đúng | 100/100 | 100/100 (`e2e/viewer.spec.ts`) | có |
+| 4 | ≥ 781 | 782 trên 4.305 | 782 trên 4.331 (18,1%) | có |
+| 4b | mọi giá trị không trống | 2.306; 0 chưa khớp | 2.306; 0 chưa khớp | có |
+| 4c | ≥ 95% | 320 (96,7%); 331 với bảng tên | 320 (96,7%); 331 với bảng tên | có |
+| 5, 5b | qua | qua | qua, kể cả khi tên `Hà_Nội/01/2024; touch pwned` đi qua Snakemake và workflow thật | có |
+| Sửa địa danh | — | 0,64 giây | 1,51 giây, trung vị 3 lần; không job dựng cây nào được xếp, hash của cây giữ nguyên | — |
+
+- **Tiêu chí 1** chậm gấp đôi; vì sao thì **chưa tìm hiểu** (cây nhỏ hơn, nên không phải do số tip). Vẫn cách ngưỡng hơn 10 lần.
+- **Tiêu chí 3** chậm đi rõ ở cây lớn: `tree.json` định dạng 2 nặng gần gấp đôi (6,6 MB ở 35 nghìn tip, so với 3,5 MB), có long task 50 – 156 ms lúc tải mà trước đây không có, và khi tô theo clade viewer vẽ khoảng 57 nghìn nét nhánh thay vì 20 nghìn. Đổi sang bố cục toả tròn ở 35 nghìn tip bận 137 ms (trước 49 ms). Chưa tối ưu: việc làm cho ngang Nextstrain về chức năng được ưu tiên trước. Số liệu: `viewer_35000_tip_p30.json`, `viewer_100000_tip_p30.json`, `viewer_denv1_p30.json`.
+- **Sửa địa danh** chậm hơn vì mẫu được đo nay nằm trong cả cây genome lẫn cây gen E, nên mỗi lần sửa xếp hai job publish.
+- **Tiêu chí 4**: lệnh `geo-report --pathogen dengue`. Từ khi có SARS-CoV-2, 3.298 mẫu ghi tỉnh là "Vietnam" (cách tập mở của Nextstrain ghi khi không biết tỉnh); chúng nay được tính là thiếu thông tin, không phải cách viết chưa khớp.
+- **Thời gian dựng cây (thay tiêu chí 2)**: job dựng cây DENV1 (2.000 mẫu được chọn, 1.705 tip sau các bộ lọc của workflow) chạy 739 giây; cây sởi N450 (2.000 mẫu, 1.817 tip) 356 giây; cây SARS-CoV-2 Việt Nam (3.000 mẫu, 2.931 tip) 1.279 giây. So khoa học với cây của workflow chạy nguyên bản: [`specs/SPEC-parity.md`](../specs/SPEC-parity.md), dòng K9.
+- Số liệu: `thoi_gian_nop_p30.json`, `sua_dia_danh_tron_luong_p30.json`, `dia_danh_dengue_p30.json`, `dia_danh_331_cach_viet_p30.json`.
+
 ## Điều ứng dụng không làm tốt hơn
 
 **Dựng cây không nhanh hơn Nextstrain.** Gióng từng mẫu một lần lúc nhập bỏ được bước gióng hàng, là bước tăng nhanh hơn tuyến tính theo số mẫu. Nhưng `augur refine`, bước chiếm phần lớn thời gian và chạy một luồng, lại chậm hơn trên đầu vào của ứng dụng, và ăn hết phần tiết kiệm được.

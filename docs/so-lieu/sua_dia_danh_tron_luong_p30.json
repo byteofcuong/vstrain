@@ -1,0 +1,76 @@
+{
+  "measuredAt": "2026-10-26T09:23:07.492Z",
+  "origin": "http://127.0.0.1:8080",
+  "dataset": "dengue-denv1",
+  "spelling": "Xa Thu Nghiem Do Dac",
+  "sample": "S0003090",
+  "tips": 1705,
+  "domesticGenbankRecords": 8056,
+  "rounds": [
+    {
+      "add": {
+        "apiMs": 118.5,
+        "untilPublicMs": 1366.4,
+        "publishJobsQueued": 2,
+        "treeUnchanged": true,
+        "unitColumnChanged": true,
+        "sampleUnitAfter": "vn63:ha-noi"
+      },
+      "remove": {
+        "apiMs": 131.9,
+        "untilPublicMs": 1394.3,
+        "publishJobsQueued": 2,
+        "treeUnchanged": true,
+        "unitColumnChanged": true
+      }
+    },
+    {
+      "add": {
+        "apiMs": 120.1,
+        "untilPublicMs": 1672,
+        "publishJobsQueued": 2,
+        "treeUnchanged": true,
+        "unitColumnChanged": true,
+        "sampleUnitAfter": "vn63:ha-noi"
+      },
+      "remove": {
+        "apiMs": 132,
+        "untilPublicMs": 1147.5,
+        "publishJobsQueued": 2,
+        "treeUnchanged": true,
+        "unitColumnChanged": true
+      }
+    },
+    {
+      "add": {
+        "apiMs": 130.9,
+        "untilPublicMs": 1512.6,
+        "publishJobsQueued": 2,
+        "treeUnchanged": true,
+        "unitColumnChanged": true,
+        "sampleUnitAfter": "vn63:ha-noi"
+      },
+      "remove": {
+        "apiMs": 129.9,
+        "untilPublicMs": 1151.4,
+        "publishJobsQueued": 2,
+        "treeUnchanged": true,
+        "unitColumnChanged": true
+      }
+    }
+  ],
+  "addApiMedianMs": 120.1,
+  "addUntilPublicMedianMs": 1512.6,
+  "removeUntilPublicMedianMs": 1151.4,
+  "buildJobsQueued": 0,
+  "lastBuildSeconds": 738.593082,
+  "rebuildOverChange": 488,
+  "otherDatasetsRestored": [
+    "dengue-denv1-e"
+  ],
+  "restored": {
+    "samePublicationAsBefore": true,
+    "sample": "vn63:khanh-hoa province Nha Trang"
+  },
+  "leftOverAliases": 0
+}

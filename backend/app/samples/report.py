@@ -2,15 +2,16 @@
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.geo.resolve import GeoStatus
 from app.models import AdminUnit, Sample
 
 
-def geo_report(session: Session, country: str = "Vietnam") -> dict[str, Any]:
-    in_country = Sample.country == country
+def geo_report(session: Session, country: str = "Vietnam", pathogen: str | None = None) -> dict[str, Any]:
+    """Mức gán địa danh của các mẫu trong nước; `pathogen`: chỉ mẫu của mầm bệnh đó (mặc định là mọi mầm bệnh)."""
+    in_country = and_(Sample.country == country, Sample.pathogen == pathogen) if pathogen else Sample.country == country
     samples = func.count().label("samples")
 
     status_rows = session.execute(select(Sample.geo_status, samples).where(in_country).group_by(Sample.geo_status))
@@ -36,6 +37,7 @@ def geo_report(session: Session, country: str = "Vietnam") -> dict[str, Any]:
     with_province = by_status.get(GeoStatus.PROVINCE.value, 0)
     return {
         "country": country,
+        "pathogen": pathogen,
         "total": sum(by_status.values()),
         "by_status": by_status,
         "with_province": with_province,

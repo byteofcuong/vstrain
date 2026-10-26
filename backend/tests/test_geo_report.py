@@ -39,3 +39,17 @@ def test_report_of_an_empty_database_has_zero_counts(session):
 
     assert (report["total"], report["with_province"], report["with_province_or_region"]) == (0, 0, 0)
     assert report["by_unit"] == []
+
+
+def test_report_of_one_pathogen_counts_only_its_samples(session):
+    seed_geo(session)
+    add_sample(session, 1, "province", admin_unit_code="vn63:khanh-hoa", division_raw="Nha Trang")
+    add_sample(session, 2, "missing", pathogen="sars-cov-2", division_raw="Vietnam")
+    add_sample(session, 3, "province", pathogen="measles", admin_unit_code="vn63:ha-noi", location_raw="Hanoi")
+    session.flush()
+
+    report = geo_report(session, pathogen="dengue")
+
+    assert (report["pathogen"], report["total"], report["with_province"]) == ("dengue", 1, 1)
+    assert geo_report(session)["total"] == 3
+    assert geo_report(session)["pathogen"] is None

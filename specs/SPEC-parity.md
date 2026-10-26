@@ -29,17 +29,17 @@ Workflow `nextstrain/dengue` ở commit `f6bb8a3` chạy nguyên vẹn trong ima
 
 | ID | Việc | Nextstrain | Mức | Phase | Phép thử | Hiện tại | Kết quả |
 |---|---|---|---|---|---|---|---|
-| K1 | Mọi bước augur chạy bằng workflow upstream ở commit đã ghim; overlay chỉ đổi đầu vào, tên mẫu, `exclude`, trần số mẫu | `phylogenetic/Snakefile` + `defaults/config_dengue.yaml` | must | P23, P24 | test: tệp trong `vendor/` khớp danh sách hash ghi lúc vendor; test nội dung overlay (chỉ các khoá được phép) | không: `pipeline.py` tự gọi lệnh | |
-| K2 | `refine` theo cấu hình dengue: `--coalescent const`, `--clock-rate` theo serotype × gen, `--date-confidence`, `--date-inference marginal`, `--clock-filter-iqd 4` | `rules/construct_phylogeny.smk` | must | P24 | lệnh in trong log snakemake; `branch-lengths.json` có `clock.rate` đúng bảng | không: `opt`, tự ước lượng tốc độ | |
-| K3 | Suy luận `country`, `region` của tổ tiên, kèm độ tin cậy | `augur traits --confidence`, `sampling_bias_correction 3` | must | P24 | mọi nút trong của `auspice.json` có `country.confidence` | không | |
-| K4 | Tần suất tip | `augur frequencies --method kde` | must | P24 | có `*_tip-frequencies.json`, khoá là mã nội bộ của mọi tip | không | |
-| K5 | Genotype (`clade_membership`) theo `clades_genotypes.tsv` | `augur clades` | must | P24 | mọi nút của cây genome có `clade_membership` | có: bản chép `clades_genotypes.tsv` trùng upstream, lọc theo tiền tố serotype trong mã | |
-| K6 | Đủ 10 cây: `all`, `denv1`–`denv4` × `genome`, `E` | 10 dataset trên nextstrain.org/dengue | must | P23, P24 | 10 dataset có build hiện hành trên máy phát triển | 4 dataset, chỉ DENV1 genome có cây | |
-| K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | |
-| K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | |
+| K1 | Mọi bước augur chạy bằng workflow upstream ở commit đã ghim; overlay chỉ đổi đầu vào, tên mẫu, `exclude`, trần số mẫu | `phylogenetic/Snakefile` + `defaults/config_dengue.yaml` | must | P23, P24 | test: tệp trong `vendor/` khớp danh sách hash ghi lúc vendor; test nội dung overlay (chỉ các khoá được phép) | không: `pipeline.py` tự gọi lệnh | đạt (P23, P24): `tests/test_vendor.py` (dengue, sởi, ncov khớp `SHA256SUMS`), `tests/test_build_workflow.py` (overlay chỉ có các khoá được phép); `SPEC-build-workflow.md` B5, B6 |
+| K2 | `refine` theo cấu hình dengue: `--coalescent const`, `--clock-rate` theo serotype × gen, `--date-confidence`, `--date-inference marginal`, `--clock-filter-iqd 4` | `rules/construct_phylogeny.smk` | must | P24 | lệnh in trong log snakemake; `branch-lengths.json` có `clock.rate` đúng bảng | không: `opt`, tự ước lượng tốc độ | đạt (P24): `refine` chạy từ `rules/construct_phylogeny.smk` của bản chép (`const`, `marginal`, `clock_filter_iqd 4`, `--clock-rate` theo `config_dengue.yaml`); overlay không đè `refine` (K1); P26 so với workflow chạy nguyên bản |
+| K3 | Suy luận `country`, `region` của tổ tiên, kèm độ tin cậy | `augur traits --confidence`, `sampling_bias_correction 3` | must | P24 | mọi nút trong của `auspice.json` có `country.confidence` | không | đạt (P24, P27): `country`, `region` theo node có `confidence` và `entropy` trong bản publish; P29 thêm bốn giá trị khả dĩ nhất (`SPEC-viewer-du-nhap-dot-bien.md` D1) |
+| K4 | Tần suất tip | `augur frequencies --method kde` | must | P24 | có `*_tip-frequencies.json`, khoá là mã nội bộ của mọi tip | không | đạt (P24): `tests/test_build_pipeline.py` chép `tip-frequencies.json` của workflow; round-trip của P27, P29 so từng giá trị |
+| K5 | Genotype (`clade_membership`) theo `clades_genotypes.tsv` | `augur clades` | must | P24 | mọi nút của cây genome có `clade_membership` | có: bản chép `clades_genotypes.tsv` trùng upstream, lọc theo tiền tố serotype trong mã | đạt (P24): cây genome có `clade_membership` ở mọi nút (B8); viewer tô theo genotype mặc định |
+| K6 | Đủ 10 cây: `all`, `denv1`–`denv4` × `genome`, `E` | 10 dataset trên nextstrain.org/dengue | must | P23, P24 | 10 dataset có build hiện hành trên máy phát triển | 4 dataset, chỉ DENV1 genome có cây | đạt (P24): 10 dataset có build hiện hành, khoảng 90 phút tổng (B9); P29 thêm sởi N450 và SARS-CoV-2 |
+| K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | đạt (P24): `tests/test_build_selection.py` (B1): accession trong `exclude.txt` và mẫu `is_lab_host` không bao giờ được chọn |
+| K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | đạt (P24): `augur export` của workflow tự validate, workflow hỏng thì job hỏng; `augur validate` chạy tay qua cho cây sởi và SARS-CoV-2 (P29) |
 | K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | đạt (2026-10-24): cả năm chỉ số, trung vị A–B ≤ p95 A–A; validate 20/20 |
-| K10 | Dataset đối chứng chọn mẫu như Nextstrain (`group_by year region`, 4.000) | cây trên nextstrain.org | should | P24 | `dengue-denv1-ref` có build, có `meta.warning` | không | |
-| K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | |
+| K10 | Dataset đối chứng chọn mẫu như Nextstrain (`group_by year region`, 4.000) | cây trên nextstrain.org | should | P24 | `dengue-denv1-ref` có build, có `meta.warning` | không | thay bằng K9: P26 chạy chính workflow nguyên bản ngoài webapp làm đối chứng, không cần một dataset riêng |
+| K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | đạt (P24): mẫu nộp bị workflow loại có ghi chú, hiện ở "Mẫu của tôi" (`droppedFrom`); `tests/test_build_pipeline.py` (B7) |
 
 Ghi chú:
 - Cây E và cây genome có thể có tập tip khác nhau (P20: 1.844 so với 1.838), nên `BuildSample` và viewer đi theo từng cây.
@@ -80,12 +80,12 @@ DENV1 genome, 2.000 mẫu của build job 323; (B) chạy đúng các hàm của
 
 | ID | Việc | Nextstrain | Mức | Phase | Phép thử | Hiện tại | Kết quả |
 |---|---|---|---|---|---|---|---|
-| T1 | Nạp GenBank hằng ngày từ `data.nextstrain.org` | GitHub Actions chạy ingest mỗi ngày | must | P25 | test với máy chủ HTTP cục bộ; một lần tải thật | nạp làm tay | |
-| T2 | Accession bị rút thì ẩn; hơn 5% biến mất thì không ẩn và job hỏng | file mới thay file cũ | must | P25 | test ngưỡng 5% | không | |
-| T3 | Thiếu cột bắt buộc trong dữ liệu tải về thì job hỏng, lý do rõ | — | must | P25 | test thiếu cột | không | |
+| T1 | Nạp GenBank hằng ngày từ `data.nextstrain.org` | GitHub Actions chạy ingest mỗi ngày | must | P25 | test với máy chủ HTTP cục bộ; một lần tải thật | nạp làm tay | đạt (P25): `tests/test_genbank_source.py` với máy chủ HTTP cục bộ; ba lần nạp thật (`SPEC-ingest-genbank.md` G1, G10); P29 thêm sởi (mỗi ngày) và SARS-CoV-2 (mỗi tuần) |
+| T2 | Accession bị rút thì ẩn; hơn 5% biến mất thì không ẩn và job hỏng | file mới thay file cũ | must | P25 | test ngưỡng 5% | không | đạt (P25): G5, G6; P29 giới hạn việc rút ở mẫu nước nhà với nguồn lọc trước |
+| T3 | Thiếu cột bắt buộc trong dữ liệu tải về thì job hỏng, lý do rõ | — | must | P25 | test thiếu cột | không | đạt (P25): G4 (thiếu cột thì hỏng, nêu tên cột, database không đổi) |
 | T4 | Mọi dataset mặc định dựng lại mỗi 24 giờ khi đầu vào đổi | lịch cố định của GitHub Actions | must | P22 | test migration; dataset mới có lịch 24 giờ | lịch mặc định trống || Đạt (P22): migration 0013, `seed_datasets`; xem `SPEC-operations.md` H1, H2 |
-| T5 | Dựng lại khi commit workflow, cấu hình mầm bệnh, overlay hay phiên bản công cụ đổi | dựng lại toàn bộ mỗi lần | must | P24 | test `inputs_hash` đổi theo từng thứ | hash chỉ gồm mẫu | |
-| T6 | Thời gian và bộ nhớ của từng rule hiện ở trang job | log của Snakemake | must | P24 | test đọc `benchmarks/` ra `JobStep` | có cho 6 bước tự viết | |
+| T5 | Dựng lại khi commit workflow, cấu hình mầm bệnh, overlay hay phiên bản công cụ đổi | dựng lại toàn bộ mỗi lần | must | P24 | test `inputs_hash` đổi theo từng thứ | hash chỉ gồm mẫu | đạt một phần (P24): commit, cấu hình mầm bệnh, overlay và đầu vào nằm trong hash (`SPEC-build-workflow.md` B3); phiên bản công cụ không nằm trong hash (quyết định ở P24: image cố định, đổi image là đổi có chủ ý) |
+| T6 | Thời gian và bộ nhớ của từng rule hiện ở trang job | log của Snakemake | must | P24 | test đọc `benchmarks/` ra `JobStep` | có cho 6 bước tự viết | đạt (P24): `tests/test_build_workflow.py` đọc `benchmarks/` thành bước con của job, kể cả khi workflow hỏng |
 | T7 | Sao lưu database và bản dựng hằng ngày, có diễn tập khôi phục | (dữ liệu nằm ở S3) | must | P22 | script dump → restore vào DB tạm → so số dòng | không || Đạt (P22): service `backup`, diễn tập thật khớp 17 bảng; đã dùng thật để cứu database phát triển (`SPEC-operations.md`, mục review) |
 | T8 | Biết worker còn sống và hàng đợi có nghẽn không | — | must | P22 | `/api/health` báo `degraded` khi worker im quá 5 phút | health chỉ kiểm DB || Đạt (P22): `/api/health` có `workers`, `oldestQueuedSeconds`; thử thật với worker bị dừng |
 
@@ -117,7 +117,7 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | V5.1 | 5. Theo dõi đột biến | Panel entropy nt/aa, chọn gen (mặc định E); bấm vị trí để tô theo genotype tại đó (`gt`, `gmin`, `gmax`) | panel entropy | should | P29 | e2e | không | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
 | V6.1 | 6. Mẫu của tôi | Tìm theo mọi trait; chọn kết quả thì cuộn và phóng tới tip | search | must | P28 | e2e kịch bản 4 | tìm theo tên, accession | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V6.2 | 6. Mẫu của tôi | Từ trang "Mẫu của tôi" có lối tắt tới tip trên cây | — | should | P29 | e2e | tip tạm đã có | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
-| V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | |
+| V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | cắt vì hạn, ghi là hạn chế |
 
 **Đã có, giữ nguyên:** phóng và kéo; bố cục chữ nhật / toả tròn; trục thời gian / độ phân kỳ; lọc theo khoảng ngày; bản đồ lọc theo miền/vùng/tỉnh (63 và 34 tỉnh); bảng chi tiết mẫu; song ngữ; tip tạm.
 

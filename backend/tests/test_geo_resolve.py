@@ -111,6 +111,23 @@ def test_no_text_means_missing(resolver, division, location):
     assert (place.status, place.unit_code, place.region_code, place.matched) == (GeoStatus.MISSING, None, None, None)
 
 
+@pytest.mark.parametrize(
+    ("division", "location"), [("Vietnam", None), ("Viet Nam", ""), ("Việt Nam", None), ("VIETNAM", "Vietnam")]
+)
+def test_the_name_of_the_country_in_place_of_a_province_means_missing(resolver, division, location):
+    # Tập mở SARS-CoV-2 ghi `division = Vietnam` khi không biết tỉnh (3.298 mẫu, 2026-10-26): không phải một cách
+    # viết lạ cần admin gán, mà là không có thông tin dưới cấp nước.
+    place = resolve(resolver, division=division, location=location)
+
+    assert (place.status, place.unit_code, place.region_code) == (GeoStatus.MISSING, None, None)
+
+
+def test_the_name_of_the_country_does_not_hide_a_province_in_the_other_field(resolver):
+    place = resolve(resolver, division="Vietnam", location="Nha Trang")
+
+    assert (place.status, place.unit_code) == (GeoStatus.PROVINCE, "vn63:khanh-hoa")
+
+
 def test_text_that_matches_nothing_is_unresolved(resolver):
     place = resolve(resolver, division="Atlantis")
 

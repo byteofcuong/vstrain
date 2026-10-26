@@ -41,6 +41,11 @@ class _Unit:
 _SPECIFICITY = {UnitLevel.MACRO_REGION: 1, UnitLevel.REGION: 2, UnitLevel.PROVINCE: 3}
 
 
+# Tên nước đứng ở chỗ của tỉnh (tập mở SARS-CoV-2 ghi `division = Vietnam` khi không biết tỉnh) là không có thông tin
+# dưới cấp nước, không phải một cách viết lạ cần gán. Chuẩn hoá gộp sẵn "Viet Nam", "Việt Nam" vào cùng khoá.
+_COUNTRY_KEY = place_key("Vietnam")
+
+
 class PlaceResolver:
     """Tra địa danh trong bộ nhớ: nạp bảng một lần rồi dùng cho cả lô mẫu."""
 
@@ -63,7 +68,7 @@ class PlaceResolver:
         date_max: dt.date | None = None,
     ) -> ResolvedPlace:
         """`location` chi tiết hơn `division` nên được xét trước; tên cấp tỉnh thắng tên vùng, vùng thắng miền."""
-        texts = [text for text in (location, division) if place_key(text)]
+        texts = [text for text in (location, division) if place_key(text) and place_key(text) != _COUNTRY_KEY]
         if not texts:
             return ResolvedPlace(GeoStatus.MISSING)
 

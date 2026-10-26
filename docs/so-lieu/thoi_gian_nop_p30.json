@@ -1,0 +1,543 @@
+{
+  "measuredAt": "2026-10-26T09:20:08.331Z",
+  "origin": "http://127.0.0.1:8080",
+  "dataset": "dengue-denv1",
+  "runs": [
+    {
+      "source": "S0009294",
+      "internalId": "S0396417",
+      "placed": true,
+      "msToAccepted": 30,
+      "msToVisible": 2100,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 759,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.09624,
+        "ranSeconds": 1.86241
+      },
+      "steps": {
+        "nextclade-version": 0.202,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0044899",
+      "internalId": "S0396418",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 2074,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/I",
+      "privateMutations": 29,
+      "parentNode": "NODE_0000604",
+      "branchNode": "S0029609",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.360301,
+        "ranSeconds": 1.627886
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0011034",
+      "internalId": "S0396419",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 2715,
+      "polls": 24,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 767,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.371763,
+        "ranSeconds": 2.194445
+      },
+      "steps": {
+        "nextclade-version": 0.21,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0019549",
+      "internalId": "S0396420",
+      "placed": true,
+      "msToAccepted": 28,
+      "msToVisible": 2106,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/I",
+      "privateMutations": 0,
+      "parentNode": "NODE_0001863",
+      "branchNode": null,
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.317118,
+        "ranSeconds": 1.676494
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0009164",
+      "internalId": "S0396421",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 2276,
+      "polls": 20,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 755,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.429082,
+        "ranSeconds": 1.712003
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0026734",
+      "internalId": "S0396422",
+      "placed": true,
+      "msToAccepted": 40,
+      "msToVisible": 1913,
+      "polls": 17,
+      "stage": "placed",
+      "clade": "DENV1/I",
+      "privateMutations": 0,
+      "parentNode": "NODE_0001877",
+      "branchNode": null,
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.091073,
+        "ranSeconds": 1.685006
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0028643",
+      "internalId": "S0396423",
+      "placed": true,
+      "msToAccepted": 23,
+      "msToVisible": 2231,
+      "polls": 20,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 741,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.394396,
+        "ranSeconds": 1.667763
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0002299",
+      "internalId": "S0396424",
+      "placed": true,
+      "msToAccepted": 42,
+      "msToVisible": 2144,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/III",
+      "privateMutations": 34,
+      "parentNode": "NODE_0000015",
+      "branchNode": "S0002330",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.310769,
+        "ranSeconds": 1.668021
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.402
+      }
+    },
+    {
+      "source": "S0018660",
+      "internalId": "S0396425",
+      "placed": true,
+      "msToAccepted": 40,
+      "msToVisible": 2154,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 796,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.388409,
+        "ranSeconds": 1.68254
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.402
+      }
+    },
+    {
+      "source": "S0011049",
+      "internalId": "S0396426",
+      "placed": true,
+      "msToAccepted": 26,
+      "msToVisible": 2013,
+      "polls": 18,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 746,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.171025,
+        "ranSeconds": 1.714106
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0018680",
+      "internalId": "S0396427",
+      "placed": true,
+      "msToAccepted": 22,
+      "msToVisible": 2137,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 785,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.395034,
+        "ranSeconds": 2.472534
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0023765",
+      "internalId": "S0396428",
+      "placed": true,
+      "msToAccepted": 24,
+      "msToVisible": 2163,
+      "polls": 19,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 732,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.381543,
+        "ranSeconds": 1.713649
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0009208",
+      "internalId": "S0396429",
+      "placed": true,
+      "msToAccepted": 43,
+      "msToVisible": 2316,
+      "polls": 20,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 748,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.436554,
+        "ranSeconds": 1.728051
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0000841",
+      "internalId": "S0396430",
+      "placed": true,
+      "msToAccepted": 24,
+      "msToVisible": 1832,
+      "polls": 16,
+      "stage": "placed",
+      "clade": "DENV1/I",
+      "privateMutations": 7,
+      "parentNode": "NODE_0000664",
+      "branchNode": "S0005723",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.058549,
+        "ranSeconds": 1.715182
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0029164",
+      "internalId": "S0396431",
+      "placed": true,
+      "msToAccepted": 26,
+      "msToVisible": 1921,
+      "polls": 17,
+      "stage": "placed",
+      "clade": "DENV1/I",
+      "privateMutations": 10,
+      "parentNode": "NODE_0001339",
+      "branchNode": "S0029167",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.133819,
+        "ranSeconds": 1.65204
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.202,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0041449",
+      "internalId": "S0396432",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 1929,
+      "polls": 17,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 804,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.148811,
+        "ranSeconds": 1.661966
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0015959",
+      "internalId": "S0396433",
+      "placed": true,
+      "msToAccepted": 21,
+      "msToVisible": 1758,
+      "polls": 16,
+      "stage": "placed",
+      "clade": "DENV1/I",
+      "privateMutations": 766,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000340",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.013944,
+        "ranSeconds": 1.662024
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0003515",
+      "internalId": "S0396434",
+      "placed": true,
+      "msToAccepted": 22,
+      "msToVisible": 2014,
+      "polls": 18,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 745,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.144524,
+        "ranSeconds": 1.724044
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.402
+      }
+    },
+    {
+      "source": "S0009014",
+      "internalId": "S0396435",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 1822,
+      "polls": 16,
+      "stage": "placed",
+      "clade": "DENV1/IV",
+      "privateMutations": 771,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000050",
+      "job": {
+        "worker": "ef2f048004fe:1",
+        "waitedSeconds": 0.029032,
+        "ranSeconds": 1.6741
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.202,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401
+      }
+    },
+    {
+      "source": "S0015829",
+      "internalId": "S0396436",
+      "placed": true,
+      "msToAccepted": 24,
+      "msToVisible": 1878,
+      "polls": 17,
+      "stage": "placed",
+      "clade": "unassigned",
+      "privateMutations": 751,
+      "parentNode": "NODE_0000021",
+      "branchNode": "NODE_0000340",
+      "job": {
+        "worker": "a032612c07ef:1",
+        "waitedSeconds": 0.177341,
+        "ranSeconds": 1.628195
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.202,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.402
+      }
+    }
+  ],
+  "build": {
+    "id": 79,
+    "tips": 1705
+  },
+  "summary": {
+    "runs": 20,
+    "placed": 20,
+    "msToVisible": {
+      "min": 1758,
+      "median": 2100,
+      "max": 2715
+    },
+    "thresholdMs": 30000,
+    "pass": true
+  },
+  "leftBehind": "0\t0\t0\t0"
+}
