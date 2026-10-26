@@ -17,13 +17,13 @@ import { branchInfo, hoverPlacement, tipInfo, type HoverContext, type HoverInfo 
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
 import {
-  drawProvisional,
   placeProvisional,
   provisionalAt,
   provisionalExtent,
   type Provisional,
   type ProvisionalLayer,
 } from "../tree/provisional";
+import { acquireRenderer, countsAsDrawn, releaseRenderer, type DrawnReport, type TreeRenderer } from "../tree/renderer";
 import {
   clampView,
   fitView,
@@ -135,6 +135,10 @@ export interface DebugHook {
   cladeNode(label: string): number;
   /** Các tip (chỉ số tip) dưới một node. */
   tipsBelow(node: number): number[];
+  /** Màu (r, g, b) của cây tại một điểm trên trang, ở khung hình gần nhất; canvas có thể đã chuyển sang worker. */
+  pixelAt(x: number, y: number): Promise<number[]>;
+  /** Nơi vẽ cây: "worker" (`OffscreenCanvas`) hoặc "main". */
+  readonly renderer: "worker" | "main" | null;
 }
 
 declare global {
@@ -180,7 +184,8 @@ export function TreeCanvas({
   const frameRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const scratchRef = useRef(createScratch());
+  /** Nơi vẽ: worker trên `OffscreenCanvas`, hoặc main thread khi trình duyệt không cho (`tree/renderer.ts`). */
+  const rendererRef = useRef<TreeRenderer | null>(null);
   const viewRef = useRef<View | null>(null);
   const fitRef = useRef<View | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
@@ -285,30 +290,43 @@ export function TreeCanvas({
 
   const draw = useCallback(() => {
     pendingRef.current = 0;
-    const canvas = canvasRef.current;
+    const renderer = rendererRef.current;
     const current = scene();
-    if (!canvas || !current) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const ratio = window.devicePixelRatio || 1;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const started = performance.now();
-    statsRef.current = drawTree(ctx, current, scratchRef.current);
-    const layer = provisionalLayer();
+    if (!renderer || !current) return;
     // Tip tạm được vẽ đè lên cây; phần nằm dưới dải nhãn trục của bố cục chữ nhật thì bỏ.
     const bottom = current.guides?.kind === "lines" ? current.height - AXIS_BAND : current.height;
-    provisionalDrawnRef.current = layer
-      ? drawProvisional(ctx, current.view, layer, { ink: THEME.highlight, background: THEME.background }, bottom)
-      : 0;
-    drawnAtRef.current = performance.now();
-    drawMsRef.current = drawnAtRef.current - started;
-    framesRef.current += 1;
-    if (framesRef.current === 1) {
-      performance.mark("vietstrain:first-frame");
-      // Khung hình kế tiếp bắt đầu nghĩa là khung hình đầu đã được trình duyệt đưa lên màn hình.
-      requestAnimationFrame(() => performance.mark("vietstrain:first-frame-presented"));
-    }
+    renderer.render({ scene: current, layer: provisionalLayer(), bottom, ratio: window.devicePixelRatio || 1 });
   }, [scene, provisionalLayer]);
+
+  /** Hàm vẽ mới nhất, cho hook debug vẽ ngay một lần vẽ đang chờ. */
+  const drawRef = useRef(draw);
+  useEffect(() => {
+    drawRef.current = draw;
+  }, [draw]);
+
+  // Mỗi khung hình vẽ xong (ở worker thì báo về sau) cập nhật số liệu mà hook debug và harness đọc.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onDrawn = (report: DrawnReport) => {
+      if (!countsAsDrawn(report, pendingRef.current)) return;
+      statsRef.current = report.stats;
+      provisionalDrawnRef.current = report.provisionalDrawn;
+      drawMsRef.current = report.milliseconds;
+      drawnAtRef.current = report.drawnAt;
+      framesRef.current += 1;
+      if (framesRef.current === 1) {
+        performance.mark("vietstrain:first-frame");
+        // Khung hình kế tiếp bắt đầu nghĩa là khung hình đầu đã được trình duyệt đưa lên màn hình.
+        requestAnimationFrame(() => performance.mark("vietstrain:first-frame-presented"));
+      }
+    };
+    rendererRef.current = acquireRenderer(canvas, onDrawn);
+    return () => {
+      rendererRef.current = null;
+      releaseRenderer(canvas);
+    };
+  }, []);
 
   // Tải về dạng ảnh: vẽ lại đúng cảnh đang xem lên bề mặt SVG, không có tip đang được rê chuột.
   useEffect(() => {
@@ -354,11 +372,8 @@ export function TreeCanvas({
 
   // Đổi kích thước, bố cục hay trục: đặt lại khung nhìn cho vừa cả cây.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || size.width === 0 || size.height === 0) return;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(size.width * ratio);
-    canvas.height = Math.round(size.height * ratio);
+    // Bộ đệm pixel của canvas do nơi vẽ đặt theo kích thước này lúc vẽ (canvas có thể đã chuyển sang worker).
+    if (!canvasRef.current || size.width === 0 || size.height === 0) return;
     const previous = sizeRef.current;
     const before = paddingRef.current;
     const view = viewRef.current;
@@ -699,6 +714,22 @@ export function TreeCanvas({
         const found: number[] = [];
         for (let i = node; i <= ends[node]; i++) if (tree.tipOfNode[i] >= 0) found.push(tree.tipOfNode[i]);
         return found;
+      },
+      async pixelAt(x, y) {
+        const canvas = canvasRef.current;
+        const renderer = rendererRef.current;
+        if (!canvas || !renderer) throw new Error("The tree is not drawn yet");
+        // Lần vẽ còn chờ khung hình của main thread thì vẽ ngay: màu đọc ra là của trạng thái mới nhất của trang.
+        if (pendingRef.current !== 0) {
+          cancelAnimationFrame(pendingRef.current);
+          drawRef.current();
+        }
+        const box = canvas.getBoundingClientRect();
+        return renderer.pixelAt(x - box.left, y - box.top);
+      },
+      get renderer() {
+        const renderer = rendererRef.current;
+        return renderer ? (renderer.offscreen ? "worker" : "main") : null;
       },
     };
     return () => {

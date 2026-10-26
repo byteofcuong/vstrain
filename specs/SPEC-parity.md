@@ -154,3 +154,5 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 Tiêu chí 2 (build không gióng lại) bị thay thế bởi ADR-011.
 
 **Đo lại tiêu chí 3 ở P29 (2026-10-26): đạt, sát ngưỡng.** Khung hình đầu ở 35k tip 671 ms; 100k mở được, không lỗi; lọc và đổi màu ở 35k bận main thread tối đa 98 ms. Chậm hơn lần đo ở M7 (418 ms ở 35k), xem `do-dac/results/P29-quy-mo/README.md`. Các tiêu chí còn lại đo ở P30.
+
+**Đo lại tiêu chí 3 ở P32 và P33 (2026-10-26).** P32 (cây vẽ như Auspice) vượt ngưỡng: lọc và đổi màu ở 35k bận main thread 113–252 ms. P33 vẽ cây trong một Web Worker trên `OffscreenCanvas`: 12–66 ms (lớn nhất 72 ms), đạt; khung hình đầu ở 35k 787 ms. Chi tiết: `specs/SPEC-viewer-hien-thi-auspice.md`, mục "Tốc độ ở quy mô lớn"; `do-dac/results/P33-toc-do/README.md`.

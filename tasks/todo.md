@@ -808,6 +808,20 @@ Theo yêu cầu ngày 2026-10-26: cây trông và dùng như Auspice. Chỉ giao
 
 **Điều cần biết:** chỗ "đứt đoạn" là do đoạn nối và thân nhánh nằm chung một lớp gom theo màu: đoạn nối của màu vẽ sau cắt ngang thân của màu vẽ trước. Tách lớp là đủ sửa; trong một lớp vẫn gom theo (màu, độ dày) để cây lớn nhanh. Hàng nút của khung cây nằm trên lớp phủ của bảng chi tiết, để link chép lúc bảng của mẫu đang mở vẫn mang `s=`. Clipboard của Windows trả về dòng kết thúc bằng CRLF (test TSV tách theo `\r?\n`). Esc của bảng bắt ở `window` pha capture: nếu chỉ dựa vào tiêu điểm, người dùng bàn phím Tab về canvas rồi Esc sẽ vừa đóng bảng vừa lùi khung nhìn.
 
+## Phase 33: viewer về dưới 100 ms ở 35 nghìn tip
+
+Sau P32, lọc và đổi màu ở cây 35.000 tip bận main thread 113–252 ms, vượt ngưỡng 100 ms của tiêu chí 3. Không đổi hình vẽ, không thêm dependency, không đụng backend. Đặc tả: `specs/SPEC-viewer-hien-thi-auspice.md`, mục "Tốc độ ở quy mô lớn" (S1–S9).
+
+- [x] T33.1 Đo nguyên nhân trước khi sửa: CPU profile và trace của Chromium. Raster canvas trên main thread là khối lớn nhất; `prepareGroups` chỉ 7–18 ms; bỏ đầu tròn chỉ bớt khoảng 10 ms. Kiểm chứng: `do-dac/results/P33-toc-do/` (mục "Tìm nguyên nhân")
+- [x] T33.2 Sắp xếp đếm (`orderByKey`) thay `sort` khi gom nét, cùng thứ tự. Kiểm chứng: `src/tree/order.test.ts`
+- [x] T33.3 Vẽ cây trong Web Worker trên `OffscreenCanvas`: hàm vẽ khung hình dùng chung (`tree/frame.ts`), gửi cảnh theo phần thay đổi và màu dạng bảng màu (`tree/renderProtocol.ts`), vòng vẽ của worker (`tree/renderLoop.ts`, `tree/render.worker.ts`), chọn đường vẽ và dự phòng trên main thread (`tree/renderer.ts`). Kiểm chứng: `frame.test.ts`, `renderProtocol.test.ts`, `renderLoop.test.ts`, `renderer.test.ts`
+- [x] T33.4 Hook debug giữ nghĩa: chỉ đếm khung hình vẽ cảnh mới nhất; `pixelAt` thay việc đọc canvas bằng `getContext`; `renderer` cho biết đường vẽ. Kiểm chứng: e2e `auspice.spec.ts` (thêm test S6)
+- [x] T33.5 Harness W5 đo đúng main thread khi có worker vẽ; đo lại 35k và DENV1; so ảnh từng pixel với P32. Kiểm chứng: `do-dac/results/P33-toc-do/README.md`
+
+**Kiểm chứng (2026-10-26, mã cuối):** `npm test` 548 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 86 passed; `npm run e2e:web` 94 passed. Mutation check: 27 chỗ sửa thử, 26 bị bắt (`do-dac/scripts/mutation/mutants_p33.py`); chỗ còn sống là việc `TreeCanvas` truyền lần vẽ đang chờ vào `countsAsDrawn`, chỉ sai khi một khung hình cũ báo về đúng lúc main thread còn lần vẽ chờ gửi, e2e không tái hiện chắc chắn được. Harness W5, 35.000 tip, main thread bận (trung vị): đổi cột màu 66 ms, lọc theo giá trị 18, bỏ lọc 13, lọc theo ngày 12, đổi sang toả tròn 47 (P32: 148, 113, 252, 213, 517). DENV1: lần vẽ lớn nhất 8,7 ms. Khung hình đầu ở 35.000 tip 787 ms (P32: 707). Backend không đổi.
+
+**Điều cần biết:** giả thuyết của P32 (chậm vì `sort` và số lần `stroke`) sai chỗ: đo trước khi sửa mới thấy raster canvas chiếm phần lớn. Vẽ không đồng bộ làm lộ hai lỗi chỉ thấy khi chạy e2e (đọc pixel trước khi vẽ cảnh đang chờ; đếm khung hình cũ), sửa bằng cách đánh số cảnh. Chữ vẽ trên canvas khác ở pixel mép chữ so với P32 (Chromium khử răng cưa chữ trên `OffscreenCanvas` hơi khác); phần còn lại của ảnh trùng từng pixel.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

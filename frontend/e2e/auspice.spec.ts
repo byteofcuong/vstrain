@@ -30,17 +30,9 @@ async function published(request: Parameters<typeof publishedFiles>[0]) {
 
 type Point = { x: number; y: number };
 
-/** Màu (r, g, b) của canvas cây tại một điểm của trang. */
+/** Màu (r, g, b) của canvas cây tại một điểm của trang. Canvas vẽ ở worker nên đọc qua hook debug. */
 async function pixelAt(page: Page, point: Point): Promise<number[]> {
-  return page.evaluate(({ x, y }) => {
-    const canvas = document.querySelector<HTMLCanvasElement>(".tree__canvas")!;
-    const box = canvas.getBoundingClientRect();
-    const ratio = canvas.width / box.width;
-    const data = canvas
-      .getContext("2d")!
-      .getImageData(Math.floor((x - box.left) * ratio), Math.floor((y - box.top) * ratio), 1, 1).data;
-    return [data[0], data[1], data[2]];
-  }, point);
+  return page.evaluate(({ x, y }) => window.__vietstrain!.pixelAt(x, y), point);
 }
 
 const lightness = ([r, g, b]: number[]) => r + g + b;
@@ -82,6 +74,8 @@ test("hovering a branch, or its vertical connector, redraws it in the emphasised
 }) => {
   const { tree } = await published(request);
   await openTree(page);
+  // Màu "thường" của nhánh là màu khi đã tô theo cách tô mặc định: chờ chú giải của nó hiện ra.
+  await page.locator(".legend__row").first().waitFor();
   const [node] = await twoChildClades(page, tree, 20, tree.tipNode.length / 2);
   expect(node, "a clade of a useful size is on screen").toBeDefined();
   const stem = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
@@ -114,6 +108,31 @@ test("hovering a branch, or its vertical connector, redraws it in the emphasised
   await expect(panel).toContainText(`Số con cháu: ${vi(tree.descendants[node])}`);
   expect(lightness(await pixelAt(page, tee))).toBeLessThan(lightness(plainTee));
   expect(lightness(await pixelAt(page, stem))).toBeLessThan(lightness(plainStem));
+});
+
+test("a pixel read right after a change shows the change, before the next frame would have drawn it (S6)", async ({
+  page,
+  request,
+}) => {
+  const { tree } = await published(request);
+  await openTree(page);
+  await page.locator(".legend__row").first().waitFor();
+  const [node] = await twoChildClades(page, tree, 20, tree.tipNode.length / 2);
+  expect(node, "a clade of a useful size is on screen").toBeDefined();
+  const stem = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
+  await page.mouse.move(0, 0);
+  const plain = await pixelAt(page, stem);
+
+  // Rê chuột rồi đọc pixel trong cùng một tác vụ của trang: không khung hình nào của main thread chen vào giữa, nên
+  // màu nhấn chỉ có mặt nếu hook debug vẽ ngay lần vẽ đang chờ trước khi hỏi worker.
+  const hot = await page.evaluate(async ({ x, y }) => {
+    const canvas = document.querySelector<HTMLCanvasElement>(".tree__canvas")!;
+    const init = { clientX: x, clientY: y, bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true };
+    canvas.dispatchEvent(new PointerEvent("pointermove", init));
+    return window.__vietstrain!.pixelAt(x, y);
+  }, stem);
+
+  expect(lightness(hot)).toBeLessThan(lightness(plain));
 });
 
 test("a click on the branch at the root of the view zooms out; shift + click opens its details (A8)", async ({

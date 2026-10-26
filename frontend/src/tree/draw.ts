@@ -338,6 +338,22 @@ function turnFrom(angle: number, from: number): number {
 }
 
 /**
+ * Chỉ số node xếp theo khoá tăng dần, cùng khoá thì theo chỉ số node: đúng thứ tự của `sort` theo (khoá, chỉ số).
+ * Khoá là số nguyên nhỏ trong [0, keyCount) (mã màu × mức độ dày), nên dùng sắp xếp đếm: hai vòng lặp thay cho một
+ * phép so sánh gọi qua hàm cho mỗi cặp, chỗ tốn nhất của việc gom nét ở cây hàng chục nghìn node.
+ */
+export function orderByKey(keys: Int32Array, keyCount: number): Int32Array {
+  const count = keys.length;
+  const next = new Int32Array(keyCount + 1);
+  for (let i = 0; i < count; i++) next[keys[i] + 1]++;
+  for (let key = 1; key <= keyCount; key++) next[key] += next[key - 1];
+  // Sau vòng trên, `next[k]` là vị trí đầu tiên của khoá k; duyệt node theo thứ tự nên cùng khoá giữ thứ tự node.
+  const order = new Int32Array(count);
+  for (let i = 0; i < count; i++) order[next[keys[i]]++] = i;
+  return order;
+}
+
+/**
  * Gom nét cho một màu và một bộ lọc: xếp node theo (màu, độ dày giảm dần), và mã màu cho tip. Chỉ làm lại khi màu, bộ
  * lọc hay cây đổi.
  */
@@ -362,8 +378,7 @@ function prepareGroups(scene: Scene, scratch: Scratch): Groups {
     // Trong một màu, nét dày trước: nét mảnh hơn nằm trọn trên pixel đã phủ thì được bỏ.
     keys[i] = slot * WIDTH_BUCKETS + (WIDTH_BUCKETS - 1 - Math.round(widths[i] * WIDTH_STEPS));
   }
-  const nodes = Int32Array.from({ length: nodeCount }, (_, i) => i);
-  nodes.sort((a, b) => keys[a] - keys[b] || a - b);
+  const nodes = orderByKey(keys, colorOfSlot.length * WIDTH_BUCKETS);
 
   const runStart: number[] = [];
   const runColor: string[] = [];
