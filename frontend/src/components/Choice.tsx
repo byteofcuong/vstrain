@@ -6,15 +6,17 @@ export function Choice<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   legend: string;
   value: T;
   options: [T, string][];
   onChange(value: T): void;
+  disabled?: boolean;
 }) {
   const name = useId();
   return (
-    <fieldset className="choice">
+    <fieldset className="choice" disabled={disabled}>
       <legend>{legend}</legend>
       <div className="choice__options">
         {options.map(([option, label]) => (

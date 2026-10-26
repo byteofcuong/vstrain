@@ -540,6 +540,103 @@ div.notice {
   font-size: var(--step--1);
 }
 
+/*
+ * Thanh trượt ngày hai đầu và các nút animation (Phase 40). Hai ô range chồng lên nhau: chỉ núm kéo nhận chuột, nên
+ * kéo được cả hai đầu; đoạn giữa hai núm tô màu nhấn.
+ */
+.date-slider {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.4rem;
+}
+
+.date-slider__dates {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.date-slider__track {
+  position: relative;
+  height: 1.25rem;
+}
+
+.date-slider__track::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--line) var(--from),
+    var(--accent) var(--from),
+    var(--accent) var(--to),
+    var(--line) var(--to)
+  );
+  transform: translateY(-50%);
+  content: "";
+}
+
+.date-slider__track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  appearance: none;
+}
+
+.date-slider__track input::-webkit-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  pointer-events: auto;
+  cursor: pointer;
+  appearance: none;
+}
+
+.date-slider__track input::-moz-range-thumb {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.date-slider__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.date-slider__buttons .is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.date-slider .choice {
+  margin-top: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 400;
+  font-size: var(--step--1);
+}
+
 /* Chú giải kiêm bộ lọc */
 
 .legend__list {

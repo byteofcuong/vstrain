@@ -909,6 +909,18 @@ Cây và bản đồ chia nhau phần trên của trang dataset (khoảng 60/40)
 
 **Điều cần biết:** xem ảnh mới thấy hai lỗi mà test chưa bắt: phần đầu của hai panel dưới chiếm gần nửa hàng dưới (271 px ở 1280 × 800), và ở 390 px panel đa dạng tràn ra đè lên thanh bên. Cả hai đã sửa, lỗi thứ hai có kiểm e2e và mutant (C04, C05).
 
+## Phase 40: animation theo thời gian
+
+Một cửa sổ thời gian trượt qua cây, bản đồ và legend, như nút "Play" của Auspice; kèm thanh trượt ngày hai đầu. Đặc tả: `specs/SPEC-viewer-animation.md` (A1–A6). Không mời reviewer (chỉ giao diện).
+
+- [x] T40.1 Công thức của Auspice ở `state/animation.ts` (nhịp 50 ms, cửa sổ 7,5%, ba tốc độ, lặp, tích luỹ, chạy tiếp, hết lượt thì trả khoảng ngày); `dateExtent` ở `tree/dates.ts`. Kiểm chứng: `animation.test.ts`, `dates.test.ts`
+- [x] T40.2 URL `animate=<đầu>,<cuối>,<lặp>,<tích luỹ>,<ms>`, không có `dmin`, `dmax` khi chạy; link có `animate` tự chạy. Kiểm chứng: `view.test.ts`, e2e `animation.spec.ts`
+- [x] T40.3 Thanh trượt ngày, nút "Chạy theo thời gian"/"Dừng", "Đặt lại", tốc độ, lặp, tích luỹ ở thanh bên (`components/DateSlider.tsx`, `useAnimation.ts`); tần suất và đa dạng giữ hình khi chạy. Kiểm chứng: e2e `animation.spec.ts`
+
+**Kiểm chứng (2026-10-27, mã cuối):** `npm test` 611 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 101 passed; `npm run e2e:web` 109 passed (cả hai với `--workers=1`). Backend không đổi. Mutation check: 17/17 bị bắt (`do-dac/scripts/mutation/mutants_p40.py`). Ảnh: `do-dac/results/P40-animation/anh/`.
+
+**Điều cần biết:** link có `animate` bật chạy trước khi cây tải xong, nên vòng nhịp phải chờ có khoảng ngày thay vì dừng. Số đo mỗi nhịp ở cây 35 nghìn tip (A5) để P42.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

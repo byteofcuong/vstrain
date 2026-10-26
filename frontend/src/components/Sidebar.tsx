@@ -5,12 +5,13 @@ import type { MapData } from "../map/types";
 import { useT, useUi } from "../state/store";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
-import { isoDate } from "../tree/dates";
+import { dateExtent, isoDate } from "../tree/dates";
 import { hasFilters, MISSING } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "../state/store";
 import type { Tree } from "../tree/parse";
 import { Choice } from "./Choice";
+import { DateSlider } from "./DateSlider";
 import { Byline, Credits, DatasetPicker, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
 import { Legend, TemporalLegend } from "./Legend";
@@ -91,6 +92,12 @@ export function Sidebar({
   }, [tree]);
 
   const { dateFrom, dateTo } = ui.filters;
+  // Khoảng của thanh trượt và animation; cây không có ngày thì không có hai thứ đó.
+  const extent = useMemo(() => dateExtent(tree.numDate, tree.tipNode), [tree]);
+  const typeDates = (from: string | null, to: string | null) => {
+    if (ui.animation.playing) ui.pauseAnimation();
+    ui.setDateRange(from, to);
+  };
   // Cột từ điển đã tải (và tác giả), để ô tìm kiếm tìm theo giá trị; cùng tên của chúng.
   const searchColumns = useMemo(() => [...columns.values()], [columns]);
   const titles = useMemo(
@@ -208,6 +215,7 @@ export function Sidebar({
       <section>
         <fieldset className="dates">
           <legend>{t("dateRange")}</legend>
+          {extent && <DateSlider extent={extent} />}
           <div>
             <label htmlFor={fromId}>{t("dateFrom")}</label>
             <input
@@ -216,7 +224,7 @@ export function Sidebar({
               min={firstDay}
               max={lastDay}
               value={dateFrom ?? ""}
-              onChange={(event) => ui.setDateRange(event.target.value || null, dateTo)}
+              onChange={(event) => typeDates(event.target.value || null, dateTo)}
             />
           </div>
           <div>
@@ -227,7 +235,7 @@ export function Sidebar({
               min={firstDay}
               max={lastDay}
               value={dateTo ?? ""}
-              onChange={(event) => ui.setDateRange(dateFrom, event.target.value || null)}
+              onChange={(event) => typeDates(dateFrom, event.target.value || null)}
             />
           </div>
         </fieldset>

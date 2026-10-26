@@ -12,6 +12,7 @@ import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../st
 import { colorize } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
+import { dateExtent, isoDate } from "../tree/dates";
 import { countSet, intersect, tipMask } from "../tree/filter";
 import { genotypeColumn, genotypeKey, parseGenotypeKey, toggleGenotypePosition } from "../tree/genotype";
 import type { DetailContext } from "../tree/nodeDetail";
@@ -29,6 +30,7 @@ import { DownloadPanel } from "./DownloadPanel";
 import type { TreeExport } from "./TreeCanvas";
 import { Sidebar } from "./Sidebar";
 import { TreeCanvas } from "./TreeCanvas";
+import { useAnimation } from "./useAnimation";
 import { useDebounced } from "./useDebounced";
 
 type Lookup =
@@ -164,6 +166,13 @@ function OpenDataset({
     }
     if (request.entropyZoom) ui.setEntropyZoom(request.entropyZoom);
     if (request.dateFrom || request.dateTo) ui.setDateRange(request.dateFrom ?? null, request.dateTo ?? null);
+    // Link mở giữa lúc animation chạy: chạy lại lượt đó (Phase 40).
+    if (request.animate) {
+      const { start, end, loop, cumulative, duration } = request.animate;
+      ui.setAnimation({ loop, cumulative, duration });
+      ui.setDateRange(start, end);
+      ui.playAnimation();
+    }
     if (request.area) ui.setArea(request.area);
     pendingFilters.current = request.filters.filter(
       ([key]) => key === AUTHORS_KEY || keys.has(key) || parseGenotypeKey(key) !== null,
@@ -240,6 +249,8 @@ function OpenDataset({
   const layout = useUi((state) => state.layout);
   const axis = useUi((state) => state.axis);
   const zoomClade = useUi((state) => state.zoomClade);
+  const animation = useUi((state) => state.animation);
+  const animationBounds = useUi((state) => state.animationBounds);
   useEffect(() => {
     if (!restored || !tree) return;
     const chosen = Object.entries(filters.values).flatMap(([key, codes]): [string, string[]][] => {
@@ -264,6 +275,16 @@ function OpenDataset({
         clade: zoomClade,
         selected: selectedTip >= 0 && selectedTip < tree.tipCount ? tree.tipNames[selectedTip] : null,
         area: filters.area,
+        animate:
+          animation.playing && animationBounds
+            ? {
+                start: isoDate(animationBounds[0]),
+                end: isoDate(animationBounds[1]),
+                loop: animation.loop,
+                cumulative: animation.cumulative,
+                duration: animation.duration,
+              }
+            : null,
       },
       defaultColor,
     );
@@ -290,6 +311,8 @@ function OpenDataset({
     selectedTip,
     selectedProvisional,
     slug,
+    animation,
+    animationBounds,
   ]);
 
   const colorColumn = colorKey ? (columns.get(colorKey) ?? null) : null;
@@ -474,11 +497,15 @@ function OpenDataset({
     entropyGenes[0] ??
     "nuc";
   // Đa dạng tính lại trên các tip đang hiện, trong worker, 500 ms sau khi bộ lọc đứng yên (Phase 39).
-  const [settledVisible, diversityPending] = useDebounced(tipVisible, 500);
+  // Khi animation chạy, panel đa dạng giữ số cũ và chỉ tính lại sau khi dừng (Phase 40).
+  const [settledVisible, diversityPending] = useDebounced(tipVisible, 500, animation.playing);
   useEffect(() => {
     if (entropyOpen && mutations && tree) session.requestDiversity(shownGene, settledVisible);
   }, [session, entropyOpen, mutations, tree, shownGene, settledVisible]);
   const diversity = data.diversity?.gene === shownGene ? data.diversity.data : null;
+  // Animation theo thời gian (Phase 40): khoảng ngày của các tip, và vòng nhịp đổi khoảng ngày mỗi 50 ms.
+  const dateSpan = useMemo(() => (tree ? dateExtent(tree.numDate, tree.tipNode) : null), [tree]);
+  useAnimation(dateSpan);
 
   if (data.status === "error") {
     return (
@@ -656,6 +683,7 @@ function OpenDataset({
                 colorTitle={colorTitle}
                 tipVisible={tipVisible}
                 home={home}
+                holding={animation.playing}
               />
             )}
             {entropyOpen && (

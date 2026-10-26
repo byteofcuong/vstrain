@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayRange, decimalYear, isoDate, niceTicks } from "./dates";
+import { dateExtent, dayRange, decimalYear, isoDate, niceTicks } from "./dates";
 
 const DAY = 86_400_000;
 
@@ -116,5 +116,19 @@ describe("dayRange", () => {
     expect(dayRange("2019-03-15", null)[1]).toBe(Infinity);
     expect(dayRange(null, "2019-03-15")[0]).toBe(-Infinity);
     expect(dayRange("2019-02-30", "not a date")).toEqual([-Infinity, Infinity]);
+  });
+});
+
+describe("dateExtent", () => {
+  it("lấy ngày sớm nhất và muộn nhất của các tip, bỏ tip không có ngày và các node trong", () => {
+    const numDate = Float64Array.from([1990, 2001.5, NaN, 2019.25, 1800]);
+    const tipNode = Int32Array.from([1, 2, 3]);
+
+    expect(dateExtent(numDate, tipNode)).toEqual([2001.5, 2019.25]);
+  });
+
+  it("không tip nào có ngày, hay mọi tip cùng một ngày, thì không có khoảng", () => {
+    expect(dateExtent(Float64Array.from([2000, NaN, NaN]), Int32Array.from([1, 2]))).toBeNull();
+    expect(dateExtent(Float64Array.from([2000, 2010, 2010]), Int32Array.from([1, 2]))).toBeNull();
   });
 });

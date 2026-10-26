@@ -72,3 +72,19 @@ export function niceTicks(min: number, max: number, target: number): number[] {
   }
   return ticks;
 }
+
+/**
+ * Ngày sớm nhất và muộn nhất của các tip (năm thập phân), bỏ tip không có ngày; `null` khi không có khoảng nào (không
+ * tip nào có ngày, hay mọi tip cùng một ngày). Là khoảng của thanh trượt ngày và của animation (Phase 40).
+ */
+export function dateExtent(numDate: Float64Array, tipNode: Int32Array): [number, number] | null {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const node of tipNode) {
+    const value = numDate[node];
+    if (Number.isNaN(value)) continue;
+    if (value < first) first = value;
+    if (value > last) last = value;
+  }
+  return last > first ? [first, last] : null;
+}

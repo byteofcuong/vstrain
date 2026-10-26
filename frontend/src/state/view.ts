@@ -33,7 +33,22 @@ export interface ViewState {
   /** Mã nội bộ của tip đang chọn. */
   selected: string | null;
   area: AreaFilter | null;
+  /** Animation đang chạy (tham số `animate` của Auspice, Phase 40); khi đó URL không ghi `dmin`, `dmax`. */
+  animate: AnimateState | null;
 }
+
+export interface AnimateState {
+  /** Điểm đầu và điểm cuối của lượt, dạng YYYY-MM-DD. */
+  start: string;
+  end: string;
+  loop: boolean;
+  cumulative: boolean;
+  /** Thời lượng một lượt, mili giây. */
+  duration: number;
+}
+
+/** Thời lượng khi URL ghi một số không dùng được (như Auspice). */
+const ANIMATE_DURATION = 30_000;
 
 /** Những gì một URL yêu cầu: trường vắng là URL không nói gì về nó. */
 export type ViewRequest = Partial<Omit<ViewState, "filters" | "showConfidence">> &
@@ -55,6 +70,7 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   clade: null,
   selected: null,
   area: null,
+  animate: null,
 };
 
 const NO_COLOR = "none";
@@ -85,8 +101,14 @@ export function viewQuery(state: ViewState, defaultColor: string | null): string
   for (const [key, values] of state.filters) {
     if (values.length > 0) parts.push(`f_${encode(key)}=${encodeList(values)}`);
   }
-  if (state.dateFrom) parts.push(`dmin=${state.dateFrom}`);
-  if (state.dateTo) parts.push(`dmax=${state.dateTo}`);
+  if (state.animate) {
+    // Như Auspice: khi chạy, khoảng ngày đổi mỗi nhịp nên không lên URL; tham số này không đổi giữa các nhịp.
+    const { start, end, loop, cumulative, duration } = state.animate;
+    parts.push(`animate=${start},${end},${loop ? 1 : 0},${cumulative ? 1 : 0},${duration}`);
+  } else {
+    if (state.dateFrom) parts.push(`dmin=${state.dateFrom}`);
+    if (state.dateTo) parts.push(`dmax=${state.dateTo}`);
+  }
   if (state.layout !== DEFAULT_VIEW.layout) parts.push(`l=${state.layout}`);
   if (state.axis !== DEFAULT_VIEW.axis) parts.push("m=div");
   if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
@@ -210,6 +232,15 @@ export function parseViewQuery(query: string): ViewRequest {
       case "gmax":
         if (POSITION.test(raw)) positions[key] = Number(raw);
         break;
+      case "animate": {
+        const fields = raw.split(",");
+        if (fields.length !== 5) break;
+        const [start, end] = [validDate(fields[0]), validDate(fields[1])];
+        if (!start || !end || start >= end) break;
+        const duration = /^[1-9][0-9]{0,6}$/.test(fields[4]) ? Number(fields[4]) : ANIMATE_DURATION;
+        request.animate = { start, end, loop: fields[2] === "1", cumulative: fields[3] === "1", duration };
+        break;
+      }
     }
   }
   // Khoảng phóng chỉ có nghĩa khi đủ hai đầu và đúng chiều.

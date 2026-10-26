@@ -144,3 +144,33 @@ describe("parseViewQuery", () => {
     },
   );
 });
+
+describe("animate, như tham số của Auspice (Phase 40)", () => {
+  const animate = { start: "2010-01-01", end: "2020-06-30", loop: true, cumulative: false, duration: 15_000 };
+
+  it("đang chạy thì ghi animate và không ghi dmin, dmax", () => {
+    const query = viewQuery(view({ dateFrom: "2011-02-03", dateTo: "2012-04-05", animate }), "clade");
+
+    expect(query).toBe("animate=2010-01-01,2020-06-30,1,0,15000");
+  });
+
+  it("đi và về qua URL", () => {
+    expect(parseViewQuery("animate=2010-01-01,2020-06-30,1,0,15000").animate).toEqual(animate);
+    expect(parseViewQuery("animate=2010-01-01,2020-06-30,0,1,x").animate).toEqual({
+      ...animate,
+      loop: false,
+      cumulative: true,
+      duration: 30_000,
+    });
+  });
+
+  it.each([
+    "animate=2010-01-01,2020-06-30,1,0",
+    "animate=2010-01-01,2020-13-30,1,0,15000",
+    "animate=2020-06-30,2010-01-01,1,0,15000",
+    "animate=2010-01-01,2010-01-01,1,0,15000",
+    "animate=",
+  ])("bỏ animate hỏng: %s", (query) => {
+    expect(parseViewQuery(query).animate).toBeUndefined();
+  });
+});

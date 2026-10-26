@@ -4,6 +4,7 @@ import { translate, type Lang, type MessageKey } from "../i18n";
 import type { MapLevel } from "../map/types";
 import { NO_FILTERS, toggleArea, type AreaFilter, type Filters } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
+import { DEFAULT_DURATION, type AnimationSettings } from "./animation";
 
 /**
  * Trạng thái giao diện: những lựa chọn của người xem. Dữ liệu cây KHÔNG nằm ở đây (xem `data/session.ts`):
@@ -63,6 +64,10 @@ interface UiState {
   zoomClade: string | null;
   /** Lần gần nhất có yêu cầu phóng vào một clade theo nhãn (từ URL); `version` tăng mỗi lần. */
   cladeRequest: { label: string; version: number } | null;
+  /** Animation theo thời gian (Phase 40): đang chạy không, và các lựa chọn của nó. */
+  animation: AnimationSettings & { playing: boolean };
+  /** Điểm đầu và điểm cuối (năm thập phân) của lượt đang chạy hay vừa dừng giữa chừng; `null` khi chưa có lượt nào. */
+  animationBounds: [number, number] | null;
 
   setLang(lang: Lang): void;
   setLayout(layout: Layout): void;
@@ -101,6 +106,15 @@ interface UiState {
   setLegendHover(code: number | null): void;
   selectProvisional(internalId: string | null): void;
   setShowProvisional(show: boolean): void;
+  setAnimation(settings: Partial<AnimationSettings>): void;
+  setAnimationBounds(bounds: [number, number] | null): void;
+  playAnimation(): void;
+  /** Dừng giữa chừng: khoảng ngày giữ ở cửa sổ đang hiện, lần chạy sau đi tiếp tới điểm cuối cũ. */
+  pauseAnimation(): void;
+  /** Lượt chạy hết (không lặp): dừng, quên điểm đầu và điểm cuối, đặt lại khoảng ngày. */
+  finishAnimation(dateFrom: string | null, dateTo: string | null): void;
+  /** "Đặt lại": dừng và bỏ khoảng ngày. */
+  resetAnimation(): void;
   /** Về trạng thái ban đầu khi mở một dataset khác (giữ ngôn ngữ). */
   resetForDataset(): void;
 }
@@ -152,6 +166,8 @@ export const useUi = create<UiState>((set) => ({
   showConfidence: false,
   zoomClade: null,
   cladeRequest: null,
+  animation: { playing: false, loop: false, cumulative: false, duration: DEFAULT_DURATION },
+  animationBounds: null,
 
   setLang(lang) {
     try {
@@ -229,6 +245,22 @@ export const useUi = create<UiState>((set) => ({
   // Ẩn các tip tạm thì tip tạm đang chọn cũng thôi được chọn: không để bảng chi tiết nói về thứ không còn thấy.
   setShowProvisional: (showProvisional) =>
     set((state) => ({ showProvisional, selectedProvisional: showProvisional ? state.selectedProvisional : null })),
+  setAnimation: (settings) => set((state) => ({ animation: { ...state.animation, ...settings } })),
+  setAnimationBounds: (animationBounds) => set({ animationBounds }),
+  playAnimation: () => set((state) => ({ animation: { ...state.animation, playing: true } })),
+  pauseAnimation: () => set((state) => ({ animation: { ...state.animation, playing: false } })),
+  finishAnimation: (dateFrom, dateTo) =>
+    set((state) => ({
+      animation: { ...state.animation, playing: false },
+      animationBounds: null,
+      filters: { ...state.filters, dateFrom, dateTo },
+    })),
+  resetAnimation: () =>
+    set((state) => ({
+      animation: { ...state.animation, playing: false },
+      animationBounds: null,
+      filters: { ...state.filters, dateFrom: null, dateTo: null },
+    })),
   // Cấp của bản đồ được chọn lại theo dữ liệu của dataset mới; việc mở hay đóng bảng bản đồ là thói quen, giữ nguyên.
   resetForDataset: () =>
     set({
@@ -248,6 +280,8 @@ export const useUi = create<UiState>((set) => ({
       cladeRequest: null,
       entropyGene: null,
       entropyZoom: null,
+      animation: { playing: false, loop: false, cumulative: false, duration: DEFAULT_DURATION },
+      animationBounds: null,
     }),
 }));
 
