@@ -1,3 +1,4 @@
+import type { SampleDetail } from "../api";
 import type { TipInfo } from "../data/load";
 import type { Column } from "./columns";
 import { isoDate } from "./dates";
@@ -110,6 +111,8 @@ export function detailRows(
   rows.push(...sampleDate(context, node));
   const authors = isTip ? tips?.authors[tip] : null;
   if (authors) rows.push({ name: t("detailAuthors"), value: authors });
+  const institution = isTip ? tips?.institution[tip] : null;
+  if (institution) rows.push({ name: t("institution"), value: institution });
   rows.push(...traitRows(context, node));
   const accession = isTip ? tips?.accession[tip] : null;
   if (accession) {
@@ -122,6 +125,22 @@ export function detailRows(
     );
   }
   return { heading, rows };
+}
+
+/**
+ * Các dòng chỉ webapp có (Auspice không có), lấy từ `GET /api/samples/{id}`. `unitLabel`: tên đơn vị hành chính, chỉ
+ * khi build không có cột `unit` (có thì nó đã là một trait).
+ */
+export function sampleRows(sample: SampleDetail, unitLabel: string | null, t: Translate): DetailRow[] {
+  const rows: DetailRow[] = [];
+  if (unitLabel) rows.push({ name: t("adminUnit"), value: unitLabel });
+  const place = [sample.location, sample.division].filter(Boolean).join(", ");
+  if (place) rows.push({ name: t("place"), value: place });
+  if (sample.sequenceLength !== null) {
+    rows.push({ name: t("sequenceLength"), value: t("nucleotides", { count: sample.sequenceLength }) });
+  }
+  rows.push({ name: t("source"), value: sample.source }, { name: t("internalId"), value: sample.internalId });
+  return rows;
 }
 
 /** Một mục của danh sách đột biến: đột biến đơn (bấm được, có gen và vị trí) hay một vùng gap/N. */

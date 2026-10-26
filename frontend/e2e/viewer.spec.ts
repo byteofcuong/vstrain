@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
+import { detailValue, openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
 
 /**
  * Test đầu-cuối của viewer trên build DENV1 thật. Giá trị mong đợi được tính trong test từ chính các file
@@ -192,16 +192,19 @@ test("hovering and selecting 100 random tips gives the right sample each time (c
     // Nhích chuột một pixel rồi quay lại, để có sự kiện di chuột tại đúng vị trí của tip.
     await page.mouse.move(point!.x + 1, point!.y + 1);
     await page.mouse.move(point!.x, point!.y);
-    await expect(page.getByRole("status").locator("strong")).toHaveText(data.tips.displayName[tip]);
+    await expect(page.locator(".hover-panel__heading")).toHaveText(data.tips.displayName[tip]);
 
+    // Bấm vào tip mở bảng chi tiết của nó; Esc đóng bảng để bấm tip kế tiếp.
     await page.mouse.click(point!.x, point!.y);
-    const facts = page.locator(".sample__facts");
-    await expect(facts.locator("div", { hasText: "Mã nội bộ" }).locator("dd")).toHaveText(expectedId);
+    await expect(page.getByRole("dialog", { name: data.tips.displayName[tip] })).toBeVisible();
+    await expect(detailValue(page, "Mã nội bộ")).toHaveText(expectedId);
     // Ngày của tip trên cây nằm trong ngày lấy mẫu đã khai (phần "XX" là phần không được khai).
     const declared = data.tips.collectionDate[tip];
     if (declared !== null) {
-      await expect(facts.locator("div", { hasText: "Ngày trên cây" }).locator("dd")).toHaveText(declaredDate(declared));
+      await expect(detailValue(page, /^Ngày lấy mẫu( suy luận)?$/)).toHaveText(declaredDate(declared));
     }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 });
 
@@ -281,11 +284,9 @@ test("searching by accession opens the details of that sample", async ({ page, r
   await page.getByLabel("Tìm mẫu").fill(data.tips.accession[tip]!);
   await page.getByRole("button", { name: new RegExp(data.tips.accession[tip]!) }).click();
 
-  const facts = page.locator(".sample__facts");
-  await expect(facts.locator("div", { hasText: "Accession" }).locator("dd")).toHaveText(data.tips.accession[tip]!);
-  await expect(facts.locator("div", { hasText: "Mã nội bộ" }).locator("dd")).toHaveText(
-    data.tree.name[data.tree.tipNode[tip]],
-  );
+  await expect(page.getByRole("dialog", { name: data.tips.displayName[tip] })).toBeVisible();
+  await expect(detailValue(page, "Mã accession")).toHaveText(data.tips.accession[tip]!);
+  await expect(detailValue(page, "Mã nội bộ")).toHaveText(data.tree.name[data.tree.tipNode[tip]]);
 });
 
 test("the layout and the axis can be changed without losing tips", async ({ page, request }) => {

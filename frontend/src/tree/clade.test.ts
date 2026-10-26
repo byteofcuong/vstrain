@@ -94,6 +94,20 @@ describe("parentBeyondPolytomy (`getParentBeyondPolytomy` của Auspice)", () =>
     // Q cách P 0,2 năm (trong dung sai): bỏ qua P, lùi ra gốc. P cách gốc 10 năm: lùi ra gốc.
     expect(parentBeyondPolytomy(ladder, "time", 2, null)).toBe(0);
     expect(parentBeyondPolytomy(ladder, "time", 1, null)).toBe(0);
+    // Dung sai là 1/50 khoảng ngày (20 năm → 0,4 năm): p1 (2020) cách P (2019,5) 0,5 năm nên dừng ở P. Dung sai lớn
+    // hơn (1/10 → 2 năm) sẽ đi tiếp lên gốc.
+    const near = parseTree({
+      nodeCount: 4,
+      tipCount: 2,
+      name: ["root", "P", "p1", "r1"],
+      parent: [-1, 0, 1, 0],
+      div: [0, 0.01, 0.02, 0.02],
+      numDate: [2000, 2019.5, 2020, 2020],
+      numDateLower: [2000, 2019.5, 2020, 2020],
+      numDateUpper: [2000, 2019.5, 2020, 2020],
+      tipNode: [2, 3],
+    });
+    expect(parentBeyondPolytomy(near, "time", 2, null)).toBe(1);
     // Ở cây nhỏ, A (2010) cách gốc (2000) xa: lùi đúng một bậc.
     expect(parentBeyondPolytomy(tree, "time", 1, null)).toBe(0);
     expect(parentBeyondPolytomy(tree, "time", 4, null)).toBe(0);

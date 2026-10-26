@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 /** Dataset mà các test đầu-cuối mở: build DENV1 thật. */
 export const SLUG = "dengue-denv1";
@@ -24,6 +24,12 @@ export async function publishedFiles(request: APIRequestContext): Promise<<T>(na
 export async function openTree(page: Page): Promise<void> {
   await page.goto(`/#/d/${SLUG}`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+}
+
+/** Ô giá trị của dòng `name` trong bảng chi tiết (khi bấm vào tip, hay shift + bấm vào nhánh). */
+export function detailValue(page: Page, name: string | RegExp): Locator {
+  const header = page.locator("th", { hasText: typeof name === "string" ? new RegExp(`^${name}$`) : name });
+  return page.getByRole("dialog").locator("tr").filter({ has: header }).locator("td");
 }
 
 /** Số viết theo kiểu tiếng Việt, như giao diện hiện: 1.964. */

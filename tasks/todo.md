@@ -792,6 +792,22 @@ Chỉ giao diện; không thêm dependency, không đụng backend. Đặc tả:
 
 **Điều cần biết:** test cũ "chỉ hiện ở nhánh có hơn 3%…" đặt nhãn "cụm hai tip" lên cha của tip 0, mà ở cây ngẫu nhiên đó cha ấy là gốc, nên hai nhãn nằm cùng node; nay test chọn một cụm hai tip thật. Khi chỉ lề trên đổi, vùng đang xem phải đo theo lề cũ, nếu không phần trên của cây bị cắt khỏi khung (test e2e bắt được ở bước đổi ngôn ngữ). Nhãn aa dài vẫn có thể tràn qua mép phải của canvas, như Auspice.
 
+## Phase 32: cây hiển thị và thao tác như Auspice
+
+Theo yêu cầu ngày 2026-10-26: cây trông và dùng như Auspice. Chỉ giao diện; không thêm dependency, không đụng backend. Đặc tả: `specs/SPEC-viewer-hien-thi-auspice.md` (A1–A14), đối chiếu từng chỗ với mã Auspice v3.0.0.
+
+- [x] T32.1 Màu của Auspice: nhánh pha 60% với `#BBB` (theo entropy khi cột có độ tin cậy), tip viền màu gốc và lõi `brighter(0,65)`, màu nhấn `getEmphasizedColor`; khớp từng giá trị với d3. Kiểm chứng: `src/tree/paint.test.ts`
+- [x] T32.2 Bộ vẽ: đoạn nối (đầu bằng) vẽ trước mọi thân nhánh (đầu tròn, lùi ½ chênh độ dày), rồi tip; nhánh bị lọc 0,5 px giữ màu; rê nhánh vẽ lại bằng màu nhấn kèm CI của node; rê tip bán kính 8; CI vẽ sau tip; lưới `#DDD` 2 px. Kiểm chứng: `src/tree/draw.auspice.test.ts`, `draw.test.ts`, `draw.radial.test.ts`
+- [x] T32.3 Rê chuột vào đoạn nối dọc là rê vào nhánh; con trỏ bàn tay. Kiểm chứng: `src/tree/grid.test.ts`, e2e `auspice.spec.ts` (A5)
+- [x] T32.4 Bảng rê chuột như `hover.js` (nội dung, thứ tự, vị trí, độ rộng). Kiểm chứng: `src/tree/hoverInfo.test.ts`, e2e A5, `parity.spec.ts`, `introduction.spec.ts`
+- [x] T32.5 Bảng chi tiết `NodeDetail` thay bảng "Mẫu": bấm tip, hay shift + bấm nhánh; bảng thông tin (mọi trait), bảng đột biến bấm được, chép TSV; Esc hay bấm ra ngoài thì đóng; khi mở bảng của tip, cây chỉ còn tip đó. Kiểm chứng: `src/tree/nodeDetail.test.ts`, e2e A8–A10, `viewer.spec.ts`, `share.spec.ts` (A11)
+- [x] T32.6 Bấm nhánh gốc của khung đang xem lùi ra clade cha (`getParentBeyondPolytomy`). Kiểm chứng: `src/tree/clade.test.ts`, e2e A8
+- [x] T32.7 Ảnh 1280/390 px; đo lại tốc độ vẽ (A12). Kiểm chứng: `do-dac/results/P32-hien-thi-auspice/`
+
+**Kiểm chứng (2026-10-26, mã cuối):** `npm test` 519 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 85 passed; `npm run build` rồi `npm run e2e:web` 93 passed. Mutation check: 50 chỗ sửa thử (màu, bộ vẽ, lưới bắt chuột, bảng rê chuột, lùi ra clade cha, bảng chi tiết, thao tác bấm), tất cả bị bắt sau khi thêm test cho 7 chỗ sống ở lượt đầu. Đo lại bằng harness W5: DENV1 đạt (lần vẽ lớn nhất 14 ms); cây 35.000 tip mở được, nhưng lọc và đổi màu bận 113–252 ms (P29: 33–73 ms), chưa tối ưu. Backend không đổi.
+
+**Điều cần biết:** chỗ "đứt đoạn" là do đoạn nối và thân nhánh nằm chung một lớp gom theo màu: đoạn nối của màu vẽ sau cắt ngang thân của màu vẽ trước. Tách lớp là đủ sửa; trong một lớp vẫn gom theo (màu, độ dày) để cây lớn nhanh. Hàng nút của khung cây nằm trên lớp phủ của bảng chi tiết, để link chép lúc bảng của mẫu đang mở vẫn mang `s=`. Clipboard của Windows trả về dòng kết thúc bằng CRLF (test TSV tách theo `\r?\n`). Esc của bảng bắt ở `window` pha capture: nếu chỉ dựa vào tiêu điểm, người dùng bàn phím Tab về canvas rồi Esc sẽ vừa đóng bảng vừa lùi khung nhìn.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

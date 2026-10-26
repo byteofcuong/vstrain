@@ -64,6 +64,20 @@ describe("lớp vẽ như Auspice: đoạn nối, rồi thân nhánh, rồi tip"
   });
 });
 
+describe("lưới của trục như `defaultParams` của Auspice", () => {
+  it("đường lưới chính dày 2 px (`majorGridWidth`), màu lưới", () => {
+    const guides = { kind: "lines" as const, positions: [20, 60], labels: ["2010", "2015"] };
+    const { recorder } = draw(scene(tree, "rect", 100, { guides }));
+    const grid = recorder.lines.filter((line) => line.style === "guide");
+
+    expect(grid.map((line) => [line.x0, line.x1])).toEqual([
+      [20, 20],
+      [60, 60],
+    ]);
+    expect(new Set(grid.map((line) => line.width))).toEqual(new Set([2]));
+  });
+});
+
 describe("node bị lọc ra", () => {
   // Chỉ a2 (tip 1) qua bộ lọc.
   const filtered = scene(tree, "rect", 100, { paint: namedPaint(tree), tipVisible: Uint8Array.from([0, 1, 0, 0, 0]) });

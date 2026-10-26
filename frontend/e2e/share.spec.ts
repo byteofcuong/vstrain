@@ -91,9 +91,14 @@ test("a copied link opens the same view in another page", async ({ page, context
   await expect(other.getByRole("group", { name: "Bố cục" }).getByLabel("Toả tròn")).toBeChecked();
   await expect(other.getByRole("region", { name: "Tần suất theo thời gian" })).toBeVisible();
   await expect(other.getByRole("region", { name: "Mẫu theo địa bàn" })).toHaveCount(0);
-  await expect(other.getByRole("complementary", { name: "Mẫu" }).locator("h2")).toBeVisible();
+  await expect(other.getByRole("dialog")).toBeVisible();
   // Trang mới ghi lại đúng địa chỉ đã mở.
   expect(other.url()).toBe(link);
+
+  // Đóng bảng chi tiết thì mẫu thôi được chọn: URL bỏ `s` (A11).
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.url()).not.toContain("s=");
 
   // Phóng vào một clade có nhãn và đang hiện (nằm trong bộ lọc): URL mang `label`, link mở ra đã phóng.
   const [node, label] = tree.branchLabels.clade.find(([, name]) => name === genotypes[1])!;
@@ -121,7 +126,7 @@ test("a link with broken or unknown parts still opens, ignoring just those parts
   const total = await page.evaluate(() => window.__vietstrain!.tipCount);
   await expect(page.getByText(`Đang hiện ${vi(total)} trong ${vi(total)} mẫu`)).toBeVisible();
   await expect(page.getByRole("group", { name: "Bố cục" }).getByLabel("Chữ nhật")).toBeChecked();
-  await expect(page.getByRole("complementary", { name: "Mẫu" })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // Không còn gì khác mặc định, nên địa chỉ được ghi lại không còn tham số nào.
   await expect.poll(() => new URL(page.url()).hash).toBe(`#/d/${SLUG}`);
 });

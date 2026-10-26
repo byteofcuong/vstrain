@@ -13,14 +13,15 @@ import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "
 import { columnFromValues } from "../tree/columns";
 import { countSet, hasFilters, intersect, tipMask } from "../tree/filter";
 import { genotypeColumn, genotypeKey, parseGenotypeKey } from "../tree/genotype";
-import { changesFromRoot } from "../tree/mutations";
+import type { DetailContext } from "../tree/nodeDetail";
+import type { Tree } from "../tree/parse";
 import { attachProvisional, provisionalMask } from "../tree/provisional";
 import { EntropyPanel } from "./EntropyPanel";
 import { FrequencyPanel, type FrequencyCategories } from "./FrequencyPanel";
 import { rangeLabel } from "./Legend";
 import { MapPanel } from "./MapPanel";
 import { ProvisionalPanel } from "./ProvisionalPanel";
-import { SamplePanel } from "./SamplePanel";
+import { NodeDetail } from "./NodeDetail";
 import { CopyLink } from "./ShareTools";
 import { DownloadPanel } from "./DownloadPanel";
 import type { TreeExport } from "./TreeCanvas";
@@ -317,6 +318,52 @@ function OpenDataset({
     tree && branchLabel !== "none" && tree.branchLabels[branchLabel].length > 0 ? tree.branchLabels[branchLabel] : null;
   const needMutations = useCallback(() => session.requestMutations(), [session]);
 
+  // Bảng chi tiết: của tip đang chọn (`s=` trên URL), hay của nhánh được shift + bấm. Nhánh gắn với cây của nó: cây
+  // khác (bản publish mới) thì chỉ số node không còn nghĩa.
+  const [branchDetail, setBranchDetail] = useState<{ tree: Tree; node: number } | null>(null);
+  const detailTip = tree && selectedTip >= 0 && selectedTip < tree.tipCount ? selectedTip : -1;
+  const detailBranch = detailTip < 0 && branchDetail && branchDetail.tree === tree ? branchDetail.node : -1;
+  const detailOpen = detailTip >= 0 || detailBranch >= 0;
+  const openBranchDetail = useCallback(
+    (node: number) => {
+      if (!tree) return;
+      selectTip(-1);
+      setBranchDetail({ tree, node });
+    },
+    [tree, selectTip],
+  );
+  const closeDetail = useCallback(() => {
+    selectTip(-1);
+    setBranchDetail(null);
+  }, [selectTip]);
+  // Bảng liệt kê mọi trait của node, như Auspice: xin mọi cột của manifest, và đột biến cho bảng đột biến.
+  useEffect(() => {
+    if (!detailOpen || !manifest || !tree) return;
+    for (const column of manifest.columns) session.requestColumn(column.key);
+    session.requestMutations();
+  }, [detailOpen, manifest, tree, session]);
+  // Khi bảng của một tip đang mở, cây chỉ còn tip đó (Auspice lọc theo `strain`); bản đồ, tần suất, số đếm giữ bộ
+  // lọc của trang.
+  const treeTipVisible = useMemo(() => {
+    if (detailTip < 0) return tipVisible;
+    const only = new Uint8Array(tipVisible.length);
+    only[detailTip] = 1;
+    return only;
+  }, [tipVisible, detailTip]);
+  const traits = useMemo(
+    () =>
+      (manifest?.columns ?? []).map((column) => ({
+        key: column.key,
+        title: column.title[lang],
+        column: columns.get(column.key) ?? null,
+      })),
+    [manifest, columns, lang],
+  );
+  const detailContext = useMemo(
+    (): DetailContext | null => (tree ? { tree, tips, traits, mutations, t } : null),
+    [tree, tips, traits, mutations, t],
+  );
+
   // Giá trị của từng tip theo cách tô màu đang dùng, để panel tần suất gộp: theo cột, hoặc theo khoảng ngày của
   // legend khi tô theo ngày.
   const frequencyCategories = useMemo((): FrequencyCategories | null => {
@@ -399,7 +446,6 @@ function OpenDataset({
   const geneLength =
     mutations?.rootSequence[shownGene]?.length ??
     (shownEntropy && shownEntropy.positions.length > 0 ? shownEntropy.positions[shownEntropy.positions.length - 1] : 1);
-  const selected = selectedTip >= 0 && selectedTip < tree.tipCount ? selectedTip : -1;
 
   return (
     <div className={sidebarOpen ? "workspace" : "workspace workspace--collapsed"}>
@@ -439,8 +485,8 @@ function OpenDataset({
           title={manifest.dataset.title}
           tree={tree}
           tips={tips}
-          tipVisible={tipVisible}
-          visibleCount={visibleCount}
+          tipVisible={treeTipVisible}
+          visibleCount={detailTip >= 0 ? 1 : visibleCount}
           coloring={coloring}
           colorColumn={colorColumn}
           colorTitle={colorTitle}
@@ -456,6 +502,21 @@ function OpenDataset({
           mutationsFailed={mutationsError !== null}
           onNeedMutations={needMutations}
           exportRef={exportRef}
+          onBranchDetail={openBranchDetail}
+          overlay={
+            detailOpen &&
+            detailContext && (
+              <NodeDetail
+                context={detailContext}
+                node={detailTip >= 0 ? tree.tipNode[detailTip] : detailBranch}
+                isTip={detailTip >= 0}
+                unitColumn={unitColumn}
+                mutationsFailed={mutationsError !== null}
+                onPickMutation={(gene, position) => setColorKey(genotypeKey(gene, position))}
+                onClose={closeDetail}
+              />
+            )
+          }
           tools={
             <>
               <CopyLink />
@@ -475,24 +536,9 @@ function OpenDataset({
             </>
           }
         />
-        {(selected >= 0 || provisionalIndex >= 0 || mapOpen || frequenciesOpen || entropyOpen) && (
-          // Một cột bên phải cho cả hai: chi tiết của mẫu đang chọn nằm trên, bản đồ nằm dưới.
+        {(provisionalIndex >= 0 || mapOpen || frequenciesOpen || entropyOpen) && (
+          // Một cột bên phải: tip tạm đang chọn nằm trên, rồi bản đồ, tần suất, entropy.
           <div className="context">
-            {selected >= 0 && (
-              <SamplePanel
-                internalId={tree.tipNames[selected]}
-                displayName={tips?.displayName[selected] ?? null}
-                treeDate={tree.numDate[tree.tipNode[selected]]}
-                unitColumn={unitColumn}
-                onClose={() => selectTip(-1)}
-                authors={tips?.authors[selected] ?? null}
-                institution={tips?.institution[selected] ?? null}
-                changes={mutations ? changesFromRoot(mutations, tree.parent, tree.tipNode[selected]) : null}
-                genes={mutations?.genes ?? []}
-                mutationsFailed={mutationsError !== null}
-                onNeedMutations={needMutations}
-              />
-            )}
             {provisional && provisionalIndex >= 0 && (
               <ProvisionalPanel
                 tip={provisional.tips[provisionalIndex]}

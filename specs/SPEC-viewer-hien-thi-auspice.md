@@ -20,7 +20,7 @@ Không đổi: bố cục, trục, phóng bằng hình học (Auspice dựng l�
 
 ### Vẽ nhánh và tip (`tree/draw.ts`)
 
-- **Thứ tự:** mọi đoạn nối dọc (của node trong) vẽ trước, rồi mọi thân nhánh, rồi tip; trong mỗi lớp theo thứ tự node (duyệt trước), như ba nhóm `branchTee`, `branchStem`, `tips` của Auspice. Các node liền nhau cùng màu và cùng độ dày được gom vào một lần `stroke` (giữ thứ tự, nên kết quả như vẽ từng node). Bỏ cách gom theo màu và cách bỏ đoạn trùng pixel hiện nay: chúng đổi thứ tự lớp, là lý do đoạn nối của màu sau cắt ngang thân nhánh của màu trước.
+- **Thứ tự:** mọi đoạn nối dọc (của node trong) vẽ trước, rồi mọi thân nhánh, rồi tip, như ba nhóm `branchTee`, `branchStem`, `tips` của Auspice. Trước đây đoạn nối và thân nằm chung một lớp gom theo màu, nên đoạn nối của màu vẽ sau cắt ngang thân nhánh của màu vẽ trước: đó là chỗ "đứt đoạn". Trong mỗi lớp, nét vẫn được gom theo (màu, độ dày giảm dần) và nét nằm trọn trên pixel mà nét cùng màu đã phủ thì bỏ, để cây lớn vẫn nhanh (xem Quyết định).
 - **Hình dạng (bố cục chữ nhật):** thân nhánh từ `xBase − ½(độ dày của cha − độ dày của node)` tới `xTip`, đầu tròn; đoạn nối dọc ở `xTip` của node trong, từ con trên cùng tới con dưới cùng (mọi con, kể cả con bị lọc ra), đầu bằng, mang màu và độ dày của node trong. Bố cục toả tròn: thân theo tia (dời vào trong cùng lượng đó), đoạn nối là cung, như hiện nay.
 - **Độ dày:** như `calcBranchThickness`: `1 + 9·√((n + 5)/(N + 5))` cho node đang hiện, 0,5 px cho node bị lọc ra (nay vẫn mang màu của nó, không còn màu xám riêng). Làm tròn tới 0,25 px để gom lệnh vẽ.
 - **Màu nhánh:** `interpolateRgb(màu của node, #BBB)(0,6)`. Khi cột đang tô có `entropy` (trait suy luận, `colorByConfidence` của Auspice bật mặc định cho cột có độ tin cậy) thì tham số pha là `0,4 + 0,6·min(1, (entropy/2)^0,6)` (scale `branchOpacityFunction`). Giá trị thiếu dùng `#ADB1B3`. Không tô màu: nhánh `#AAA`.
@@ -59,7 +59,13 @@ Theo `HoverInfoPanel`:
 ## Quyết định khi làm
 
 - Font: Auspice dùng Lato từ Google Fonts; webapp chạy offline, giữ font hệ thống.
+- Trong một lớp, nét gom theo (màu, độ dày) thay vì vẽ từng node theo thứ tự duyệt như Auspice: kết quả chỉ khác khi hai nét khác màu chồng lên nhau trong cùng một lớp (nét của màu nào vẽ sau thì nằm trên). Vẽ từng node làm cây 35.000 tip chậm đi nhiều lần.
+- Tiêu đề loại N trong bảng đột biến là "Ns", không chép dấu cách thừa của `mutCategoryLookup` (`"Ns "`).
+- Bảng chi tiết không có dòng "Node name": `tree.json` của bản publish không mang tên node trong.
 - Bảng chi tiết của tip lọc tạm cây chỉ trong khung cây; Auspice thêm bộ lọc `strain` cho cả trang. Bản đồ, tần suất, số đếm không đổi để đóng bảng là về đúng trạng thái trước.
+- Hàng nút của khung cây (phóng, chép liên kết, tải về) không bị lớp phủ của bảng chi tiết che: lớp phủ bắt đầu ở đáy hàng nút (khung hẹp thì hàng nút cao hơn), và hàng nút nằm trên lớp phủ. Nhờ vậy link chép lúc bảng của một mẫu đang mở mang theo `s=`. Ở Auspice nút chia sẻ nằm ngoài khung cây nên không có chuyện này.
+- Bảng đột biến: bấm thường đổi cách tô (như Auspice); shift + bấm (thêm vị trí vào cách tô) và Cmd/Win + bấm (lọc theo kiểu gen) chưa làm. Biểu tượng (i) giải thích các loại đột biến thay bằng một dòng ghi chú dưới bảng. Nút đột biến dùng màu chữ của bảng (trắng); Auspice để màu mặc định của `button`.
+- Esc của bảng chi tiết được bắt ở `window` (pha capture) và không tới canvas, nên không lùi khung nhìn đang phóng; tiêu điểm vào bảng khi mở và trả về chỗ cũ khi đóng.
 - Tip trong một lần `stroke` được tô lõi rồi viền theo từng nhóm liền nhau cùng màu; SVG của Auspice tô lõi rồi viền từng tip. Hai tip cùng màu chồng nhau thì viền của tip dưới có thể hiện trên lõi của tip trên; khác biệt dưới 1 px.
 
 ## Tiêu chí nghiệm thu
@@ -80,3 +86,25 @@ Theo `HoverInfoPanel`:
 | A12 | Không chậm đi quá mức: khung hình DENV1 dưới 16 ms; cây 35.000 tip vẫn mở và phóng được (đo lại harness W5) | `__vietstrain.drawMilliseconds`; harness |
 | A13 | Ảnh so sánh 1280/390 px: SARS-CoV-2, DENV1; rê chuột vào nhánh; bảng chi tiết của tip và của nhánh | ảnh `do-dac/results/P32-hien-thi-auspice/` |
 | A14 | Mutation check; mọi bộ test và e2e qua | `do-dac/scripts/mutation/`; `npm test`, `npm run e2e`, `npm run e2e:web` |
+
+## Kết quả nghiệm thu (2026-10-26)
+
+| # | Kết quả |
+|---|---|
+| A1–A4, A6 | đạt: `draw.auspice.test.ts`, `paint.test.ts` (màu khớp d3 từng giá trị), `draw.test.ts`, `draw.radial.test.ts` |
+| A5 | đạt: test bộ vẽ; e2e `auspice.spec.ts` đọc pixel của canvas ở thân và đoạn nối trước và khi rê chuột |
+| A7 | đạt: `hoverInfo.test.ts` (chữ en đối chiếu `hover.js`); e2e vị trí neo; `parity.spec.ts`, `introduction.spec.ts` |
+| A8–A10 | đạt: e2e `auspice.spec.ts`; `viewer.spec.ts` (100 tip ngẫu nhiên, mỗi tip mở bảng chi tiết rồi Esc) |
+| A11 | đạt: `share.spec.ts` (link có `s=` mở bảng; Esc đóng bảng, URL bỏ `s`) |
+| A12 | đạt theo tiêu chí: DENV1 lần vẽ lớn nhất 14 ms; 35.000 tip mở trong 707 ms và phóng được. Cây lớn chậm đi rõ (lọc, đổi màu ở 35k bận 113–252 ms so với 33–73 ms ở P29), xem `do-dac/results/P32-hien-thi-auspice/README.md`; chưa tối ưu theo quyết định ngày 2026-10-21 |
+| A13 | đạt: `do-dac/results/P32-hien-thi-auspice/anh/` (16 ảnh, không lỗi trang) |
+| A14 | đạt: vitest 519, `npm run e2e` 85, `npm run e2e:web` 93; mutation 50/50 (`mutants_p32.py`) |
+
+Không mời reviewer: chỉ giao diện, không đụng dữ liệu, quyền hay backend.
+
+### Điều cần biết
+
+- Chỗ "đứt đoạn" là do đoạn nối và thân nhánh nằm chung một lớp gom theo màu. Tách lớp là đủ sửa.
+- Esc của bảng chi tiết phải bắt ở pha capture của `window`: khi tiêu điểm nằm trong bảng thì pha nào cũng được, nhưng người dùng bàn phím Tab về canvas rồi Esc thì canvas sẽ vừa lùi khung nhìn (test A9 đi đúng đường này).
+- Clipboard của Windows trả về dòng kết thúc bằng CRLF: test đọc TSV tách theo `\r?\n`.
+- Mutant "không xin mọi cột khi mở bảng" chỉ bị bắt khi test kiểm một trait mà bản đồ và cách tô mặc định không tải sẵn (`region`; `country` thì bản đồ đã tải).

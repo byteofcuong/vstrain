@@ -86,11 +86,6 @@ const MESSAGES = {
   mutationsFailed: { vi: "Không tải được đột biến", en: "Could not load mutations" },
   reversionsToRoot: { vi: "Trở về gốc", en: "Reversions to root" },
   moreCount: { vi: "+ {count} nữa", en: "+ {count} more" },
-  mutationsFromRoot: { vi: "Đột biến so với gốc cây", en: "Mutations from the root" },
-  changesKind: { vi: "thay đổi", en: "changes" },
-  reversionsKind: { vi: "trở về gốc", en: "reversions to root" },
-  gapsKind: { vi: "gap", en: "gaps" },
-  nsKind: { vi: "N", en: "Ns" },
   authors: { vi: "Tác giả", en: "Authors" },
   // Bảng khi rê chuột, như `hover.js` của Auspice (bản tiếng Anh giữ đúng chữ của Auspice).
   hoverCount: { vi: "{count}", en: "{count}" },
@@ -289,7 +284,6 @@ const MESSAGES = {
   close: { vi: "Đóng", en: "Close" },
   accession: { vi: "Accession", en: "Accession" },
   collectionDate: { vi: "Ngày lấy mẫu", en: "Collection date" },
-  inferredDate: { vi: "Ngày trên cây", en: "Date in the tree" },
   country: { vi: "Quốc gia", en: "Country" },
   place: { vi: "Địa danh gốc", en: "Place as submitted" },
   adminUnit: { vi: "Đơn vị hành chính", en: "Administrative unit" },
@@ -298,7 +292,6 @@ const MESSAGES = {
   nucleotides: { vi: "{count} nucleotide", en: "{count} nucleotides" },
   source: { vi: "Nguồn", en: "Source" },
   internalId: { vi: "Mã nội bộ", en: "Internal ID" },
-  viewOnGenBank: { vi: "Xem trên GenBank", en: "View on GenBank" },
   sampleLoadFailed: { vi: "Không tải được thông tin của mẫu này.", en: "Could not load this sample." },
   unknown: { vi: "Không rõ", en: "Unknown" },
 

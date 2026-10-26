@@ -674,6 +674,8 @@ div.notice {
   gap: 0.25rem;
   /* Khoảng trống giữa hai nhóm nút vẫn để chuột tới được cây. */
   pointer-events: none;
+  /* Trên lớp phủ của bảng chi tiết: link chép lúc bảng của một mẫu đang mở mang theo mẫu đó (`s=`). */
+  z-index: 21;
 }
 
 .tree__bar > * {
@@ -926,25 +928,9 @@ div.notice {
   transform: translate(-100%, -50%);
 }
 
-/* Tooltip của cây: vị trí được tính từ kích thước thật của nó (TreeCanvas), không dịch thêm. */
-.tooltip--placed {
-  transform: none;
-}
-
 .tooltip__name {
   color: #fff;
   overflow-wrap: anywhere;
-}
-
-.tooltip__value {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  overflow-wrap: anywhere;
-}
-
-.tooltip__value--muted {
-  color: #b9c3c0;
 }
 
 /* Bảng khi rê chuột vào cây, theo `infoPanelStyles` của Auspice (`globalStyles.ts`) và `Container`, `InfoLine` của
@@ -994,6 +980,112 @@ div.notice {
 
 .hover-panel__comment {
   margin-top: 10px;
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 200;
+}
+
+/* Bảng chi tiết khi bấm vào tip hay shift + bấm vào nhánh, theo `infoPanelStyles.modalContainer`, `panel`, `item`,
+   `comment` (`globalStyles.ts`), `.panel th/td` (`css/global.css`) và `MutationTable.js` của Auspice. Auspice không đặt
+   `box-sizing`: đệm 5% nằm ngoài giới hạn 80% × 70%. */
+.node-detail {
+  position: absolute;
+  inset: var(--tree-bar, 0px) 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(80 80 80 / 20%);
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.node-detail__panel {
+  position: relative;
+  box-sizing: content-box;
+  max-width: 80%;
+  max-height: 70%;
+  overflow-y: auto;
+  padding: 5%;
+  border-radius: 5px;
+  background: rgb(55 55 55 / 90%);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.node-detail__panel:focus {
+  outline: none;
+}
+
+.node-detail__heading {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.node-detail table {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+.node-detail__facts th {
+  min-width: 130px;
+  padding: 4px 10px 4px 0;
+  font-weight: 700;
+  text-align: left;
+  vertical-align: top;
+}
+
+.node-detail__facts td {
+  min-width: 130px;
+  padding: 4px 3px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.node-detail__facts a {
+  color: inherit;
+}
+
+.node-detail__subheading {
+  margin: 12px 0 4px;
+}
+
+.node-detail__mutations td {
+  padding: 3px;
+  vertical-align: baseline;
+}
+
+.node-detail__gene {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.node-detail__line {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 300;
+}
+
+.node-detail__kind {
+  padding-right: 8px;
+}
+
+.node-detail__mutation {
+  padding: 0;
+  border: 0;
+  background: inherit;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.node-detail__comment {
+  margin: 10px 0 0;
   font-size: 14px;
   font-style: italic;
   font-weight: 200;
@@ -1294,25 +1386,6 @@ div.notice {
 
 .sample__facts dd {
   overflow-wrap: anywhere;
-}
-
-.sample__mutations {
-  margin-top: 1rem;
-}
-
-.sample__mutations h3 {
-  margin-bottom: 0.4rem;
-  font-size: var(--step-0);
-}
-
-.mutation-list {
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
-.sample__link {
-  display: inline-block;
-  margin-top: 0.9rem;
 }
 
 @media (max-width: 760px) {

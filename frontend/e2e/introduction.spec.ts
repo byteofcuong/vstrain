@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { publishedFiles, SLUG, type ColumnFile } from "./support";
+import { publishedFiles, SLUG, vi, type ColumnFile } from "./support";
 
 /**
  * Kịch bản "du nhập" của viewer (`specs/SPEC-viewer-du-nhap-dot-bien.md`, D1): tô nhánh theo nước suy luận, rê chuột
@@ -35,9 +35,11 @@ test("hovering a branch coloured by an inferred country lists its likeliest coun
     await page.mouse.move(point.x, point.y);
     await tooltip.waitFor();
     // Điểm giữa nhánh có thể trúng một tip nằm ở đó: chỉ xét khi tooltip là của nhánh.
-    if (!((await tooltip.textContent()) ?? "").includes(`${tree.descendants[node]} mẫu dưới nhánh`)) continue;
-    const expected = list!.map(([value, probability]) => `${value} (${(100 * probability).toFixed(0)}%)`).join(", ");
-    await expect(tooltip).toContainText(`(độ tin cậy): ${expected}`);
+    if (!((await tooltip.textContent()) ?? "").includes(`Số con cháu: ${vi(tree.descendants[node])}`)) continue;
+    // Như `hover.js` của Auspice: mỗi giá trị một dòng, kèm xác suất.
+    const expected = list!.map(([value, probability]) => `${value} (${(100 * probability).toFixed(0)}%)`);
+    const line = tooltip.locator(".hover-panel__line", { hasText: "(độ tin cậy):" });
+    await expect(line.locator(".hover-panel__value")).toHaveText(expected);
     expect(list!.length).toBeLessThanOrEqual(4);
     checked = true;
     break;

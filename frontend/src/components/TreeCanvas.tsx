@@ -6,7 +6,7 @@ import { computeGuides } from "../tree/axis";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
 import { AXIS_BAND, createScratch, drawTree, type DrawStats, type Scene, type Theme } from "../tree/draw";
-import { cladeBox, commonAncestor, subtreeEnd } from "../tree/clade";
+import { cladeBox, commonAncestor, parentBeyondPolytomy, subtreeEnd } from "../tree/clade";
 import { SvgSurface } from "../tree/svg";
 import { HoverPanel } from "./HoverPanel";
 import { nodeMask } from "../tree/filter";
@@ -105,6 +105,10 @@ interface Props {
   tools?: React.ReactNode;
   /** Nhận hàm vẽ khung nhìn hiện tại ra SVG (để tải về); `null` khi cây chưa có khung nhìn. */
   exportRef?: React.MutableRefObject<TreeExport | null>;
+  /** Shift + bấm vào một nhánh: mở bảng chi tiết của nhánh đó. */
+  onBranchDetail(node: number): void;
+  /** Bảng chi tiết đang mở, phủ lên khung cây; khi có nó, cây không nhận chuột và không hiện bảng rê chuột. */
+  overlay?: React.ReactNode;
 }
 
 /** Thứ mà test đầu-cuối và harness đo hiệu năng đọc được từ trang. Chỉ đọc, không đổi được trạng thái. */
@@ -125,6 +129,8 @@ export interface DebugHook {
   provisionalPoint(internalId: string): { x: number; y: number } | null;
   /** Điểm giữa thân nhánh của một node trên trang, hoặc `null` nếu nằm ngoài canvas. */
   branchPoint(node: number): { x: number; y: number } | null;
+  /** Điểm giữa đoạn nối dọc của một node trong (bố cục chữ nhật) trên trang, hoặc `null`. */
+  teePoint(node: number): { x: number; y: number } | null;
   /** Node mang một nhãn clade, hoặc -1. */
   cladeNode(label: string): number;
   /** Các tip (chỉ số tip) dưới một node. */
@@ -159,6 +165,8 @@ export function TreeCanvas({
   onNeedMutations,
   tools,
   exportRef,
+  onBranchDetail,
+  overlay,
 }: Props) {
   const t = useT();
   const layout = useUi((state) => state.layout);
@@ -441,13 +449,13 @@ export function TreeCanvas({
     [branchGrid, nodeVisible],
   );
 
-  /** Điểm giữa thân nhánh của node trên canvas. */
-  const pixelOfBranch = useCallback(
-    (node: number): { x: number; y: number } | null => {
+  /** Điểm giữa một đoạn của lưới nhánh trên canvas: thân nhánh (`node`), hay đoạn nối dọc (`nodeCount + node`). */
+  const pixelOfSegment = useCallback(
+    (segment: number): { x: number; y: number } | null => {
       const view = viewRef.current;
-      if (!view || node <= 0 || node >= tree.nodeCount) return null;
-      const x = (branchGrid.x0[node] + branchGrid.x1[node]) / 2;
-      const y = (branchGrid.y0[node] + branchGrid.y1[node]) / 2;
+      if (!view || segment <= 0 || segment >= 2 * tree.nodeCount || Number.isNaN(branchGrid.x0[segment])) return null;
+      const x = (branchGrid.x0[segment] + branchGrid.x1[segment]) / 2;
+      const y = (branchGrid.y0[segment] + branchGrid.y1[segment]) / 2;
       return { x: view.offsetX + x * view.scaleX, y: view.offsetY + y * view.scaleY };
     },
     [tree, branchGrid],
@@ -640,6 +648,14 @@ export function TreeCanvas({
 
   // Cửa nhìn cho test đầu-cuối và harness đo hiệu năng.
   useEffect(() => {
+    /** Điểm của canvas thành điểm trên trang; `null` khi nằm ngoài phần vẽ cây. */
+    const onPage = (point: { x: number; y: number } | null) => {
+      const canvas = canvasRef.current;
+      if (!point || !canvas) return null;
+      const box = canvas.getBoundingClientRect();
+      if (point.x < 0 || point.y < 0 || point.x > box.width || point.y > box.height - AXIS_BAND) return null;
+      return { x: box.left + point.x, y: box.top + point.y };
+    };
     window.__vietstrain = {
       get frames() {
         return framesRef.current;
@@ -676,14 +692,8 @@ export function TreeCanvas({
         if (point.x < 0 || point.y < 0 || point.x > box.width || point.y > box.height) return null;
         return { x: box.left + point.x, y: box.top + point.y };
       },
-      branchPoint(node) {
-        const point = pixelOfBranch(node);
-        const canvas = canvasRef.current;
-        if (!point || !canvas) return null;
-        const box = canvas.getBoundingClientRect();
-        if (point.x < 0 || point.y < 0 || point.x > box.width || point.y > box.height - AXIS_BAND) return null;
-        return { x: box.left + point.x, y: box.top + point.y };
-      },
+      branchPoint: (node) => onPage(node < tree.nodeCount ? pixelOfSegment(node) : null),
+      teePoint: (node) => onPage(node >= 0 && node < tree.nodeCount ? pixelOfSegment(tree.nodeCount + node) : null),
       cladeNode: (label) => tree.branchLabels.clade.find(([, name]) => name === label)?.[0] ?? -1,
       tipsBelow(node) {
         const found: number[] = [];
@@ -694,7 +704,7 @@ export function TreeCanvas({
     return () => {
       delete window.__vietstrain;
     };
-  }, [tree, pixelOfTip, tipVisible, provisional, provisionalVisible, pixelOfProvisional, pixelOfBranch, ends]);
+  }, [tree, pixelOfTip, tipVisible, provisional, provisionalVisible, pixelOfProvisional, pixelOfSegment, ends]);
 
   const local = (event: { clientX: number; clientY: number }) => {
     const box = canvasRef.current!.getBoundingClientRect();
@@ -746,9 +756,28 @@ export function TreeCanvas({
     }
     const tip = tipAt(point.x, point.y);
     const branch = tip >= 0 ? -1 : branchAt(point.x, point.y);
-    if (branch >= 0) zoomToClade(branch);
-    else selectTip(tip);
+    if (branch < 0) {
+      selectTip(tip);
+      return;
+    }
+    // Như `onBranchClick` của Auspice: shift + bấm mở bảng chi tiết; bấm vào nhánh gốc của khung đang xem thì lùi ra
+    // clade cha (qua các bậc đa phân), về tới gốc cây thì xem cả cây; còn lại phóng vào clade.
+    if (event.shiftKey) {
+      onBranchDetail(branch);
+    } else if (branch === zoomNodeRef.current) {
+      const parent = parentBeyondPolytomy(tree, axis, branch, mutations);
+      if (parent <= 0) resetView();
+      else zoomToClade(parent);
+    } else {
+      zoomToClade(branch);
+    }
   };
+
+  // Bảng chi tiết mở ra che con trỏ: nhánh hay tip đang được rê chuột thôi được tô đậm.
+  const covered = Boolean(overlay);
+  useEffect(() => {
+    if (covered) showHover(-1);
+  }, [covered, showHover]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
     const view = viewRef.current;
@@ -805,7 +834,8 @@ export function TreeCanvas({
   }, [hover, provisional, hoverContext, t]);
 
   return (
-    <div className="tree" ref={frameRef}>
+    // Bảng chi tiết phủ khung cây từ đáy hàng nút trở xuống: hàng nút xuống nhiều dòng (khung hẹp) không che bảng.
+    <div className="tree" ref={frameRef} style={{ "--tree-bar": `${barBottom}px` } as React.CSSProperties}>
       <canvas
         ref={canvasRef}
         className="tree__canvas"
@@ -855,13 +885,15 @@ export function TreeCanvas({
 
       {visibleCount === 0 && <p className="tree__empty">{t("noSamplesMatch")}</p>}
 
-      {hover && hoverInfo && (
+      {hover && hoverInfo && !overlay && (
         <HoverPanel
           info={hoverInfo.info}
           tag={hoverInfo.tag}
           placement={hoverPlacement(hover.x, hover.y, size.width, size.height)}
         />
       )}
+
+      {overlay}
     </div>
   );
 }

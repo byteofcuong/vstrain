@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openTree, publishedFiles } from "./support";
+import { openTree, publishedFiles, vi } from "./support";
 
 /**
  * Kịch bản "ngang Nextstrain" của viewer (`specs/SPEC-viewer-cum-dich.md`, việc 1: cụm dịch), trên build DENV1
@@ -49,7 +49,7 @@ test("hovering a branch shows its samples, inferred date with confidence and mut
     ([node]) => node > 0 && data.tree.descendants[node] >= 20 && data.tree.descendants[node] < tipCount / 2,
   );
   expect(candidates.length, "the build has a labelled clade of a useful size").toBeGreaterThan(0);
-  const [node, label] = candidates[0];
+  const [node] = candidates[0];
   const ownMutations = data.mutations.nodes.find(([at]) => at === node)?.[1] ?? {};
   const named = (ownMutations.nuc ?? []).filter((one) => /^[ACGT]\d+[ACGT]$/.test(one));
 
@@ -63,14 +63,14 @@ test("hovering a branch shows its samples, inferred date with confidence and mut
   const point = await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node);
   expect(point, "the branch is on screen in the fitted view").not.toBeNull();
   await page.mouse.move(point!.x, point!.y);
+  // Bảng như `hover.js` của Auspice: số con cháu, đột biến, ngày suy luận và khoảng tin cậy của nó.
   const tooltip = page.getByRole("status");
-  await expect(tooltip.locator("strong")).toHaveText(label);
-  await expect(tooltip).toContainText(`${data.tree.descendants[node]} mẫu dưới nhánh`);
-  await expect(tooltip).toContainText(
-    /Ngày suy luận: \d{4}-\d{2}-\d{2} \(95%: \d{4}-\d{2}-\d{2} – \d{4}-\d{2}-\d{2}\)/,
-  );
+  await expect(tooltip).toContainText(`Số con cháu: ${vi(data.tree.descendants[node])}`);
+  await expect(tooltip).toContainText(/Ngày suy luận: \d{4}-\d{2}-\d{2}/);
+  await expect(tooltip).toContainText(/Khoảng tin cậy của ngày: \(\d{4}-\d{2}-\d{2}, \d{4}-\d{2}-\d{2}\)/);
+  await expect(tooltip).toContainText("Bấm để phóng vào clade");
   if (named.length > 0) {
-    // Tooltip liệt kê tối đa 5 đột biến mỗi loại, nên chỉ chắc chắn có ít nhất một trong số đó.
+    // Bảng liệt kê tối đa 5 đột biến mỗi loại, nên chỉ chắc chắn có ít nhất một trong số đó.
     await expect.poll(async () => (await tooltip.textContent()) ?? "").toMatch(new RegExp(named.join("|")));
   } else {
     await expect(tooltip).not.toContainText("Đang tải đột biến");
@@ -143,7 +143,8 @@ test("the details of a sample list its mutations from the root of the tree", asy
   await page.getByLabel("Tìm mẫu").fill(accession!);
   await page.getByRole("button", { name: new RegExp(accession!) }).click();
 
-  const section = page.getByRole("region", { name: "Đột biến so với gốc cây" });
-  await expect(section.locator("dt").first()).toContainText("nuc");
-  await expect(section.locator("dd").first()).toHaveText(/[A-Z-]\d+[A-Z-]/);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Thay đổi so với gốc");
+  await expect(dialog.locator(".node-detail__gene").first()).toHaveText("Nt");
+  await expect(dialog.locator(".node-detail__mutation").first()).toHaveText(/^[A-Z-]\d+[A-Z-]$/);
 });

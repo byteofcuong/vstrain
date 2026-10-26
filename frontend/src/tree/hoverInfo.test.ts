@@ -94,6 +94,24 @@ describe("bảng khi rê chuột vào tip", () => {
     ]);
   });
 
+  it("ngày của tip được suy luận (khoảng tin cậy có độ rộng): ngày suy luận, khoảng tin cậy, ngày đã khai", () => {
+    const numDateLower = Float64Array.from(tree.numDateLower);
+    const numDateUpper = Float64Array.from(tree.numDateUpper);
+    numDateLower[2] = 2014.5;
+    numDateUpper[2] = 2015.5;
+    const ranged = context({ tree: { ...tree, numDateLower, numDateUpper } });
+    const lines = tipInfo(ranged, 0).lines.map((line) => [line.name, line.value]);
+
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        ["Inferred Date:", isoDate(2015)],
+        ["Date Confidence Interval:", `(${isoDate(2014.5)}, ${isoDate(2015.5)})`],
+        ["Provided Date:", "2015-01-01"],
+      ]),
+    );
+    expect(lines.map(([name]) => name)).not.toContain("Date:");
+  });
+
   it("đột biến chưa tải thì có một dòng chờ thay cho hai dòng thay đổi", () => {
     const info = tipInfo(context({ mutations: null }), 0);
     expect(info.lines[0]).toEqual({ name: "Loading mutations…", value: null });

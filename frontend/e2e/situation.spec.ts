@@ -199,8 +199,7 @@ test("searching for a trait value and picking a result brings that sample into v
   await results.first().click();
 
   const tip = wanted.tips[0];
-  const sample = page.getByRole("complementary", { name: "Mẫu" });
-  await expect(sample.locator("h2")).toHaveText(data.tips.displayName[tip]);
+  await expect(page.getByRole("dialog", { name: data.tips.displayName[tip] })).toBeVisible();
   await expect.poll(() => page.evaluate((at) => window.__vietstrain!.tipPoint(at) !== null, tip)).toBe(true);
   expect(await page.evaluate((at) => window.__vietstrain!.isTipVisible(at), tip)).toBe(true);
 });

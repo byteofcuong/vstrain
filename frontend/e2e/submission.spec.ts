@@ -218,7 +218,7 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   const point = await page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId);
   expect(point).not.toBeNull();
   await page.mouse.move(point!.x, point!.y);
-  const tooltip = page.locator(".tooltip");
+  const tooltip = page.locator(".hover-panel");
   await expect(tooltip).toContainText(SAMPLE_NAME);
   await expect(tooltip).toContainText("tạm");
   await expect(tooltip).toContainText("thay thế nucleotide so với chỗ gắn");

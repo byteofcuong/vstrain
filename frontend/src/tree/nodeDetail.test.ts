@@ -4,7 +4,7 @@ import { translate, type MessageKey } from "../i18n";
 import { parseColumn } from "./columns";
 import { isoDate } from "./dates";
 import { smallTree } from "./fixtures";
-import { detailRows, mutationTable, type DetailContext } from "./nodeDetail";
+import { detailRows, mutationTable, sampleRows, type DetailContext } from "./nodeDetail";
 import { parseMutations } from "./mutations";
 import { parseTree } from "./parse";
 
@@ -46,7 +46,7 @@ const context: DetailContext = {
     accession: ["OQ000001", null, null, null, null],
     collectionDate: ["2015-01-01", null, null, null, null],
     authors: ["Nguyen et al", null, null, null, null],
-    institution: [null, null, null, null, null],
+    institution: ["Pasteur Nha Trang", null, null, null, null],
     url: ["https://www.ncbi.nlm.nih.gov/nuccore/OQ000001", null, null, null, null],
   },
   traits: [
@@ -59,18 +59,25 @@ const context: DetailContext = {
 };
 
 describe("bảng thông tin của bảng chi tiết", () => {
-  it("tip: tên; ngày lấy mẫu; tác giả; mọi trait có giá trị; accession có liên kết", () => {
+  it("tip: tên; ngày lấy mẫu; tác giả, cơ sở; mọi trait có giá trị; accession có liên kết", () => {
     expect(detailRows(context, 2, true)).toEqual({
       heading: "a1",
       rows: [
         { name: "Collection date", value: isoDate(2015) },
         { name: "Authors", value: "Nguyen et al" },
+        { name: "Institution", value: "Pasteur Nha Trang" },
         // Tip chắc chắn (≥ 0,99) thì không ghi phần trăm; trait chưa tải (region) không có dòng.
         { name: "Country", value: "Vietnam" },
         { name: "Host", value: "Homo sapiens" },
         { name: "Accession", value: "OQ000001", href: "https://www.ncbi.nlm.nih.gov/nuccore/OQ000001" },
       ],
     });
+  });
+
+  it("địa chỉ không phải GenBank thì accession không thành liên kết", () => {
+    const url = ["https://example.org/OQ000001", null, null, null, null];
+    const rows = detailRows({ ...context, tips: { ...context.tips!, url } }, 2, true).rows;
+    expect(rows).toContainEqual({ name: "Accession", value: "OQ000001" });
   });
 
   it("tip có trait suy luận dưới 0,99 thì ghi phần trăm", () => {
@@ -94,7 +101,43 @@ describe("bảng thông tin của bảng chi tiết", () => {
     const branch = detailRows(context, 2, false);
     expect(branch.heading).toBe("Branch leading to a1");
     expect(branch.rows.map((row) => row.name)).not.toContain("Accession");
+    expect(branch.rows.map((row) => row.name)).not.toContain("Institution");
     expect(branch.rows[0]).toEqual({ name: "Collection date", value: isoDate(2015) });
+  });
+});
+
+describe("các dòng chỉ webapp có", () => {
+  const sample = {
+    internalId: "S0000001",
+    displayName: "a1",
+    accession: "OQ000001",
+    pathogen: "dengue",
+    source: "genbank",
+    collectionDate: "2015-01-01",
+    country: "Vietnam",
+    division: "Khanh Hoa",
+    location: "Nha Trang",
+    unitCode: "56",
+    regionCode: null,
+    geoStatus: "resolved",
+    host: "Homo sapiens",
+    sequenceLength: 1485,
+    meta: {},
+  };
+
+  it("đơn vị hành chính (khi không là trait), địa danh, độ dài, nguồn, mã nội bộ", () => {
+    expect(sampleRows(sample, "Khánh Hòa", t)).toEqual([
+      { name: "Administrative unit", value: "Khánh Hòa" },
+      { name: "Place as submitted", value: "Nha Trang, Khanh Hoa" },
+      { name: "Sequence length", value: "1,485 nucleotides" },
+      { name: "Source", value: "genbank" },
+      { name: "Internal ID", value: "S0000001" },
+    ]);
+  });
+
+  it("thiếu giá trị thì không có dòng", () => {
+    const bare = { ...sample, division: null, location: null, sequenceLength: null };
+    expect(sampleRows(bare, null, t).map((row) => row.name)).toEqual(["Source", "Internal ID"]);
   });
 });
 
@@ -137,6 +180,16 @@ describe("bảng đột biến", () => {
       ),
     );
     expect(table.copyLabel).toBe("Click to copy all changes to clipboard as TSV");
+  });
+
+  it("TSV xếp đột biến theo vị trí, như bảng", () => {
+    const unordered = parseMutations(
+      { genes: ["nuc"], nodes: [[1, { nuc: ["C40T", "A10G"] }]], rootSequence: { nuc: "ACGT" } },
+      tree.nodeCount,
+    );
+    const table = mutationTable({ ...context, mutations: unordered }, 1, false)!;
+    expect(table.tsv).toBe("nuc\tunique\tA10G, C40T");
+    expect(table.genes[0].lines[0].items.map((item) => item.text)).toEqual(["A10G", "C40T"]);
   });
 
   it("không có đột biến thì ghi không có; đột biến chưa tải thì chưa có bảng", () => {
