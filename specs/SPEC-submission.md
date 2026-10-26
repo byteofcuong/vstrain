@@ -193,14 +193,79 @@ Reviewer không chạy lệnh nào (chỉ đọc mã, patch và file bằng ch�
 - Hai phòng xét nghiệm nộp cùng một chuỗi thì cả hai đều được nhận mà không ai được hỏi, chừng nào mẫu của phòng trước chưa được công khai: không phòng nào được biết về mẫu chưa công khai của phòng kia.
 - Lần bị hỏi lại không được ghi nhật ký và không bị tính vào trần nào. Một tài khoản có thể dùng nó để hỏi một chuỗi đã có trong dữ liệu công khai hay chưa, điều vốn đã tra được trên GenBank.
 
+## Tip tạm qua bộ lọc và trên bản đồ (Phase 34)
+
+Trạng thái: **xong** (2026-10-26). Plan: `do-dac/bao-cao/PLAN-P33-P37-THIET-KE.md`.
+
+### Objective
+
+Tới P33, hễ có một bộ lọc theo thuộc tính hay theo địa bàn là mọi tip tạm bị ẩn, và bản đồ chỉ đếm tip của build. Người nộp lọc đúng tỉnh của mình thì mẫu của mình biến mất. Phase này cho tip tạm đi qua bộ lọc như tip của build ở mọi cột mà hệ thống biết giá trị, đưa tip tạm lên bản đồ, và nói rõ với người nộp mẫu đang nằm ở cây nào. Không đổi cách gắn tạm, cách chọn mẫu hay workflow.
+
+### Thiết kế
+
+**Giá trị của tip tạm trong các cột.** Tip tạm phải lọc đúng như nó sẽ lọc khi đã thành tip chính thức ở lần dựng sau. Vì vậy giá trị lấy từ đúng nguồn mà bản publish dùng, không lấy thẳng từ form:
+
+- Cột của webapp (`unit`, `vn_region`, `role`): mã tỉnh, mã vùng của mẫu trong database; `role` là `home`.
+- Cột của workflow lấy từ metadata: đúng các ô mà build sẽ ghi cho mẫu (`app/build/metadata.py`, cùng hàm với file đầu vào của workflow). Với mẫu nộp: `country` là nước nhà, `region` là "Asia", `serotype_genbank` là serotype xác định lúc nộp; các ô khác để trống. Vật chủ người nộp gõ không vào file, nên ở tip chính thức `host` là thiếu, và ở tip tạm cũng vậy.
+- `clade`: clade mà Nextclade gán lúc gắn tạm. Nextclade gán theo `clade_membership` của chính cây được gắn vào.
+- Cột khác, như cột do workflow tính trên cây, không có giá trị: hệ thống không biết tip tạm sẽ mang giá trị gì ở đó.
+
+`GET /api/datasets/{slug}/placements` thêm cho mỗi tip `regionCode` và `attributes`: khoá là tên cột như trong manifest, giá trị là chuỗi, hoặc `null` cho "thiếu". Cột không có khoá nghĩa là "không biết".
+
+**Lọc** (`provisionalMask`). Bộ lọc ngày như cũ. Với mỗi bộ lọc theo cột đang bật:
+- cột có trong `attributes`: áp như `tipMask`, `null` là mã "thiếu", giá trị không có trong cột thì không khớp giá trị nào;
+- cột không có trong `attributes`: ẩn tip tạm.
+
+Bộ lọc địa bàn xếp tip tạm vào địa bàn từ mã tỉnh, mã vùng, theo cùng luật với tip của build (tỉnh trước, vùng sau). Thanh bên nêu tên các cột làm tip tạm bị ẩn, thay cho câu chung hiện nay.
+
+**Bản đồ.** Số mẫu của mỗi địa bàn gồm cả tip tạm đang hiện; nhãn của địa bàn có tip tạm ghi thêm "trong đó M tạm"; màu tô theo tổng. Câu tóm tắt ("N trong M mẫu Việt Nam đang hiện xếp được") cũng đếm cả tip tạm; tip tạm là mẫu Việt Nam khi cột `country` của nó là nước nhà, như tip của build. Bấm một địa bàn lọc cả tip tạm.
+
+**Phân trang và trần.** `GET .../placements` theo quy ước của mọi endpoint danh sách (`items`, `total`, `limit` tối đa 500, `offset`), giữ thêm `buildId`; viewer tải hết các trang. Một build nhận nhiều nhất `VS_MAX_PLACEMENTS_PER_BUILD` mẫu tạm (mặc định 2.000), ở cả hai đường gắn. Sau mỗi lần dựng, `place_pending` gắn mẫu mới nhất trước cho tới đủ trần (giám sát cần mẫu mới). Lúc nộp, build đã đủ trần thì `ingest_sample` không gắn mẫu vào build đó: gắn được thì phải bỏ chỗ của một mẫu khác. Mẫu không được gắn vẫn vào lần dựng kế tiếp như thường. Kết quả job ghi số mẫu bị bỏ (`place_pending`: `skipped`) hay các dataset đã đủ trần (`ingest_sample`: `full`).
+
+**Trang "Mẫu của tôi".** Mẫu đang là tip tạm ghi rõ nó chỉ nằm trên cây genome cùng serotype, và các cây khác của dengue sẽ có nó sau lần dựng kế tiếp nếu nó được chọn. Mẫu có ghi chú `droppedFrom` thêm lý do thường gặp: bước lọc theo đồng hồ phân tử của workflow loại mẫu lệch xa đường thời gian của cây; mẫu vẫn là tip tạm và được xét lại ở lần dựng sau. Không đổi logic `droppedFrom`.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| T1 | `attributes` của tip tạm khớp đúng các ô metadata mà build ghi cho mẫu và các cột của webapp; vật chủ người nộp gõ không có mặt | pytest |
+| T2 | Phân trang: `total`, `limit` tối đa 500, `offset`, `buildId`; tham số sai trả 422 | pytest |
+| T3 | Trần theo build ở cả hai đường gắn; quá trần thì mẫu mới nhất trước; kết quả job ghi số mẫu bị bỏ | pytest |
+| T4 | `provisionalMask` theo từng cột: cột biết giá trị lọc như `tipMask` (kể cả "thiếu" và giá trị lạ); cột không biết thì ẩn; bộ lọc địa bàn | vitest |
+| T5 | Bản đồ đếm cả tip tạm; nhãn ghi "trong đó M tạm"; viewer tải đủ mọi trang | vitest |
+| T6 | Thanh bên nêu đúng tên các cột làm tip tạm bị ẩn | vitest |
+| T7 | Trên stack thật: nộp mẫu ở tỉnh X; lọc tỉnh X thì tip tạm vẫn hiện, lọc tỉnh khác thì ẩn; bộ lọc địa bàn (tham số `area`, như bấm tỉnh trên bản đồ) cũng vậy; lọc theo vật chủ thì ẩn vì vật chủ của nó là "thiếu", như ở tip chính thức; bản đồ đếm tip tạm và ghi "mẫu tạm"; trang "Mẫu của tôi" có câu về cây. Mọi cột của cây DENV1 là cột tip tạm biết giá trị, nên nhánh "cột không biết" chỉ kiểm bằng vitest (T4, T6) | e2e `submission.spec.ts` |
+| T8 | Mutation check; ảnh 1280/390 px; mọi bộ test qua | `mutants_p34.py`; `do-dac/results/P34-tip-tam/` |
+
+### Kết quả (2026-10-26)
+
+| # | Kết quả |
+|---|---|
+| T1 | Đạt. `attributes` khớp từng ô của dòng metadata mà build ghi cho mẫu (so bằng chính `input_rows`, `table`); `host` là thiếu; `role` là `context` ở dataset của nước khác |
+| T2 | Đạt. `total`, `limit`, `offset`, `buildId`; `limit` 0 hay 501, `offset` âm trả 422 |
+| T3 | Đạt. Trần ở cả `ingest_sample` (`full`) và `place_pending` (mới nhất trước, `skipped`); trần đếm đúng tập API trả về: không đếm mẫu bị ẩn, không đếm mẫu đã là tip của build |
+| T4–T6 | Đạt (vitest) |
+| T7 | Đạt trên stack thật, cả qua vite preview và qua nginx |
+| T8 | Mutation 33/33 bị bắt; ảnh ở `do-dac/results/P34-tip-tam/anh/`, không tràn ngang ở 390 px |
+
+Kiểm chứng (Git Bash): pytest api 1.169 passed / 15 skipped, worker 1.184 passed; `ruff check`, `ruff format --check` sạch; `npm test` 555 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 87 passed; `npm run e2e:web` 95 passed. Mutation: `do-dac/scripts/mutation/mutants_p34.py` (kiểm biên dịch mutant giao diện: `kiem_bien_dich_p34.py`), kết quả `do-dac/results/bang-chung/evidence-p34-mutation-cuoi.txt`.
+
+### Điều cần biết
+
+- Lượt mutation đầu còn ba mutant sống: viewer không đọc lại từ đầu khi build đổi giữa hai trang (máy chủ giả của test trả cùng mã mẫu cho mọi build), `role` luôn là `home` (test chỉ có mẫu Việt Nam), trần đếm cả mẫu đã là tip của build. Cả ba nay có test và bị bắt.
+- Câu tóm tắt của bản đồ lúc đầu chưa đếm tip tạm, nên ghi "4 trong 4" khi Miền Bắc ghi 5. Phát hiện khi xem ảnh, sửa sau khi có test hỏng trước.
+- T7 mở lại trang bằng `about:blank` trước mỗi lần đổi bộ lọc, rồi chờ nhóm "Mẫu tạm" ở thanh bên và bản đồ: đổi mỗi phần sau `#` thì trình duyệt không tải lại trang, và `provisionalPoint` trả `null` cả khi tip tạm chưa tải, nên không chờ thì bước "ẩn" qua mà không kiểm gì.
+- Hai test của `test_ingest.py` (chỉ chạy ở image worker) so nguyên kết quả job, nên phải thêm `full` và `skipped`; chạy pytest ở image api không thấy chúng.
+- Dòng "Đang hiện N trong M mẫu" ở thanh bên vẫn chỉ đếm tip của build; tip tạm có dòng riêng ở mục "Mẫu tạm".
+
 ## Chưa làm
 
 - Nộp nhiều chuỗi một lần.
-- Tip tạm trên bản đồ: bản đồ chỉ đếm tip của build.
-- Lọc tip tạm theo thuộc tính (tỉnh, vật chủ, genotype).
+- ~~Tip tạm trên bản đồ: bản đồ chỉ đếm tip của build.~~ *Làm ở Phase 34.*
+- ~~Lọc tip tạm theo thuộc tính (tỉnh, vật chủ, genotype).~~ *Làm ở Phase 34, cho mọi cột hệ thống biết giá trị.*
 - Phát hiện nộp trùng: hai lần nộp cùng một chuỗi thành hai mẫu. *Sau mốc M7: hệ thống báo chuỗi giống hệt và hỏi lại, xem mục "Báo chuỗi giống hệt khi nộp".*
 - Xếp lại job kiểm tra đã hỏng. Mẫu của nó hiện "Việc kiểm tra bị lỗi" và ở lại trạng thái `received`; hiện chỉ có cách nộp lại. Thuộc trang theo dõi job của mốc M6.
-- Trần tổng số mẫu tạm của một dataset, và phân trang cho `GET .../placements`. Hiện số mẫu tạm chỉ bị chặn qua trần 200 mẫu mỗi tài khoản mỗi ngày.
+- ~~Trần tổng số mẫu tạm của một dataset, và phân trang cho `GET .../placements`. Hiện số mẫu tạm chỉ bị chặn qua trần 200 mẫu mỗi tài khoản mỗi ngày.~~ *Làm ở Phase 34.*
 - Test cho hai job của cùng một mẫu chạy đồng thời. Phân tích tĩnh không thấy cuộc đua gây sai (chỗ gắn được ghi đè theo khoá chính), nhưng chưa có test.
 - Lùi migration 0009 trên database thật có dữ liệu nộp: mới thử trên database của test.
 

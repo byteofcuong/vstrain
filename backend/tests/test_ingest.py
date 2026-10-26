@@ -116,6 +116,7 @@ def test_the_serotype_is_found_without_the_lab_naming_it(session, lab, tmp_path)
         "reject_code": None,
         "status": "accepted",
         "placed_on": [],  # chưa có dataset DENV2 nào để đặt lên
+        "full": [],
     }
     assert (sample.status, alignment.lineage, alignment.status) == ("accepted", "denv2", "aligned")
     assert alignment.valid_nt >= get_pathogen("dengue").lineages["denv2"].min_valid_nt
@@ -205,6 +206,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "build_id": first_build.id,
         "placed": 0,
         "unplaced": 0,
+        "skipped": 0,
     }
 
     # --- Nộp và kiểm tra ---
@@ -219,6 +221,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "reject_code": None,
         "status": "accepted",
         "placed_on": ["dengue-denv1"],
+        "full": [],
     }
     placement = session.scalars(select(SamplePlacement)).one()
     tree_path = tmp_path / "data" / "builds" / "dengue-denv1" / f"b{first_build.id:06d}" / "auspice.json"
@@ -249,7 +252,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
     # Job chạy lại (sau một sự cố) không kiểm tra lần hai và không tạo chỗ đặt thứ hai.
     queue.enqueue(session, "ingest_sample", {"sample_id": sample.id}, priority=100)
     again = ingest_sample(claimed(session, tmp_path / "ingest-again"))
-    assert again == {"sample": sample.internal_id, "status": "accepted", "placed_on": ["dengue-denv1"]}
+    assert again == {"sample": sample.internal_id, "status": "accepted", "placed_on": ["dengue-denv1"], "full": []}
     assert session.scalar(select(func.count()).select_from(SamplePlacement)) == 1
 
     # Mất chỗ đặt (chẳng hạn build đổi) thì job gắn lại tìm ra đúng mẫu đã nộp, không đụng tới bản ghi GenBank
@@ -265,6 +268,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "build_id": first_build.id,
         "placed": 1,
         "unplaced": 0,
+        "skipped": 0,
     }
     # Mẫu đã có chỗ trên build này thì lần chạy sau không gắn lại.
     assert run_job(session, tmp_path / "place-again", "place_pending", {"dataset": "dengue-denv1"})["placed"] == 0
@@ -328,7 +332,9 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         queue.INTERACTIVE,
         "succeeded",
     )
-    assert placed_after_build == [{"dataset": "dengue-denv1", "build_id": second_build.id, "placed": 0, "unplaced": 0}]
+    assert placed_after_build == [
+        {"dataset": "dengue-denv1", "build_id": second_build.id, "placed": 0, "unplaced": 0, "skipped": 0}
+    ]
     # Một tuần sau vẫn không có gì để dựng lại: cây sẽ được dựng từ đúng những mẫu đó.
     assert enqueue_due_builds(session, tomorrow + dt.timedelta(days=7)) == []
     # Job kiểm tra của mẫu có chạy lại cũng không gắn tạm một mẫu đã là tip chính thức.
@@ -340,7 +346,13 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         )
         == 0
     )
-    assert client.get("/api/datasets/dengue-denv1/placements").json() == {"buildId": second_build.id, "items": []}
+    assert client.get("/api/datasets/dengue-denv1/placements").json() == {
+        "buildId": second_build.id,
+        "items": [],
+        "total": 0,
+        "limit": 500,
+        "offset": 0,
+    }
     described = service.describe(session, [sample.id])[0]
     assert (described["stage"], described["in_datasets"]) == (
         "in_tree",

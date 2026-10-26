@@ -79,6 +79,25 @@ export function placeTips(map: MapData, level: MapLevel, unit: Column | null, re
   return tips;
 }
 
+/**
+ * Địa bàn của từng mục từ mã tỉnh và mã vùng của nó, theo cùng luật với `placeTips`: tỉnh trước, vùng sau; -1 khi
+ * không xếp được. Dùng cho tip tạm, thứ không có mặt trong các cột của build.
+ */
+export function placeCodes(
+  map: MapData,
+  level: MapLevel,
+  units: readonly (string | null)[],
+  regions: readonly (string | null)[],
+): Int32Array {
+  const { units: ofUnit, regions: ofRegion } = lookup(map, level);
+  return Int32Array.from(units, (unit, k) => {
+    const byUnit = unit === null ? undefined : ofUnit.get(unit);
+    if (byUnit !== undefined) return byUnit;
+    const region = regions[k];
+    return (region === null || region === undefined ? undefined : ofRegion.get(region)) ?? -1;
+  });
+}
+
 /** Số tip của từng địa bàn: tất cả (`total`) và số còn hiện sau các bộ lọc (`visible`). */
 export function countAreas(
   areaOfTip: Int32Array,
@@ -147,4 +166,15 @@ export function defaultLevel(placed: Record<OpeningLevel, number>, home: number 
   const whole = home ?? most;
   const enough = OPENING_LEVELS.find((level) => whole > 0 && placed[level] * 2 >= whole);
   return enough ?? OPENING_LEVELS.find((level) => placed[level] === most)!;
+}
+
+/** Mặt nạ của bộ lọc theo địa bàn cho các mục có mã tỉnh, mã vùng (tip tạm), như `selectionMask` với tip của build. */
+export function codesSelectionMask(
+  map: MapData,
+  area: AreaFilter,
+  units: readonly (string | null)[],
+  regions: readonly (string | null)[],
+): Uint8Array {
+  const selected = area.codes.map((code) => map.levels[area.level].findIndex((candidate) => candidate.code === code));
+  return areaMask(placeCodes(map, area.level, units, regions), selected);
 }

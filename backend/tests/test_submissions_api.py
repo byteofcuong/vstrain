@@ -11,6 +11,7 @@ from sqlalchemy.orm import object_session
 
 from app.accounts import passwords
 from app.accounts import service as accounts
+from app.build.metadata import input_rows, table
 from app.build.pipeline import republish_build
 from app.build.publish import publish_build
 from app.build.selection import inputs_hash, select_samples
@@ -31,6 +32,7 @@ from app.models import (
     SampleSequence,
     Submission,
 )
+from app.pathogens.registry import PATHOGENS
 from app.submissions import placement, service
 from app.submissions.ingest import ingest_sample
 from app.submissions.validate import MAX_FASTA_CHARS
@@ -976,10 +978,16 @@ def test_a_sample_is_placed_only_on_the_genome_tree_of_its_serotype(
 
     placed = placement.place_sample(placing(session, tmp_path / "1", "place_pending", {"dataset": "x"}), sample.id)
 
-    assert (placed, tried) == (["dengue-denv1"], ["dengue-denv1"])
+    assert (placed.placed, placed.full, tried) == (["dengue-denv1"], [], ["dengue-denv1"])
     for slug in ("dengue-denv1-e", "dengue-all"):
         context = placing(session, tmp_path / slug, "place_pending", {"dataset": slug})
-        assert placement.place_pending(context) == {"dataset": slug, "build_id": None, "placed": 0, "unplaced": 0}
+        assert placement.place_pending(context) == {
+            "dataset": slug,
+            "build_id": None,
+            "placed": 0,
+            "unplaced": 0,
+            "skipped": 0,
+        }
     assert tried == ["dengue-denv1"]
 
 
@@ -1026,6 +1034,9 @@ def test_the_provisional_tips_of_a_dataset_are_public_and_carry_what_the_viewer_
     (tip,) = body["items"]
     placed_at = tip.pop("placedAt")
     assert dt.datetime.fromisoformat(placed_at).tzinfo is not None
+    # Thêm ở Phase 34; nội dung của `attributes` do test riêng kiểm.
+    assert tip.pop("regionCode") == sample.region_code
+    assert tip.pop("attributes")["unit"] == "vn63:ha-noi"
     assert tip == {
         "internalId": sample.internal_id,
         "displayName": "Hà_Nội/01/2024",
@@ -1097,9 +1108,156 @@ def test_only_accepted_samples_outside_the_current_build_are_provisional_tips(se
 def test_a_dataset_without_a_build_has_no_provisional_tips_and_an_unknown_one_is_not_found(session, client):
     make_dataset(session)
 
-    assert client.get("/api/datasets/dengue-denv1/placements").json() == {"buildId": None, "items": []}
+    assert client.get("/api/datasets/dengue-denv1/placements").json() == {
+        "buildId": None,
+        "items": [],
+        "total": 0,
+        "limit": 500,
+        "offset": 0,
+    }
     missing = client.get("/api/datasets/no-such-dataset/placements")
     assert (missing.status_code, missing.json()["error"]["code"]) == (404, "DATASET_NOT_FOUND")
+
+
+# Cột của workflow mà tip tạm biết giá trị: mọi ô của file metadata trừ mã mẫu và ngày (Phase 34).
+_NOT_COLUMNS = {"vs_id", "strain", "accession", "date"}
+
+
+def test_a_provisional_tip_carries_the_values_it_will_have_in_the_columns_of_the_build(session, client, lab, data_dir):
+    # Tip tạm phải lọc như nó sẽ lọc khi đã là tip chính thức: giá trị lấy từ đúng các ô mà build ghi cho mẫu.
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = submitted(session, client)
+    aligned(session, sample)
+    place(session, sample, build, clade="DENV1/I")
+
+    (tip,) = client.get("/api/datasets/dengue-denv1/placements").json()["items"]
+
+    assert tip["regionCode"] == sample.region_code is not None
+    attributes = tip["attributes"]
+    assert {key: attributes[key] for key in ("unit", "vn_region", "role", "clade")} == {
+        "unit": "vn63:ha-noi",
+        "vn_region": sample.region_code,
+        "role": "home",
+        "clade": "DENV1/I",
+    }
+    assert (attributes["country"], attributes["region"], attributes["serotype_genbank"]) == ("Vietnam", "Asia", "denv1")
+    # Người nộp gõ vật chủ "Homo sapiens", nhưng vật chủ không vào file của workflow: ở tip chính thức nó là thiếu.
+    assert sample.host == "Homo sapiens" and attributes["host"] is None
+    columns, cells = table(PATHOGENS["dengue"])
+    row = session.execute(input_rows().where(Sample.id == sample.id)).one()
+    written = dict(zip(columns, cells(row), strict=True))
+    assert {key: attributes[key] for key in written if key not in _NOT_COLUMNS} == {
+        key: value or None for key, value in written.items() if key not in _NOT_COLUMNS
+    }
+    assert not _NOT_COLUMNS & attributes.keys()
+
+    # Vai trò so nước của mẫu với nước nhà của dataset, như lúc chọn mẫu: ở dataset của nước khác mẫu là bối cảnh.
+    dataset.home_country = "Cambodia"
+    session.flush()
+    (tip,) = client.get("/api/datasets/dengue-denv1/placements").json()["items"]
+    assert tip["attributes"]["role"] == "context"
+
+
+def test_the_provisional_tips_come_in_pages_like_every_list(session, client, lab, data_dir):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    samples = [submitted(session, client) for _ in range(3)]
+    for sample in samples:
+        aligned(session, sample)
+        place(session, sample, build)
+
+    first = client.get("/api/datasets/dengue-denv1/placements?limit=2").json()
+    rest = client.get("/api/datasets/dengue-denv1/placements?limit=2&offset=2").json()
+
+    assert (first["total"], first["limit"], first["offset"], first["buildId"]) == (3, 2, 0, build.id)
+    assert (rest["total"], rest["offset"]) == (3, 2)
+    assert [tip["internalId"] for tip in first["items"] + rest["items"]] == [sample.internal_id for sample in samples]
+    for query in ("limit=0", "limit=501", "offset=-1"):
+        assert client.get(f"/api/datasets/dengue-denv1/placements?{query}").status_code == 422
+
+
+def test_after_a_build_the_newest_samples_are_placed_first_up_to_the_limit_of_the_build(
+    session, client, lab, data_dir, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "max_placements_per_build", 2)
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    samples = [submitted(session, client) for _ in range(3)]
+    for sample in samples:
+        aligned(session, sample)
+    fake_placing(monkeypatch, lambda dataset, sample: False)
+
+    result = placement.place_pending(placing(session, tmp_path, "place_pending", {"dataset": "dengue-denv1"}))
+
+    assert placed_samples(session, build) == [samples[1].id, samples[2].id]
+    assert (result["placed"], result["unplaced"], result["skipped"]) == (2, 0, 1)
+
+
+def test_the_limit_of_a_build_counts_the_provisional_tips_it_already_has_but_not_hidden_ones(
+    session, client, lab, data_dir, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "max_placements_per_build", 2)
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    shown, hidden = submitted(session, client), submitted(session, client)
+    for sample in (shown, hidden):
+        aligned(session, sample)
+        place(session, sample, build)
+    # Mẫu bị ẩn không là tip tạm (API không trả nó), nên không chiếm chỗ trong trần.
+    hidden.status = "hidden"
+    waiting = [submitted(session, client) for _ in range(2)]
+    for sample in waiting:
+        aligned(session, sample)
+    fake_placing(monkeypatch, lambda dataset, sample: False)
+
+    result = placement.place_pending(placing(session, tmp_path, "place_pending", {"dataset": "dengue-denv1"}))
+
+    assert placed_samples(session, build) == [shown.id, hidden.id, waiting[1].id]
+    assert (result["placed"], result["skipped"]) == (1, 1)
+
+
+def test_the_limit_of_a_build_does_not_count_a_sample_that_is_already_a_tip_of_it(
+    session, client, lab, data_dir, tmp_path, monkeypatch
+):
+    # Trần đếm đúng những tip tạm mà API trả về; API bỏ mẫu đã nằm trong build, dù nó còn một chỗ gắn trên build đó.
+    monkeypatch.setattr(settings, "max_placements_per_build", 1)
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    member = submitted(session, client)
+    aligned(session, member)
+    place(session, member, build)
+    session.add(BuildSample(build_id=build.id, sample_id=member.id, role="home"))
+    session.flush()
+    assert client.get("/api/datasets/dengue-denv1/placements").json()["total"] == 0
+    waiting = submitted(session, client)
+    aligned(session, waiting)
+    fake_placing(monkeypatch, lambda dataset, sample: False)
+
+    result = placement.place_pending(placing(session, tmp_path, "place_pending", {"dataset": "dengue-denv1"}))
+
+    assert placed_samples(session, build) == [member.id, waiting.id]
+    assert (result["placed"], result["skipped"]) == (1, 0)
+
+
+def test_a_new_sample_is_not_placed_on_a_build_that_already_holds_its_limit(
+    session, client, lab, data_dir, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "max_placements_per_build", 1)
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    earlier = submitted(session, client)
+    aligned(session, earlier)
+    place(session, earlier, build)
+    sample = submitted(session, client)
+    aligned(session, sample)
+    session.execute(update(Job).values(status="queued"))  # job kiểm tra của mẫu được chạy lại
+    fake_placing(monkeypatch, lambda dataset, sample: False)
+
+    result = ingest_sample(JobContext(session=session, job=queue.claim(session, "w1"), work_dir=tmp_path))
+
+    assert placed_samples(session, build) == [earlier.id]
+    assert (result["placed_on"], result["full"]) == ([], ["dengue-denv1"])
 
 
 # --- Admin ẩn mẫu ---

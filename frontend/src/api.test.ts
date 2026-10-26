@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, byPathogen, getMe, logIn, logOut, submitSample, type DatasetInfo } from "./api";
+import { ApiError, byPathogen, getMe, getPlacements, logIn, logOut, submitSample, type DatasetInfo } from "./api";
 
 const USER = { email: "lab@example.org", displayName: "Phòng xét nghiệm A", role: "submitter" };
 
@@ -134,5 +134,55 @@ describe("byPathogen", () => {
       ["sars-cov-2-vietnam"],
     ]);
     expect(byPathogen([])).toEqual([]);
+  });
+});
+
+describe("getPlacements", () => {
+  /**
+   * Máy chủ giả trả tip tạm theo trang; `buildOf(lần gọi)` là build hiện hành ở lần gọi đó. Mỗi build có tip tạm
+   * riêng (mã mẫu mang số build), nên một trang của build cũ lẫn vào kết quả thì lộ ra.
+   */
+  function pages(total: number, buildOf: (call: number) => number = () => 7) {
+    let call = 0;
+    const fetch = vi.fn(async (path: string) => {
+      const query = new URL(path, "http://127.0.0.1").searchParams;
+      const limit = Number(query.get("limit"));
+      const offset = Number(query.get("offset"));
+      const buildId = buildOf(call++);
+      const ids = Array.from({ length: total }, (_, index) => `S${buildId}${String(index).padStart(6, "0")}`);
+      const body = {
+        buildId,
+        items: ids.slice(offset, offset + limit).map((internalId) => ({ internalId })),
+        total,
+        limit,
+        offset,
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("reads every page, so a tree with more provisional tips than one page shows them all", async () => {
+    const fetch = pages(1201);
+
+    const placements = await getPlacements("dengue-denv1");
+
+    expect(placements.buildId).toBe(7);
+    expect(placements.items).toHaveLength(1201);
+    expect(new Set(placements.items.map((item) => item.internalId)).size).toBe(1201);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("starts again from the first page when the current build changes between two pages", async () => {
+    pages(700, (call) => (call === 0 ? 7 : 8));
+
+    const placements = await getPlacements("dengue-denv1");
+
+    expect(placements.buildId).toBe(8);
+    // Đúng mọi tip của build mới, theo thứ tự, mỗi tip một lần: không giữ trang nào đọc trước khi build đổi.
+    expect(placements.items.map((item) => item.internalId)).toEqual(
+      Array.from({ length: 700 }, (_, index) => `S8${String(index).padStart(6, "0")}`),
+    );
   });
 });

@@ -822,6 +822,19 @@ Sau P32, lọc và đổi màu ở cây 35.000 tip bận main thread 113–252 m
 
 **Điều cần biết:** giả thuyết của P32 (chậm vì `sort` và số lần `stroke`) sai chỗ: đo trước khi sửa mới thấy raster canvas chiếm phần lớn. Vẽ không đồng bộ làm lộ hai lỗi chỉ thấy khi chạy e2e (đọc pixel trước khi vẽ cảnh đang chờ; đếm khung hình cũ), sửa bằng cách đánh số cảnh. Chữ vẽ trên canvas khác ở pixel mép chữ so với P32 (Chromium khử răng cưa chữ trên `OffscreenCanvas` hơi khác); phần còn lại của ảnh trùng từng pixel.
 
+## Phase 34: tip tạm qua bộ lọc, lên bản đồ, nói rõ với người nộp
+
+Tới P33, hễ có một bộ lọc theo thuộc tính hay địa bàn là mọi tip tạm bị ẩn, và bản đồ chỉ đếm tip của build. Không đổi cách gắn tạm, cách chọn mẫu hay workflow. Đặc tả: `specs/SPEC-submission.md`, mục "Tip tạm qua bộ lọc và trên bản đồ (Phase 34)" (T1–T8).
+
+- [x] T34.1 `GET .../placements` trả `regionCode` và `attributes` (giá trị mẫu sẽ mang trong các cột của build, tính bằng chính hàm dòng metadata của build: `app/submissions/attributes.py`), phân trang `total`, `limit`, `offset`. Kiểm chứng: `tests/test_submissions_api.py`
+- [x] T34.2 Trần `VS_MAX_PLACEMENTS_PER_BUILD` (2.000) ở `ingest_sample` (`full`) và `place_pending` (mới nhất trước, `skipped`), đếm đúng tập tip tạm mà API trả về. Kiểm chứng: `tests/test_submissions_api.py`, `tests/test_ingest.py`
+- [x] T34.3 Viewer: `provisionalMask` lọc theo từng cột như `tipMask`, ẩn ở cột không biết giá trị và nêu tên cột đó; bộ lọc địa bàn từ mã tỉnh, mã vùng (`placeCodes`, `codesSelectionMask`); `getPlacements` đọc mọi trang. Kiểm chứng: `provisional.test.ts`, `placement.test.ts`, `api.test.ts`
+- [x] T34.4 Bản đồ đếm tip tạm đang hiện ở từng địa bàn và ở câu tóm tắt, ghi "trong đó N mẫu tạm"; "Mẫu của tôi" nói mẫu tạm chỉ có trên cây genome cùng serotype, và lý do thường gặp khi một lần dựng không giữ mẫu. Kiểm chứng: e2e `submission.spec.ts` (T7)
+
+**Kiểm chứng (2026-10-26, mã cuối):** pytest api 1.169 passed / 15 skipped, worker 1.184 passed; `ruff` sạch; `npm test` 555 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 87 passed; `npm run e2e:web` 95 passed. Mutation check: 33 chỗ sửa thử, 33 bị bắt (`do-dac/scripts/mutation/mutants_p34.py`; ba chỗ sống ở lượt đầu bị bắt sau khi thêm test). Ảnh: `do-dac/results/P34-tip-tam/`.
+
+**Điều cần biết:** câu tóm tắt của bản đồ lúc đầu chưa đếm tip tạm (ghi "4 trong 4" khi Miền Bắc ghi 5), phát hiện khi xem ảnh. Mọi cột của cây DENV1 là cột tip tạm biết giá trị, nên trường hợp "cột không biết" chỉ kiểm bằng vitest. Test e2e đổi bộ lọc phải tải lại trang và chờ tip tạm tải xong, không thì bước "ẩn" qua mà không kiểm gì.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

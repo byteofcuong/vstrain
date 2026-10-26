@@ -174,6 +174,7 @@ export function MySamplesPage() {
                       {t("viewOnTree", { title: where.title })}
                     </a>
                   ))}
+                  {item.stage === "placed" && <small className="placed-note">{t("placedNote")}</small>}
                   {item.droppedFrom.map((where) => (
                     <small key={`dropped-${where.dataset}`} className="dropped">
                       {t("droppedFromTree", { title: where.title })}

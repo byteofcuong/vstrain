@@ -10,7 +10,7 @@ import {
   type Account,
   type Genome,
 } from "./accounts.mjs";
-import { SLUG } from "./support";
+import { publishedFiles, SLUG } from "./support";
 
 /**
  * Luồng nộp mẫu trên stack thật: form, kiểm tra và gắn tạm bằng Nextclade ở worker, tip tạm trên cây, admin ẩn mẫu.
@@ -164,6 +164,8 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await expect(row).toContainText(genome.date);
   await expect(row).toContainText("Hà Nội");
   await expect(row).toContainText("DENV1");
+  // Người nộp biết mẫu tạm chỉ nằm trên cây genome cùng serotype (Phase 34).
+  await expect(row).toContainText("Mẫu tạm chỉ có trên cây genome cùng serotype.");
 
   const mine = await (await page.request.get("/api/submissions")).json();
   expect(mine.total).toBe(1);
@@ -194,7 +196,10 @@ test("a lab is told which tree left its sample out at the last build", async ({ 
     await logIn(page, lab);
     await page.goto("/#/mine");
     const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
-    await expect(row).toContainText(`Không vào cây ${title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này.`);
+    await expect(row).toContainText(`Không vào cây ${title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này`);
+    // Kèm lý do thường gặp, và mẫu đi đâu tiếp (Phase 34).
+    await expect(row).toContainText("thường ở bước lọc theo đồng hồ phân tử");
+    await expect(row).toContainText("Mẫu được gắn tạm lại vào cây mới");
   } finally {
     sql(`UPDATE sample SET meta = meta - 'dropped_from' WHERE internal_id = '${internalId}'`);
   }
@@ -242,6 +247,70 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   const again = await page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId);
   await page.mouse.click(again!.x, again!.y);
   await expect(page.getByRole("complementary", { name: "Mẫu tạm" }).getByRole("heading")).toContainText(SAMPLE_NAME);
+});
+
+test("the provisional sample filters as it will once it is in the tree, and counts on the map (T7)", async ({
+  page,
+}) => {
+  const listed = await (await page.request.get(`/api/datasets/${SLUG}/placements`)).json();
+  const tip = listed.items.find((item: { internalId: string }) => item.internalId === internalId);
+  expect(tip.attributes.unit).toBe("vn63:ha-noi");
+  const read = await publishedFiles(page.request);
+  const manifest = await read<{ columns: { key: string; file: { path: string } }[] }>("manifest.json");
+  const values = async (key: string) =>
+    (await read<{ values: string[] }>(manifest.columns.find((column) => column.key === key)!.file.path)).values;
+  const point = () => page.evaluate((id) => window.__vietstrain?.provisionalPoint(id) ?? null, internalId);
+  // Mỗi lần mở là một lần tải trang mới: đổi mỗi phần sau `#` thì trình duyệt không tải lại, và cây đã vẽ từ trước.
+  const open = async (query: string) => {
+    await page.goto("about:blank");
+    await page.goto(`/#/d/${SLUG}?${query}`);
+    await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0);
+    // `provisionalPoint` là `null` cả khi tip tạm chưa tải: chờ thanh bên có nhóm "Mẫu tạm" (đã tải) và bản đồ (bộ
+    // lọc địa bàn cần nó), để "ẩn" là ẩn thật.
+    await expect(page.getByRole("group", { name: "Mẫu tạm" })).toBeVisible();
+    await expect(page.locator(".map__svg")).toBeVisible();
+  };
+
+  // Lọc theo tỉnh của mẫu: tip tạm vẫn hiện; lọc theo một tỉnh khác thì không.
+  await open(`f_unit=${tip.attributes.unit}`);
+  await expect.poll(point).not.toBeNull();
+  const other = (await values("unit")).find((code) => code !== tip.attributes.unit);
+  expect(other, "the build has samples from another province").toBeDefined();
+  await open(`f_unit=${other}`);
+  await expect.poll(point).toBeNull();
+
+  // Bộ lọc địa bàn (bấm một tỉnh trên bản đồ) xếp tip tạm theo mã tỉnh của nó, như tip của build.
+  await open(`area=vn63:${encodeURIComponent(tip.attributes.unit)}`);
+  await expect.poll(point).not.toBeNull();
+  await open(`area=vn63:${encodeURIComponent(other!)}`);
+  await expect.poll(point).toBeNull();
+
+  // Vật chủ người nộp gõ không vào file của workflow: ở cột `host` mẫu là "thiếu", nên lọc theo một vật chủ thì nó
+  // không hiện, đúng như tip chính thức của nó ở lần dựng sau. Cột này biết giá trị, nên không có câu "chưa biết".
+  const [host] = await values("host");
+  await open(`f_host=${encodeURIComponent(host)}`);
+  await expect.poll(point).toBeNull();
+  await expect(page.getByTestId("provisional-hidden")).toHaveCount(0);
+
+  // Bản đồ đếm cả tip tạm đang hiện, và nói địa bàn nào có mẫu tạm. Tắt mẫu tạm thì số giảm đúng chừng đó.
+  await open(`f_unit=${tip.attributes.unit}`);
+  await expect(page.locator(".map__svg")).toBeVisible();
+  const shown = () =>
+    page
+      .locator(".map__area")
+      .evaluateAll((areas) => areas.reduce((sum, area) => sum + Number(area.getAttribute("data-shown")), 0));
+  const here = listed.items.filter(
+    (item: { attributes: Record<string, string | null> }) => item.attributes.unit === tip.attributes.unit,
+  ).length;
+  await expect.poll(() => page.locator('.map__area[aria-label*="mẫu tạm"]').count()).toBeGreaterThan(0);
+  const withProvisional = await shown();
+  // Câu tóm tắt của bản đồ đếm như các địa bàn: mọi mẫu đang hiện ở đây là mẫu Việt Nam xếp được, kể cả tip tạm.
+  const summary = page.locator(".map__summary");
+  await expect(summary).toContainText(`${withProvisional} trong ${withProvisional} mẫu Việt Nam`);
+  await page.getByRole("group", { name: "Mẫu tạm" }).getByText("Ẩn").click();
+  await expect.poll(shown).toBe(withProvisional - here);
+  await expect(summary).toContainText(`${withProvisional - here} trong ${withProvisional - here} mẫu Việt Nam`);
+  await expect(page.locator('.map__area[aria-label*="mẫu tạm"]')).toHaveCount(0);
 });
 
 test("an administrator hides the sample, which takes it off the tree, and can bring it back", async ({

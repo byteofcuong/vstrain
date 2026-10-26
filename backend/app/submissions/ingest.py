@@ -92,5 +92,8 @@ def ingest_sample(context: JobContext) -> dict[str, Any]:
     if sample.status == SampleStatus.RECEIVED.value:
         result.update(check_sample(context, sample, submission))
     result["status"] = sample.status
-    result["placed_on"] = place_sample(context, sample.id)
+    placed = place_sample(context, sample.id)
+    result["placed_on"] = placed.placed
+    # Dataset mà build hiện hành đã đủ trần mẫu tạm: mẫu chờ lần dựng kế tiếp ở đó.
+    result["full"] = placed.full
     return result

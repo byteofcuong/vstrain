@@ -35,7 +35,8 @@ interface Props {
   /** Dataset có cột địa bàn, tức là có bản đồ để bật, tắt. */
   mapAvailable: boolean;
   /** Các tip tạm của dataset: có bao nhiêu, có tải được không, và có đang bị bộ lọc che hết không. */
-  provisional: { failed: boolean; total: number; filteredOut: boolean; onRetry(): void };
+  /** `hiddenBy`: tiêu đề các cột đang lọc mà tip tạm không biết giá trị (tip tạm bị ẩn vì chúng). */
+  provisional: { failed: boolean; total: number; hiddenBy: string[]; onRetry(): void };
   /** Yêu cầu tải một cột (khi người xem chọn nó trong bảng lọc). */
   onNeedColumn(key: string): void;
   slug: string;
@@ -251,7 +252,11 @@ export function Sidebar({
                 {t("provisionalSummary", { count: provisional.total })}
               </p>
               <p className="hint">{t("provisionalNote")}</p>
-              {provisional.filteredOut && <p className="hint">{t("provisionalFiltered")}</p>}
+              {provisional.hiddenBy.length > 0 && (
+                <p className="hint" data-testid="provisional-hidden">
+                  {t("provisionalFiltered", { columns: provisional.hiddenBy.join(", ") })}
+                </p>
+              )}
             </>
           )}
         </section>

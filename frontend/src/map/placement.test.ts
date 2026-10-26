@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { parseColumn, type Column } from "../tree/columns";
-import { areaMask, countAreas, coverage, defaultLevel, homeMask, placeTips, selectionMask } from "./placement";
+import {
+  areaMask,
+  codesSelectionMask,
+  countAreas,
+  coverage,
+  defaultLevel,
+  homeMask,
+  placeCodes,
+  placeTips,
+  selectionMask,
+} from "./placement";
 import type { MapArea, MapData, MapLevel } from "./types";
 
 /**
@@ -120,6 +130,35 @@ describe("placeTips", () => {
     expect(Array.from(placeTips(map, "macro", units, null))).toEqual([1, -1]);
     expect(Array.from(placeTips(map, "macro", null, regions))).toEqual([1, 0]);
     expect(placeTips(map, "macro", null, null)).toHaveLength(0);
+  });
+});
+
+describe("placeCodes", () => {
+  // Tip tạm không có mặt trong các cột của build: địa bàn của nó tính thẳng từ mã tỉnh, mã vùng, theo cùng luật.
+  it("places codes exactly as placeTips places the same values held in columns, at every level", () => {
+    const units = ["vn63:tay", "vn34:giua", null, "vn63:nam", "vn63:khong-co", null, "vn34:dong"];
+    const regions = ["vnr:a", null, "vnr:b", null, null, "vnm:south", null];
+
+    for (const level of LEVELS) {
+      expect(Array.from(placeCodes(map, level, units, regions))).toEqual(
+        Array.from(placeTips(map, level, column("unit", units), column("region", regions))),
+      );
+    }
+  });
+
+  it("gives the same area filter for codes as selectionMask gives for columns", () => {
+    const units = ["vn63:tay", "vn34:giua", null, "vn63:nam"];
+    const regions = ["vnr:a", null, "vnr:b", null];
+    const filters = [
+      { level: "macro" as const, codes: ["vnm:north"] },
+      { level: "vn34" as const, codes: ["vn34:dong", "vn34:bien"] },
+    ];
+
+    for (const area of filters) {
+      expect(Array.from(codesSelectionMask(map, area, units, regions))).toEqual(
+        Array.from(selectionMask(map, area, column("unit", units), column("region", regions))),
+      );
+    }
   });
 });
 

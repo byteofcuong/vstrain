@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.build.align import RawSequence, is_nucleotide_text, raw_sequences
@@ -206,11 +206,38 @@ def _current_builds(context: JobContext, pathogen: str, lineage: str, slug: str 
     return list(context.session.execute(query).all())
 
 
-def place_sample(context: JobContext, sample_id: int) -> list[str]:
-    """Đặt một mẫu đã qua kiểm tra lên mọi dataset của lineage của nó; trả về slug các dataset đã đặt được.
+def provisional_count(session: Any, build: Build) -> int:
+    """Số mẫu tạm đang có trên `build`: mẫu đã nhận, có chỗ gắn trên build, chưa là tip chính thức của nó.
 
-    Dataset mà build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Một dataset làm lần gắn hỏng
-    không chặn các dataset sau nó; `PlacementFailed` được ném khi đã thử hết.
+    Đúng những mẫu mà `GET .../placements` trả về; trần `max_placements_per_build` đếm theo số này.
+    """
+    in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
+    return session.scalar(
+        select(func.count())
+        .select_from(SamplePlacement)
+        .join(Sample, Sample.id == SamplePlacement.sample_id)
+        .where(
+            SamplePlacement.build_id == build.id,
+            Sample.status == SampleStatus.ACCEPTED.value,
+            Sample.id.not_in(in_build),
+        )
+    )
+
+
+@dataclass(frozen=True)
+class PlacedOn:
+    """Kết quả gắn một mẫu vừa nộp: dataset đã gắn được, và dataset mà build hiện hành đã đủ trần mẫu tạm."""
+
+    placed: list[str]
+    full: list[str]
+
+
+def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
+    """Đặt một mẫu đã qua kiểm tra lên mọi dataset của lineage của nó.
+
+    Dataset mà build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Build đã đủ trần mẫu tạm cũng bỏ
+    qua: gắn thêm thì phải bỏ chỗ của một mẫu khác; mẫu vẫn vào lần dựng kế tiếp. Một dataset làm lần gắn hỏng không
+    chặn các dataset sau nó; `PlacementFailed` được ném khi đã thử hết.
     """
     session = context.session
     found = session.execute(
@@ -223,16 +250,20 @@ def place_sample(context: JobContext, sample_id: int) -> list[str]:
         )
     ).one_or_none()
     if found is None:
-        return []
+        return PlacedOn(placed=[], full=[])
     lineage = get_lineage(found.pathogen, found.lineage)
     (sample,) = raw_sequences(session, [sample_id])
 
     placed: list[str] = []
+    full: list[str] = []
     failures: list[str] = []
     attempted = 0
     for dataset, build in _current_builds(context, found.pathogen, found.lineage):
         slug = dataset.slug
         if session.get(BuildSample, (build.id, sample_id)) is not None:
+            continue
+        if provisional_count(session, build) >= settings.max_placements_per_build:
+            full.append(slug)
             continue
         attempted += 1
         try:
@@ -244,7 +275,7 @@ def place_sample(context: JobContext, sample_id: int) -> list[str]:
             failures.append(_failure(slug, error))
     if failures:
         raise PlacementFailed(attempted, failures)
-    return placed
+    return PlacedOn(placed=placed, full=full)
 
 
 def _failure(what: str, error: Exception) -> str:
@@ -260,6 +291,9 @@ def place_pending(context: JobContext) -> dict[str, Any]:
 
     Một mẫu làm lần gắn hỏng không chặn các mẫu sau nó: job này không tự chạy lại, nên dừng ở mẫu đó thì những mẫu
     đứng sau không bao giờ thành mẫu tạm. `PlacementFailed` được ném khi đã thử hết, để job vẫn được ghi là hỏng.
+
+    Build nhận nhiều nhất `max_placements_per_build` mẫu tạm; mẫu mới nhất được gắn trước (giám sát cần mẫu mới), mẫu
+    vượt trần không được gắn (`skipped`) và vẫn vào lần dựng kế tiếp như thường.
     """
     context.check_params("dataset")
     session = context.session
@@ -272,7 +306,7 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     lineage = pathogen.lineages.get(dataset.serotype) if pathogen and dataset.gene == GENOME else None
     current = _current_builds(context, dataset.pathogen, lineage.key, dataset.slug) if lineage else []
     if not current:
-        return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0}
+        return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0, "skipped": 0}
     _, build = current[0]
 
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
@@ -289,12 +323,14 @@ def place_pending(context: JobContext) -> dict[str, Any]:
             Sample.id.not_in(in_build),
             Sample.id.not_in(already),
         )
-        .order_by(Sample.id)
+        .order_by(Sample.id.desc())
     ).all()
+    room = max(0, settings.max_placements_per_build - provisional_count(session, build))
+    trying = waiting[:room]
 
     placed = 0
     failures: list[str] = []
-    for number, sample in enumerate(raw_sequences(session, waiting), start=1):
+    for number, sample in enumerate(raw_sequences(session, trying), start=1):
         # Mỗi mẫu một lần chạy: đặt cả lô thì Nextclade gắn các mẫu mới vào nhau, không còn là vị trí so với build.
         try:
             if place_on_build(context, lineage, dataset, build, sample, name=f"place-{number:04d}") is not None:
@@ -304,5 +340,11 @@ def place_pending(context: JobContext) -> dict[str, Any]:
             session.rollback()  # bỏ phần ghi dở của mẫu hỏng; các mẫu trước đã commit
             failures.append(_failure(sample.internal_id, error))
     if failures:
-        raise PlacementFailed(len(waiting), failures)
-    return {"dataset": dataset.slug, "build_id": build.id, "placed": placed, "unplaced": len(waiting) - placed}
+        raise PlacementFailed(len(trying), failures)
+    return {
+        "dataset": dataset.slug,
+        "build_id": build.id,
+        "placed": placed,
+        "unplaced": len(trying) - placed,
+        "skipped": len(waiting) - len(trying),
+    }

@@ -8,6 +8,7 @@ import {
   defaultLevel,
   HOME_COUNTRY,
   homeMask,
+  placeCodes,
   placeTips,
   type OpeningLevel,
 } from "../map/placement";
@@ -28,13 +29,33 @@ interface Props {
   region: Column | null;
   country: Column | null;
   tipVisible: Uint8Array;
+  /** Tip tạm đang được hiện trên cây (công tắc bật): mã tỉnh, mã vùng, và tip nào qua bộ lọc; `null` khi không có. */
+  provisional: ProvisionalPlaces | null;
+}
+
+export interface ProvisionalPlaces {
+  units: (string | null)[];
+  regions: (string | null)[];
+  visible: Uint8Array;
+  /** 1 là mẫu của nước nhà (như `home` của tip build). */
+  home: Uint8Array;
 }
 
 const GRAIN_OF: Record<OpeningLevel, MapGrain> = { vn34: "province", region: "region", macro: "macro" };
 const GRAIN_WORD = { macro: "byMacro", region: "byRegion", province: "byProvince" } as const;
 
 /** Bảng bản đồ: mẫu của Việt Nam theo miền, vùng hoặc tỉnh; bấm vào một địa bàn để lọc cây theo nó. */
-export function MapPanel({ state, onRetry, places, onRetryPlaces, unit, region, country, tipVisible }: Props) {
+export function MapPanel({
+  state,
+  onRetry,
+  places,
+  onRetryPlaces,
+  unit,
+  region,
+  country,
+  tipVisible,
+  provisional,
+}: Props) {
   const t = useT();
   const failed = state.status === "error" || places === "error";
 
@@ -59,17 +80,24 @@ export function MapPanel({ state, onRetry, places, onRetryPlaces, unit, region, 
       )}
       {!failed && (state.status !== "ready" || places !== "ready") && <p className="hint">{t("mapLoading")}</p>}
       {state.status === "ready" && places === "ready" && (
-        <Figure map={state.data} unit={unit} region={region} country={country} tipVisible={tipVisible} />
+        <Figure
+          map={state.data}
+          unit={unit}
+          region={region}
+          country={country}
+          tipVisible={tipVisible}
+          provisional={provisional}
+        />
       )}
     </section>
   );
 }
 
-interface FigureProps extends Pick<Props, "unit" | "region" | "country" | "tipVisible"> {
+interface FigureProps extends Pick<Props, "unit" | "region" | "country" | "tipVisible" | "provisional"> {
   map: MapData;
 }
 
-function Figure({ map, unit, region, country, tipVisible }: FigureProps) {
+function Figure({ map, unit, region, country, tipVisible, provisional }: FigureProps) {
   const t = useT();
   const lang = useUi((ui) => ui.lang);
   const chosenGrain = useUi((ui) => ui.mapGrain);
@@ -100,8 +128,33 @@ function Figure({ map, unit, region, country, tipVisible }: FigureProps) {
   const areas = map.levels[level];
 
   const areaOfTip = useMemo(() => placeTips(map, level, unit, region), [map, level, unit, region]);
-  const counts = useMemo(() => countAreas(areaOfTip, areas.length, tipVisible), [areaOfTip, areas.length, tipVisible]);
-  const placed = useMemo(() => coverage(areaOfTip, home, tipVisible), [areaOfTip, home, tipVisible]);
+  // Tip tạm đang hiện trên cây được đếm cùng tip của build: số và màu của mỗi địa bàn gồm cả chúng.
+  const provisionalAreas = useMemo(
+    () => (provisional ? placeCodes(map, level, provisional.units, provisional.regions) : null),
+    [map, level, provisional],
+  );
+  const provisionalCounts = useMemo(
+    () => (provisional && provisionalAreas ? countAreas(provisionalAreas, areas.length, provisional.visible) : null),
+    [provisional, provisionalAreas, areas.length],
+  );
+  const counts = useMemo(() => {
+    const built = countAreas(areaOfTip, areas.length, tipVisible);
+    if (!provisionalCounts) return built;
+    return {
+      total: built.total.map((count, index) => count + provisionalCounts.total[index]),
+      visible: built.visible.map((count, index) => count + provisionalCounts.visible[index]),
+    };
+  }, [areaOfTip, areas.length, tipVisible, provisionalCounts]);
+  // Câu tóm tắt đếm như các địa bàn: gồm cả tip tạm đang hiện.
+  const placed = useMemo(() => {
+    const built = coverage(areaOfTip, home, tipVisible);
+    if (!provisional || !provisionalAreas) return built;
+    const extra = coverage(provisionalAreas, home && provisional.home, provisional.visible);
+    return {
+      home: built.home === null ? null : built.home + (extra.home ?? 0),
+      placed: built.placed + extra.placed,
+    };
+  }, [areaOfTip, home, tipVisible, provisional, provisionalAreas]);
   const selected = areaFilter?.level === level ? areaFilter.codes : [];
   // Bộ lọc đặt ở một cấp khác (chọn một miền rồi xem theo tỉnh): các địa bàn của nó không có hình ở cấp này.
   const context =
@@ -111,15 +164,21 @@ function Figure({ map, unit, region, country, tipVisible }: FigureProps) {
 
   const words = { level: t(GRAIN_WORD[grain]) };
   const name = (index: number) => areas[index][lang];
+  /** ", trong đó 2 tạm" khi trong số mẫu đang hiện của địa bàn có tip tạm. */
+  const provisionalNote = (index: number) => {
+    const shown = provisionalCounts?.visible[index] ?? 0;
+    return shown > 0 ? t("areaProvisional", { count: shown }) : "";
+  };
   /** "12 mẫu", hoặc "3 trong 12 mẫu" khi bộ lọc đang giấu bớt. */
   const amount = (index: number) =>
-    counts.visible[index] === counts.total[index]
+    (counts.visible[index] === counts.total[index]
       ? t("samplesCount", { count: counts.total[index] })
-      : t("samplesCountOf", { shown: counts.visible[index], count: counts.total[index] });
+      : t("samplesCountOf", { shown: counts.visible[index], count: counts.total[index] })) + provisionalNote(index);
   const describe = (index: number) =>
-    counts.visible[index] === counts.total[index]
+    (counts.visible[index] === counts.total[index]
       ? t("areaSamples", { name: name(index), count: counts.total[index] })
-      : t("areaSamplesOf", { name: name(index), shown: counts.visible[index], count: counts.total[index] });
+      : t("areaSamplesOf", { name: name(index), shown: counts.visible[index], count: counts.total[index] })) +
+    provisionalNote(index);
   const onKey = (event: KeyboardEvent, code: string) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();

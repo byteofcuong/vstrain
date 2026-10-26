@@ -19,7 +19,9 @@ from app.build.publish import builds_root
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
 from app.models import AppUser, Build, BuildSample, DatasetDef, Sample, SamplePlacement, SampleStatus, UserRole
+from app.pathogens.registry import PATHOGENS
 from app.submissions import service
+from app.submissions.attributes import provisional_attributes
 from app.submissions.validate import MAX_FASTA_CHARS, InvalidSubmission
 
 router = APIRouter(prefix="/api/submissions", tags=["submissions"])
@@ -113,6 +115,7 @@ class ProvisionalTip(ApiModel):
     date_min: dt.date | None
     date_max: dt.date | None
     unit_code: str | None
+    region_code: str | None
     host: str | None
     parent_node: str
     branch_node: str | None
@@ -124,11 +127,17 @@ class ProvisionalTip(ApiModel):
     private_mutations: int
     clade: str | None
     placed_at: dt.datetime
+    # Giá trị mẫu sẽ mang trong các cột của bản publish khi đã là tip chính thức (`attributes.py`): khoá là tên cột như
+    # trong manifest, `None` là "thiếu"; cột không có khoá là cột mà hệ thống không biết giá trị.
+    attributes: dict[str, str | None]
 
 
 class PlacementList(ApiModel):
     build_id: int | None  # build mà các tên node thuộc về; `None` khi dataset chưa có build nào
     items: list[ProvisionalTip]
+    total: int
+    limit: int
+    offset: int
 
 
 @functools.lru_cache(maxsize=8)
@@ -251,17 +260,23 @@ def correct_submission(internal_id: str, body: CorrectionIn, user: CurrentUser, 
 
 
 @placements_router.get("/{slug}/placements")
-def list_placements(slug: str, session: SessionDep) -> PlacementList:
+def list_placements(
+    slug: str,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PlacementList:
     """Các tip tạm của một dataset: mẫu đã qua kiểm tra, chưa nằm trong build hiện hành, đã được gắn vào cây của nó.
 
-    Công khai như chính dataset. Tên node chỉ có nghĩa với build có mã `buildId`.
+    Công khai như chính dataset. Tên node chỉ có nghĩa với build có mã `buildId`. Phân trang như mọi danh sách; số tip
+    tạm của một build có trần (`max_placements_per_build`), nên đọc cả danh sách rồi cắt trang vẫn rẻ.
     """
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none()
     if dataset is None:
         raise ApiError(404, "DATASET_NOT_FOUND", f"No dataset with slug {slug[:60]}")
     build = session.scalars(select(Build).where(Build.dataset_id == dataset.id, Build.is_current)).one_or_none()
     if build is None or build.path is None:
-        return PlacementList(build_id=None, items=[])
+        return PlacementList(build_id=None, items=[], total=0, limit=limit, offset=offset)
     build_id = build.id
     index_of = _node_indices(builds_root() / build.path / "tree.json")
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build_id)
@@ -275,6 +290,19 @@ def list_placements(slug: str, session: SessionDep) -> PlacementList:
         )
         .order_by(Sample.id)
     ).all()
+    # Chỗ đặt trỏ tới node mà bản publish này không có (không nên xảy ra) thì viewer không vẽ được: bỏ qua.
+    drawable = [
+        (sample, placement)
+        for sample, placement in rows
+        if placement.parent_node in index_of and (placement.branch_node is None or placement.branch_node in index_of)
+    ]
+    page = drawable[offset : offset + limit]
+    pathogen = PATHOGENS.get(dataset.pathogen)
+    attributes = (
+        provisional_attributes(session, dataset, pathogen, [(sample, placement.clade) for sample, placement in page])
+        if pathogen
+        else {}
+    )
     items = [
         ProvisionalTip(
             internal_id=sample.internal_id,
@@ -283,6 +311,7 @@ def list_placements(slug: str, session: SessionDep) -> PlacementList:
             date_min=sample.date_min,
             date_max=sample.date_max,
             unit_code=sample.admin_unit_code,
+            region_code=sample.region_code,
             host=sample.host,
             parent_node=placement.parent_node,
             branch_node=placement.branch_node,
@@ -293,12 +322,11 @@ def list_placements(slug: str, session: SessionDep) -> PlacementList:
             private_mutations=placement.private_mutations,
             clade=placement.clade,
             placed_at=placement.placed_at,
+            attributes=attributes.get(sample.id, {}),
         )
-        for sample, placement in rows
-        # Chỗ đặt trỏ tới node mà bản publish này không có (không nên xảy ra) thì viewer không vẽ được: bỏ qua.
-        if placement.parent_node in index_of and (placement.branch_node is None or placement.branch_node in index_of)
+        for sample, placement in page
     ]
-    return PlacementList(build_id=build_id, items=items)
+    return PlacementList(build_id=build_id, items=items, total=len(drawable), limit=limit, offset=offset)
 
 
 def _set_visibility(session: Session, admin: AppUser, internal_id: str, *, hide: bool) -> None:

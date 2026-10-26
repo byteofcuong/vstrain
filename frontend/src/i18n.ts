@@ -344,6 +344,7 @@ const MESSAGES = {
   areaEmpty: { vi: "Không có mẫu", en: "No samples" },
   samplesCount: { vi: "{count} mẫu", en: "{count} samples" },
   samplesCountOf: { vi: "{shown} trong {count} mẫu", en: "{shown} of {count} samples" },
+  areaProvisional: { vi: ", trong đó {count} mẫu tạm", en: ", of which {count} provisional" },
   mapScale: { vi: "Số mẫu đang hiện", en: "Samples shown" },
   mapList: { vi: "Địa bàn có mẫu", en: "Areas with samples" },
   mapListHint: {
@@ -539,8 +540,12 @@ const MESSAGES = {
   serotype: { vi: "Serotype", en: "Serotype" },
   viewOnTree: { vi: "Xem trên cây {title}", en: "See on the tree {title}" },
   droppedFromTree: {
-    vi: "Không vào cây {title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này.",
-    en: "Not in the tree {title} at the last build: the workflow filtered this sample out.",
+    vi: "Không vào cây {title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này, thường ở bước lọc theo đồng hồ phân tử (mẫu lệch xa đường thời gian của cây). Mẫu được gắn tạm lại vào cây mới và được xét lại ở lần dựng sau.",
+    en: "Not in the tree {title} at the last build: the workflow filtered this sample out, usually at the molecular clock filter (the sample is far off the tree's timeline). It is attached provisionally to the new tree and considered again at the next build.",
+  },
+  placedNote: {
+    vi: "Mẫu tạm chỉ có trên cây genome cùng serotype. Các cây khác của dengue có mẫu này sau lần dựng kế tiếp, nếu nó được chọn.",
+    en: "A provisional sample is only on the genome tree of its serotype. The other dengue trees include it after the next build, if it is selected.",
   },
   correctSample: { vi: "Sửa", en: "Correct" },
   editSample: { vi: "Sửa thông tin mẫu", en: "Correct a sample" },
@@ -593,8 +598,8 @@ const MESSAGES = {
     en: "Each provisional sample is attached to the branch nearest to it and drawn as a hollow diamond on a dashed line. On the time axis it sits at the collection date its lab declared. Its official position comes with the next tree build.",
   },
   provisionalFiltered: {
-    vi: "Mẫu tạm không hiện khi đang lọc theo thuộc tính hoặc địa bàn.",
-    en: "Provisional samples are not shown while an attribute or area filter is on.",
+    vi: "Mẫu tạm không hiện khi đang lọc theo {columns}: chưa biết giá trị của mẫu tạm ở đó trước lần dựng cây kế tiếp.",
+    en: "Provisional samples are not shown while filtering by {columns}: their values there are not known before the next tree build.",
   },
   provisionalFailed: { vi: "Không tải được các mẫu tạm.", en: "Could not load the provisional samples." },
   provisionalSample: { vi: "Mẫu tạm", en: "Provisional sample" },

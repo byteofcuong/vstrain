@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_FILTERS } from "./filter";
+import { parseColumn, type Column } from "./columns";
+import { MISSING, NO_FILTERS } from "./filter";
 import { smallTree } from "./fixtures";
 import { computePositions } from "./layout";
 import { parseTree } from "./parse";
@@ -12,6 +13,7 @@ import {
   provisionalAt,
   provisionalExtent,
   provisionalMask,
+  unknownFilterColumns,
   type MarkerSurface,
   type ProvisionalLayer,
   type ProvisionalTip,
@@ -28,6 +30,7 @@ function tip(changes: Partial<ProvisionalTip> = {}): ProvisionalTip {
     dateMin: "2021-01-01",
     dateMax: "2021-12-31",
     unitCode: "vn63:ha-noi",
+    regionCode: "vnr:red-river",
     host: "Homo sapiens",
     parentIndex: 1,
     branchIndex: 3,
@@ -35,6 +38,8 @@ function tip(changes: Partial<ProvisionalTip> = {}): ProvisionalTip {
     div: 0.03,
     privateMutations: 4,
     clade: "DENV1/I",
+    // Như API trả: giá trị mẫu sẽ mang trong các cột của build; vật chủ người nộp gõ không vào cột `host`.
+    attributes: { unit: "vn63:ha-noi", vn_region: "vnr:red-river", country: "Vietnam", host: null, clade: "DENV1/I" },
     ...changes,
   };
 }
@@ -202,13 +207,15 @@ describe("provisionalMask", () => {
     tip({ dateMin: null, dateMax: null }),
   ]);
 
+  const none = new Map<string, Column>();
+
   it("shows every tip when nothing is filtered", () => {
-    expect(Array.from(provisionalMask(attached, NO_FILTERS))).toEqual([1, 1, 1]);
+    expect(Array.from(provisionalMask(attached, NO_FILTERS, none, null))).toEqual([1, 1, 1]);
   });
 
   it("applies the date filter to the date each tip declared, both ends included", () => {
     const dates = (dateFrom: string | null, dateTo: string | null) =>
-      Array.from(provisionalMask(attached, { ...NO_FILTERS, dateFrom, dateTo }));
+      Array.from(provisionalMask(attached, { ...NO_FILTERS, dateFrom, dateTo }, none, null));
 
     expect(dates("2021-03-10", "2021-03-10")).toEqual([1, 0, 0]);
     expect(dates("2021-03-11", null)).toEqual([0, 1, 0]);
@@ -216,11 +223,45 @@ describe("provisionalMask", () => {
     expect(dates("2020-01-01", "2023-07-01")).toEqual([1, 1, 0]);
   });
 
-  it("hides every tip while a filter is on that reads columns the tips are not part of", () => {
-    expect(Array.from(provisionalMask(attached, { ...NO_FILTERS, values: { host: [0] } }))).toEqual([0, 0, 0]);
-    expect(
-      Array.from(provisionalMask(attached, { ...NO_FILTERS, area: { level: "macro", codes: ["vnm:north"] } })),
-    ).toEqual([0, 0, 0]);
+  // Bốn tip tạm: ở Hà Nội, ở Đà Nẵng, không rõ tỉnh, và ở một tỉnh mà không mẫu nào của build có.
+  const four = attachProvisional(
+    tree,
+    ["vn63:ha-noi", "vn63:da-nang", null, "vn63:hue"].map((unit) => tip({ attributes: { unit, country: "Vietnam" } })),
+  );
+  // Cột của build: Đà Nẵng là mã 0, Hà Nội là mã 1.
+  const unit = parseColumn(
+    { key: "unit", scope: "tip", values: ["vn63:da-nang", "vn63:ha-noi"], codes: [0, 1, 1, -1, 0] },
+    tree,
+  );
+  const genotype = parseColumn({ key: "genotype", scope: "tip", values: ["1I"], codes: [0, 0, 0, 0, 0] }, tree);
+  const columns = new Map([
+    ["unit", unit],
+    ["genotype", genotype],
+  ]);
+  const mask = (values: Record<string, number[]>, inArea: Uint8Array | null = null) =>
+    Array.from(provisionalMask(four, { ...NO_FILTERS, values }, columns, inArea));
+
+  it("filters a tip on a column whose value it knows, like a tip of the build", () => {
+    expect(mask({ unit: [1] })).toEqual([1, 0, 0, 0]);
+    expect(mask({ unit: [0, 1] })).toEqual([1, 1, 0, 0]);
+    // "Thiếu" là một giá trị lọc được, như ở `tipMask`; tỉnh không có trong cột của build không khớp giá trị nào.
+    expect(mask({ unit: [MISSING] })).toEqual([0, 0, 1, 0]);
+    expect(mask({ unit: [] })).toEqual([1, 1, 1, 1]);
+  });
+
+  it("hides a tip while a column is filtered whose value it does not know", () => {
+    expect(mask({ genotype: [0] })).toEqual([0, 0, 0, 0]);
+    expect(unknownFilterColumns(four, { ...NO_FILTERS, values: { genotype: [0], unit: [1] } })).toEqual(["genotype"]);
+    expect(unknownFilterColumns(four, { ...NO_FILTERS, values: { genotype: [], unit: [1] } })).toEqual([]);
+  });
+
+  it("does not filter on a column that has not been loaded yet, as for tips of the build", () => {
+    expect(mask({ clade: [0] })).toEqual([1, 1, 1, 1]);
+  });
+
+  it("keeps only the tips inside the selected areas", () => {
+    expect(mask({}, Uint8Array.of(0, 1, 0, 1))).toEqual([0, 1, 0, 1]);
+    expect(mask({ unit: [0, 1] }, Uint8Array.of(0, 1, 0, 1))).toEqual([0, 1, 0, 0]);
   });
 });
 

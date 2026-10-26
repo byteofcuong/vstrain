@@ -1,5 +1,6 @@
+import type { Column } from "./columns";
 import { dayRange, decimalYear } from "./dates";
-import { hasFilters, type Filters } from "./filter";
+import { MISSING, type Filters } from "./filter";
 import type { Axis, Layout, Positions } from "./layout";
 import type { Tree } from "./parse";
 import type { View } from "./view";
@@ -19,7 +20,13 @@ export interface ProvisionalTip {
   dateMin: string | null;
   dateMax: string | null;
   unitCode: string | null;
+  regionCode: string | null;
   host: string | null;
+  /**
+   * Giá trị mẫu sẽ mang trong các cột của build khi đã là tip chính thức, theo tên cột của manifest; `null` là thiếu.
+   * Cột không có khoá ở đây là cột mà hệ thống không biết giá trị (`app/submissions/attributes.py`).
+   */
+  attributes: Record<string, string | null>;
   /** Node gần nhất phía trên mẫu mà cây có (chỉ số trong các mảng của cây). */
   parentIndex: number;
   /** Node mà cành dẫn tới nó bị chẻ ra để gắn mẫu; `null` khi mẫu treo thẳng vào `parentIndex`. */
@@ -94,19 +101,58 @@ export function provisionalExtent(provisional: Provisional | null, axis: Axis): 
   return min <= max ? [min, max] : null;
 }
 
+/** Mã của một giá trị không có trong cột của build: không khớp giá trị nào được chọn (kể cả "thiếu"). */
+const NO_MATCH = -2;
+
+/** Các bộ lọc theo cột đang có giá trị được chọn. */
+const activeFilters = (filters: Filters) => Object.entries(filters.values).filter(([, codes]) => codes.length > 0);
+
 /**
- * Tip tạm nào qua bộ lọc. Bộ lọc theo ngày xét ngày lấy mẫu của chính tip. Các bộ lọc khác (thuộc tính, địa bàn)
- * đọc các cột của build, mà tip tạm không có mặt trong đó: khi một bộ lọc như vậy đang bật thì tip tạm không
- * được hiện, thay vì hiện một mẫu mà ta không biết có khớp bộ lọc hay không.
+ * Các cột đang lọc mà tip tạm không biết giá trị: ở các cột đó tip tạm bị ẩn. Mọi tip tạm có cùng tập cột (API
+ * dựng chúng theo cùng một cách), nên xét một cột cho một tip là đủ, nhưng xét hết thì không phụ thuộc điều đó.
  */
-export function provisionalMask(provisional: Provisional, filters: Filters): Uint8Array {
+export function unknownFilterColumns(provisional: Provisional, filters: Filters): string[] {
+  return activeFilters(filters)
+    .map(([key]) => key)
+    .filter((key) => provisional.tips.some((tip) => !(key in tip.attributes)));
+}
+
+/**
+ * Tip tạm nào qua bộ lọc, theo đúng cách tip của build qua bộ lọc (`tipMask`), để tip tạm lọc như nó sẽ lọc khi đã
+ * là tip chính thức:
+ * - bộ lọc ngày xét ngày lấy mẫu người nộp khai;
+ * - bộ lọc theo một cột mà tip biết giá trị (`attributes`): như ở `tipMask`, `null` là mã "thiếu", giá trị không có
+ *   trong cột của build thì không khớp giá trị nào; cột chưa tải thì chưa lọc, như với tip của build;
+ * - bộ lọc theo một cột mà tip không biết giá trị: tip không hiện, thay vì hiện một mẫu mà ta không biết có khớp không;
+ * - `inArea` (bộ lọc địa bàn, tính từ mã tỉnh, mã vùng của tip): 1 là nằm trong địa bàn đã chọn; `null` khi không lọc.
+ */
+export function provisionalMask(
+  provisional: Provisional,
+  filters: Filters,
+  columns: ReadonlyMap<string, Column>,
+  inArea: Uint8Array | null,
+): Uint8Array {
   const mask = new Uint8Array(provisional.tips.length);
-  if (hasFilters({ ...filters, dateFrom: null, dateTo: null })) return mask;
   const [from, before] = dayRange(filters.dateFrom, filters.dateTo);
   const dated = filters.dateFrom !== null || filters.dateTo !== null;
+  const active = activeFilters(filters).flatMap(([key, codes]) => {
+    const column = columns.get(key);
+    return column ? [{ key, column, allowed: new Set(codes) }] : [];
+  });
   for (let i = 0; i < mask.length; i++) {
     const date = provisional.date[i];
-    mask[i] = dated ? (date >= from && date < before ? 1 : 0) : 1;
+    if (dated && !(date >= from && date < before)) continue;
+    if (inArea && !inArea[i]) continue;
+    const { attributes } = provisional.tips[i];
+    const passes = active.every(({ key, column, allowed }) => {
+      if (!(key in attributes)) return false;
+      const value = attributes[key];
+      if (value === null) return allowed.has(MISSING);
+      // `indexOf` trả -1 khi không thấy, trùng mã "thiếu": giá trị lạ phải thành mã không khớp gì.
+      const code = column.values.indexOf(value);
+      return allowed.has(code < 0 ? NO_MATCH : code);
+    });
+    mask[i] = passes ? 1 : 0;
   }
   return mask;
 }

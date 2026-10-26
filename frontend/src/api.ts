@@ -252,8 +252,38 @@ export interface Placements {
   items: (ProvisionalTip & { placedAt: string })[];
 }
 
-export function getPlacements(slug: string, signal?: AbortSignal): Promise<Placements> {
-  return get<Placements>(`/api/datasets/${encodeURIComponent(slug)}/placements`, signal);
+interface PlacementPage extends Placements {
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** Số tip tạm mỗi trang: trần của mọi endpoint danh sách. */
+const PLACEMENT_PAGE = 500;
+/** Số trang đọc nhiều nhất cho một lần tải; số tip tạm của một build có trần (2.000), nên mức này rất rộng. */
+const MAX_PLACEMENT_PAGES = 40;
+
+/**
+ * Mọi tip tạm của một dataset, đọc qua các trang. Build hiện hành đổi giữa hai trang thì chỉ số node của các trang đã
+ * đọc không còn đúng với cây mới: đọc lại từ trang đầu.
+ */
+export async function getPlacements(slug: string, signal?: AbortSignal): Promise<Placements> {
+  const base = `/api/datasets/${encodeURIComponent(slug)}/placements?limit=${PLACEMENT_PAGE}`;
+  let items: Placements["items"] = [];
+  let buildId: number | null = null;
+  for (let page = 0; page < MAX_PLACEMENT_PAGES; page++) {
+    const answer = await get<PlacementPage>(`${base}&offset=${items.length}`, signal);
+    if (items.length > 0 && answer.buildId !== buildId) {
+      // Trang này là giữa danh sách của build mới: bỏ hết, đọc lại từ đầu.
+      items = [];
+      buildId = answer.buildId;
+      continue;
+    }
+    buildId = answer.buildId;
+    items = items.concat(answer.items);
+    if (answer.items.length === 0 || items.length >= answer.total) return { buildId, items };
+  }
+  throw new ApiError(0, "TOO_MANY_PAGES", "The provisional tips did not settle on one build");
 }
 
 /** Ẩn hoặc hiện lại một mẫu (chỉ admin). */

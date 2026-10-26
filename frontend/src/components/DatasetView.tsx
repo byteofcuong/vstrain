@@ -5,17 +5,17 @@ import type { Manifest } from "../data/load";
 import { DatasetSession } from "../data/session";
 import { AUTHORS_KEY } from "./FilterPanel";
 import { useMapData } from "../map/load";
-import { HOME_COUNTRY, homeMask, selectionMask } from "../map/placement";
+import { codesSelectionMask, HOME_COUNTRY, homeMask, selectionMask } from "../map/placement";
 import { useT, useUi } from "../state/store";
 import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
 import { colorize } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
-import { countSet, hasFilters, intersect, tipMask } from "../tree/filter";
+import { countSet, intersect, tipMask } from "../tree/filter";
 import { genotypeColumn, genotypeKey, parseGenotypeKey } from "../tree/genotype";
 import type { DetailContext } from "../tree/nodeDetail";
 import type { Tree } from "../tree/parse";
-import { attachProvisional, provisionalMask } from "../tree/provisional";
+import { attachProvisional, provisionalMask, unknownFilterColumns } from "../tree/provisional";
 import { EntropyPanel } from "./EntropyPanel";
 import { FrequencyPanel, type FrequencyCategories } from "./FrequencyPanel";
 import { rangeLabel } from "./Legend";
@@ -404,10 +404,37 @@ function OpenDataset({
     const attached = attachProvisional(tree, placements.items);
     return attached.tips.length > 0 ? attached : null;
   }, [tree, manifest, placements]);
+  // Bộ lọc địa bàn cho tip tạm: xếp từ mã tỉnh, mã vùng của chúng, cùng luật và cùng lúc với tip của build (bản đồ
+  // và danh mục địa bàn đã tải xong; trước đó tip của build cũng chưa bị lọc theo địa bàn).
+  const provisionalInArea = useMemo(() => {
+    if (!provisional || !filters.area || !map.data || placesState !== "ready") return null;
+    const units = provisional.tips.map((tip) => tip.unitCode);
+    const regions = provisional.tips.map((tip) => tip.regionCode);
+    return codesSelectionMask(map.data, filters.area, units, regions);
+  }, [provisional, filters.area, map.data, placesState]);
   const provisionalVisible = useMemo(() => {
     if (!provisional) return null;
-    return showProvisional ? provisionalMask(provisional, filters) : new Uint8Array(provisional.tips.length);
-  }, [provisional, showProvisional, filters]);
+    return showProvisional
+      ? provisionalMask(provisional, filters, columns, provisionalInArea)
+      : new Uint8Array(provisional.tips.length);
+  }, [provisional, showProvisional, filters, columns, provisionalInArea]);
+  const provisionalHiddenBy = useMemo(
+    () => (provisional ? unknownFilterColumns(provisional, filters) : []),
+    [provisional, filters],
+  );
+  // Bản đồ đếm tip tạm chỉ khi chúng đang được hiện trên cây (công tắc ở thanh bên).
+  const mapProvisional = useMemo(
+    () =>
+      provisional && provisionalVisible && showProvisional
+        ? {
+            units: provisional.tips.map((tip) => tip.unitCode),
+            regions: provisional.tips.map((tip) => tip.regionCode),
+            visible: provisionalVisible,
+            home: Uint8Array.from(provisional.tips, (tip) => (tip.attributes.country === HOME_COUNTRY ? 1 : 0)),
+          }
+        : null,
+    [provisional, provisionalVisible, showProvisional],
+  );
   const provisionalIndex = provisional
     ? provisional.tips.findIndex((one) => one.internalId === selectedProvisional)
     : -1;
@@ -471,7 +498,9 @@ function OpenDataset({
           provisional={{
             failed: placements.state === "error",
             total: provisional?.tips.length ?? 0,
-            filteredOut: provisional !== null && hasFilters({ ...filters, dateFrom: null, dateTo: null }),
+            hiddenBy: provisionalHiddenBy.map(
+              (key) => manifest.columns.find((column) => column.key === key)?.title[lang] ?? key,
+            ),
             onRetry: onReloadPlacements,
           }}
           onNeedColumn={needColumn}
@@ -559,6 +588,7 @@ function OpenDataset({
                 region={regionColumn}
                 country={countryColumn}
                 tipVisible={tipVisible}
+                provisional={mapProvisional}
               />
             )}
             {frequenciesOpen && (
