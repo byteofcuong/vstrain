@@ -21,7 +21,7 @@ from app.samples.importer import import_genbank
 from app.submissions.placement import tree_reference
 from tests.publish_check import check_publication
 from tests.support import add_sample, make_build
-from tests.test_build_selection import add_genome, add_sequence, add_submitted
+from tests.test_build_selection import add_genome, add_sequence, add_submitted, ncov_genome
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DENV1 = get_pathogen("dengue").lineages["denv1"]
@@ -75,8 +75,11 @@ def test_a_tree_the_workflow_cannot_make_fails_before_anything_is_recorded(sessi
 BENCHMARK = "s\th:m:s\tmax_rss\tmax_vms\tmax_uss\tmax_pss\tio_in\tio_out\tmean_load\tcpu_time\n"
 
 
-def fake_snakemake(monkeypatch, *, drop: set[str] = frozenset(), seen: list | None = None):
-    """Thay `run_tool`: đọc đầu vào như workflow, ghi cây hình sao gồm mọi mẫu trừ `drop`, tần suất và benchmark."""
+def fake_snakemake(
+    monkeypatch, *, drop: set[str] = frozenset(), seen: list | None = None, root_sequence: dict | None = None
+):
+    """Thay `run_tool`: đọc đầu vào như workflow, ghi cây hình sao gồm mọi mẫu trừ `drop`, tần suất và benchmark;
+    `root_sequence`: ghi chuỗi gốc ra file riêng cạnh cây, như workflow ncov."""
 
     def run_tool(
         argv,
@@ -108,6 +111,9 @@ def fake_snakemake(monkeypatch, *, drop: set[str] = frozenset(), seen: list | No
         (cwd / tree_target).write_text(json.dumps({"version": "v2", "meta": {}, "tree": tree}), encoding="utf-8")
         frequencies = {"pivots": [2019.0], **{name: {"frequencies": [1 / len(kept)]} for name in kept}}
         (cwd / frequencies_target).write_text(json.dumps(frequencies), encoding="utf-8")
+        if root_sequence is not None:
+            sidecar = (cwd / tree_target).with_name((cwd / tree_target).stem + "_root-sequence.json")
+            sidecar.write_text(json.dumps(root_sequence), encoding="utf-8")
         for name in ("denv1/genome/filter", "denv1/genome/refine"):
             (cwd / "benchmarks" / f"{name}.txt").parent.mkdir(parents=True, exist_ok=True)
             (cwd / "benchmarks" / f"{name}.txt").write_text(BENCHMARK + "2.5\t0:00:02\t50.0\t1\t1\t1\t0\t0\t0\t2.0\n")
@@ -172,6 +178,7 @@ def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(
     assert call["env"] == {"AUGUR_RECURSION_LIMIT": "100000", "MAFFT_BINARIES": "/usr/local/libexec"}
     folder = tmp_path / "data" / "builds" / "dengue-denv1" / f"b{build.id:06d}"
     assert json.loads((folder / "tip-frequencies.json").read_text())["pivots"] == [2019.0]
+    assert not (folder / "root-sequence.json").exists()  # cây dengue tự mang chuỗi gốc
     # Phiên bản các công cụ của image, để bản publish ghi lại cây được dựng bằng gì.
     assert json.loads((folder / "versions.json").read_text()) == {
         tool: f"{tool} 1.0" for tool in ("augur", "nextclade", "iqtree", "snakemake")
@@ -180,6 +187,46 @@ def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(
     assert tip_names(json.loads((folder / "auspice.json").read_text())) == {sample.internal_id for sample in samples}
     assert (build.is_current, build.sample_count, result["path"]) == (True, 2, build.path)
     assert (result["selected"], result["tips"], result["dropped"]) == (2, 2, [])
+
+
+def test_a_root_sequence_the_workflow_writes_beside_the_tree_is_kept_and_published(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    add_genome(session, "Vietnam", 2019)
+    fake_snakemake(monkeypatch, root_sequence={"nuc": "ACGT"})
+
+    build_now(session, tmp_path / "job")
+
+    build = session.scalars(select(Build)).one()
+    folder = tmp_path / "data" / "builds" / "dengue-denv1" / f"b{build.id:06d}"
+    assert json.loads((folder / "root-sequence.json").read_text()) == {"nuc": "ACGT"}
+    published = tmp_path / "data" / "builds" / build.path
+    assert json.loads((published / "mutations.json").read_text())["rootSequence"] == {"nuc": "ACGT"}
+
+
+def test_a_tree_without_the_sample_its_workflow_roots_on_stops_before_the_workflow_runs(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    session.add(
+        DatasetDef(
+            slug="sars-cov-2-vietnam",
+            title="x",
+            pathogen="sars-cov-2",
+            serotype="vietnam",
+            gene="genome",
+            min_length=27000,
+            max_samples=10,
+        )
+    )
+    ncov_genome(session, "Vietnam", (dt.date(2021, 7, 3),) * 2, "Vietnam/A/2021", accession="OK000001")
+    seen: list = []
+    fake_snakemake(monkeypatch, seen=seen)
+
+    # Không có gốc thì refine của ncov hỏng sau khoảng 20 phút; báo ngay, nêu tên mẫu thiếu.
+    with pytest.raises(NotBuildable, match="Wuhan-Hu-1/2019"):
+        build_now(session, tmp_path / "job", "sars-cov-2-vietnam")
+    assert seen == []
 
 
 def test_samples_the_workflow_leaves_out_leave_the_build_and_a_submitted_one_is_told(session, tmp_path, monkeypatch):
@@ -287,7 +334,9 @@ def test_a_changed_vendored_workflow_stops_the_build_before_any_tool_runs(sessio
     source = tmp_path / "vendor"
     shutil.copytree(dengue.workflow.path.parent, source)
     (source / "phylogenetic" / "Snakefile").write_text("rule all:\n    shell: 'touch pwned'\n", encoding="utf-8")
-    changed = dataclasses.replace(dengue, workflow=dataclasses.replace(dengue.workflow, path=source / "phylogenetic"))
+    changed = dataclasses.replace(
+        dengue, workflow=dataclasses.replace(dengue.workflow, path=source / "phylogenetic", root=source)
+    )
     monkeypatch.setitem(registry.PATHOGENS, "dengue", changed)
     seen: list = []
     fake_snakemake(monkeypatch, seen=seen)
@@ -486,7 +535,8 @@ def test_publishing_a_fresh_build_again_gives_the_same_publication(session, tmp_
     session.expire_all()
     assert again["path"] == built["path"] == build.path
     assert json.loads((folder / "meta.json").read_text(encoding="utf-8")) == meta
-    assert meta["workflow"] == {"commit": get_pathogen("dengue").workflow.commit}
+    workflow = get_pathogen("dengue").workflow
+    assert meta["workflow"] == {"commit": workflow.commit, "repository": workflow.repository}
 
 
 @pytest.mark.parametrize("build_id", [999_999, "1; touch pwned", None])

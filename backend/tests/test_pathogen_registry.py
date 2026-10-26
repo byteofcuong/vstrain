@@ -81,6 +81,8 @@ def test_the_dengue_config_points_at_the_vendored_workflow_and_the_ingested_genb
 
     assert dengue.workflow.path == PATHOGENS_DIR.parents[2] / "vendor" / "nextstrain-dengue" / "phylogenetic"
     assert dengue.workflow.commit == "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"
+    # Mặc định theo kiểu workflow; file của dengue không ghi trường này (hash đầu vào gồm hash của file).
+    assert dengue.workflow.repository == "nextstrain/dengue"
     assert dengue.workflow.output_pattern == "auspice/dengue_{serotype}_{gene}.json"
     assert dengue.workflow.frequencies_pattern == "auspice/dengue_{serotype}_{gene}_tip-frequencies.json"
     assert dengue.workflow.lineage_column == "serotype_genbank"
@@ -122,7 +124,78 @@ def test_an_unknown_lineage_is_a_key_error(pathogen, key):
 
 def test_an_unknown_pathogen_is_a_key_error():
     with pytest.raises(KeyError):
-        get_pathogen("measles")
+        get_pathogen("zika")
+
+
+def test_the_measles_config_builds_the_n450_tree_with_the_vendored_workflow():
+    measles = get_pathogen("measles")
+
+    assert (measles.id, measles.name_vi, measles.name_en) == ("measles", "Sởi", "Measles virus")
+    assert measles.workflow.kind == "measles"
+    assert measles.workflow.path == PATHOGENS_DIR.parents[2] / "vendor" / "nextstrain-measles" / "phylogenetic"
+    assert measles.workflow.root == PATHOGENS_DIR.parents[2] / "vendor" / "nextstrain-measles"
+    assert measles.workflow.commit == "309d337318f431cf0fef589b8699228ac9c82198"
+    assert measles.workflow.repository == "nextstrain/measles"
+    assert measles.workflow.output_pattern.format(serotype="global", gene="N450") == "auspice/measles_N450_global.json"
+    assert measles.workflow.lineage_column is None
+    assert measles.source.metadata_url == "https://data.nextstrain.org/files/workflows/measles/metadata.tsv.zst"
+    assert measles.source.columns["accession"] == "accession"
+    assert (measles.source.interval_days, measles.source.prefilter) == (1, None)
+    # Không nhận mẫu nộp; không lọc theo độ phủ gen; danh sách loại của workflow khoá theo mã Pathoplexus.
+    assert (measles.lineages, measles.min_gene_coverage) == ({}, None)
+    assert "PP_003NB5Z" in measles.excluded_accessions
+    assert measles.excluded_names == frozenset()
+    (dataset,) = measles.datasets
+    assert (dataset.slug, dataset.serotype, dataset.gene, dataset.min_length) == ("measles-n450", "global", "N450", 400)
+
+
+def test_the_sars_cov_2_config_prefilters_the_open_data_and_builds_one_vietnam_tree():
+    covid = get_pathogen("sars-cov-2")
+
+    assert covid.workflow.kind == "ncov"
+    # Snakefile của ncov nằm ở gốc bản chép.
+    assert covid.workflow.path == covid.workflow.root == PATHOGENS_DIR.parents[2] / "vendor" / "nextstrain-ncov"
+    assert covid.workflow.output_pattern.format(serotype="vietnam", gene="genome") == "auspice/ncov_vietnam.json"
+    assert covid.workflow.repository == "nextstrain/ncov"
+    assert covid.source.columns["accession"] == "genbank_accession"
+    assert covid.source.columns["strain"] == "strain"
+    assert covid.source.interval_days == 7
+    assert covid.source.sequence_id == "strain"
+    # Danh sách loại của ncov so với tên mẫu, nên accession của chính gốc cây (MN908947) không bị loại.
+    assert "MN908947" not in covid.excluded_accessions
+    assert covid.source.prefilter.home_country == "Vietnam"
+    assert (
+        covid.source.prefilter.context_metadata_url
+        == "https://data.nextstrain.org/files/ncov/open/asia/metadata.tsv.xz"
+    )
+    assert covid.source.prefilter.include_strains == ("Wuhan-Hu-1/2019",)
+    assert covid.require_full_date is True
+    assert covid.always_include == ("Wuhan-Hu-1/2019",)
+    # Danh sách loại của ncov khoá theo tên mẫu: đọc thành cả hai tập.
+    assert {"HKU-SZ-002a_2020", "MN908947"} <= covid.excluded_names
+    (dataset,) = covid.datasets
+    assert (dataset.slug, dataset.min_length, dataset.max_samples, dataset.interval_hours) == (
+        "sars-cov-2-vietnam",
+        27000,
+        3000,
+        168,
+    )
+
+
+def test_dengue_keeps_its_defaults_for_the_new_fields():
+    dengue = get_pathogen("dengue")
+
+    assert dengue.workflow.kind == "dengue"
+    assert dengue.workflow.root == dengue.workflow.path.parent
+    assert dengue.source.columns["accession"] == "accession"
+    assert (dengue.source.interval_days, dengue.source.prefilter) == (1, None)
+    assert (dengue.require_full_date, dengue.always_include, dengue.excluded_names) == (False, (), frozenset())
+
+
+def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
+    # Hash đầu vào của mọi dataset gồm hash của file cấu hình: thêm một dòng vào file dengue là dựng lại cả mười cây
+    # (khoảng 90 phút). Cố ý đổi file thì cập nhật hash này, và ghi lý do vào đặc tả.
+    assert get_pathogen("dengue").config_sha256 == "cbff4089a8e3cf5e75428fb17c81e8d530bcf5ffc43002d17d83a9af84ec12dd"
 
 
 # --- Kiểm cấu hình ---
@@ -163,6 +236,21 @@ BROKEN = [
     ),
     ('known_columns = [\n    "accession_version",', 'known_columns = [\n    "length",', "known_columns"),
     ('known_columns = [\n    "accession_version",', 'known_columns = [\n    "host",', "known_columns"),
+    ("[workflow]\n", '[workflow]\nkind = "zika"\n', "kind"),
+    ("[workflow]\n", '[workflow]\nroot = "vendor"\n', "workflow.root"),
+    ("[workflow]\n", '[workflow]\nroot = "backend"\n', "workflow.root"),
+    ("[workflow]\n", '[workflow]\nroot = "vendor/other"\n', "workflow.root"),
+    ("[workflow]\n", '[workflow]\nrepository = "https://github.com/x"\n', "repository"),
+    ("[workflow]\n", '[workflow]\nrepository = "nextstrain"\n', "repository"),
+    ("[source]\n", "[source]\ninterval_days = 0\n", "interval_days"),
+    (
+        "[source]\n",
+        '[source]\nprefilter = { home_country = "VN", context_metadata_url = "https://x.org/metadata_all.tsv.zst" }\n',
+        "different names",
+    ),
+    ("[source]\n", '[source]\ncolumns = { accession = "accession_version" }\n', "accession"),
+    ("[source]\n", '[source]\ncolumns = { serotype = "x" }\n', "serotype"),
+    ("[source]\n", '[source]\nprefilter = { home_country = "Vietnam" }\n', "context_metadata_url"),
     ('path = "vendor/nextstrain-dengue/phylogenetic"', 'path = "backend/app"', "workflow.path"),
     ('path = "vendor/nextstrain-dengue/phylogenetic"', 'path = "elsewhere"', "workflow.path"),
     ('path = "vendor/nextstrain-dengue/phylogenetic"', 'path = "vendor"', "workflow.path"),

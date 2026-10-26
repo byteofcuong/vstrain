@@ -69,7 +69,15 @@ test("the dataset list links to the tree of a built dataset", async ({ page, req
   const { items }: { items: { currentBuild: unknown | null }[] } = await (await request.get("/api/datasets")).json();
   const unbuilt = items.filter((dataset) => dataset.currentBuild === null).length;
   await expect(page.getByText("Chưa có bản dựng")).toHaveCount(unbuilt);
-  await page.getByRole("link", { name: data.manifest.dataset.title, exact: true }).click();
+  // Mỗi mầm bệnh một nhóm, đặt tên theo registry; dengue (mầm bệnh lõi) đứng đầu.
+  const groups: string[] = [];
+  for (const one of (await (await request.get("/api/datasets")).json()).items as { pathogenName: { vi: string } }[]) {
+    if (!groups.includes(one.pathogenName.vi)) groups.push(one.pathogenName.vi);
+  }
+  expect(groups[0]).toBe("Sốt xuất huyết Dengue");
+  await expect(page.locator(".catalogue__group > h2")).toHaveText(groups);
+  const dengue = page.getByRole("region", { name: "Sốt xuất huyết Dengue" });
+  await dengue.getByRole("link", { name: data.manifest.dataset.title, exact: true }).click();
 
   await expect(page).toHaveURL(new RegExp(`#/d/${SLUG}$`));
   await expect(page.getByRole("img", { name: /Cây phát sinh loài/ })).toBeVisible();

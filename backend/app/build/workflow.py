@@ -29,8 +29,47 @@ class VendoredWorkflowChanged(RuntimeError):
     """Bản chép của workflow khác danh sách hash của nó: không chạy mã chưa qua review."""
 
 
-def overlay(dataset: DatasetDef) -> dict[str, Any]:
-    """Config đặt lên config của workflow cho một lần dựng; chỉ có đường dẫn tương đối và giá trị cố định."""
+# Tên file đầu vào của sởi và ncov (dengue đặt theo serotype, xem `input_names`).
+METADATA = "metadata.tsv"
+SEQUENCES = "sequences.fasta"
+
+
+def input_names(dataset: DatasetDef) -> tuple[str, str]:
+    """Tên file metadata và file chuỗi mà overlay trỏ tới, trong thư mục `data/` của workflow."""
+    if get_pathogen(dataset.pathogen).workflow.kind == "dengue":
+        return f"metadata_{dataset.serotype}.tsv", f"sequences_{dataset.serotype}.fasta"
+    return METADATA, SEQUENCES
+
+
+def _local_inputs() -> list[dict[str, str]]:
+    return [{"name": "webapp", "metadata": f"data/{METADATA}", "sequences": f"data/{SEQUENCES}"}]
+
+
+def overlay(dataset: DatasetDef, *, root: str | None = None) -> dict[str, Any]:
+    """Config đặt lên config của workflow cho một lần dựng; chỉ có đường dẫn tương đối và giá trị cố định.
+
+    `root` (chỉ ncov) là mã nội bộ của mẫu làm gốc cây: workflow đặt gốc theo tên mẫu, mà tên mẫu là mã nội bộ.
+    """
+    kind = get_pathogen(dataset.pathogen).workflow.kind
+    if kind == "measles":
+        target = f"{dataset.gene}/{dataset.serotype}"
+        return {
+            "builds": [target],
+            "inputs": _local_inputs(),
+            "strain_id_field": "strain",
+            # Workflow ưu tiên `custom_subsample` hơn `subsample` (`rules/config.smk`): webapp đã chọn mẫu.
+            "custom_subsample": {target: {"samples": {"all": {"min_length": dataset.min_length}}}},
+        }
+    if kind == "ncov":
+        settings: dict[str, Any] = {
+            "inputs": _local_inputs(),
+            # Kiểu chọn `all` của workflow: không chọn thêm (`defaults/parameters.yaml`).
+            "builds": {dataset.serotype: {"subsampling_scheme": "all"}},
+            "files": {"exclude": "data/exclude.txt", "include": "data/include.txt"},
+        }
+        if root is not None:
+            settings["refine"] = {"root": root}
+        return settings
     return {
         # Chỉ đích của dataset: `rule all` và ràng buộc wildcard của workflow đọc hai danh sách này.
         "serotypes": [dataset.serotype],
@@ -65,21 +104,26 @@ def snakemake_command(dataset: DatasetDef, *, threads: int) -> list[str]:
     return ["snakemake", *targets(dataset), "--cores", str(threads), "--configfile", OVERLAY]
 
 
-def prepare_workflow(source: Path, work_dir: Path, dataset: DatasetDef) -> Path:
-    """Chép workflow vào thư mục của job, kiểm **bản chép** với danh sách hash, rồi ghi overlay.
+def prepare_workflow(source: Path, work_dir: Path, run_dir: str) -> Path:
+    """Chép thư mục workflow đã vendor (`source`, có `SHA256SUMS`) vào thư mục của job và kiểm **bản chép**.
 
-    Kiểm trên bản sẽ chạy, không trên bản gốc: không có khe hở giữa lúc kiểm và lúc chạy. Trả về `phylogenetic/`.
+    Kiểm trên bản sẽ chạy, không trên bản gốc: không có khe hở giữa lúc kiểm và lúc chạy. Trả về thư mục chạy
+    Snakemake (`run_dir` tính từ bản chép: `phylogenetic` với dengue và sởi, `.` với ncov), đã có `data/`.
     """
     destination = work_dir / "workflow"
     shutil.copytree(source, destination, symlinks=True)
     problems = verify_vendored(destination)
     if problems:
         raise VendoredWorkflowChanged(f"The vendored workflow differs from its checksums: {'; '.join(problems[:10])}")
-    phylogenetic = destination / "phylogenetic"
-    (phylogenetic / "data").mkdir()
-    content = _OVERLAY_HEADER + json.dumps(overlay(dataset), indent=2, ensure_ascii=True) + "\n"
-    (phylogenetic / OVERLAY).write_text(content, encoding="utf-8", newline="\n")
-    return phylogenetic
+    folder = destination / run_dir if run_dir != "." else destination
+    (folder / "data").mkdir()
+    return folder
+
+
+def write_overlay(folder: Path, dataset: DatasetDef, *, root: str | None = None) -> None:
+    """Ghi overlay của lần dựng vào thư mục chạy."""
+    content = _OVERLAY_HEADER + json.dumps(overlay(dataset, root=root), indent=2, ensure_ascii=True) + "\n"
+    (folder / OVERLAY).write_text(content, encoding="utf-8", newline="\n")
 
 
 def _number(value: str) -> float | None:

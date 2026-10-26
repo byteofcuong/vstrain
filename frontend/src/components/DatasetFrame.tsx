@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 
-import { listDatasets, type DatasetInfo } from "../api";
+import { byPathogen, listDatasets, type DatasetInfo } from "../api";
 import type { DatasetMeta, Link, Manifest } from "../data/load";
 import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
@@ -27,6 +27,7 @@ export function DatasetPicker({ slug }: { slug: string }) {
   const t = useT();
   const id = useId();
   const colorKey = useUi((state) => state.colorKey);
+  const lang = useUi((state) => state.lang);
   const [datasets, setDatasets] = useState<DatasetInfo[] | null>(null);
 
   useEffect(() => {
@@ -47,11 +48,15 @@ export function DatasetPicker({ slug }: { slug: string }) {
           window.location.hash = `#/d/${event.target.value}${query}`;
         }}
       >
-        {datasets.map((dataset) => (
-          <option key={dataset.slug} value={dataset.slug} disabled={!dataset.currentBuild && dataset.slug !== slug}>
-            {dataset.title}
-            {dataset.currentBuild ? "" : ` (${t("notBuilt")})`}
-          </option>
+        {byPathogen(datasets).map((group) => (
+          <optgroup key={group[0].pathogen} label={group[0].pathogenName[lang]}>
+            {group.map((dataset) => (
+              <option key={dataset.slug} value={dataset.slug} disabled={!dataset.currentBuild && dataset.slug !== slug}>
+                {dataset.title}
+                {dataset.currentBuild ? "" : ` (${t("notBuilt")})`}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
     </div>
@@ -86,11 +91,15 @@ export function Byline({
   return (
     <div className="byline">
       <p>
-        {t("bylineWorkflow")}{" "}
-        <a href="https://github.com/nextstrain/dengue" target="_blank" rel="noreferrer">
-          nextstrain/dengue
-        </a>
-        {meta?.workflowCommit && <code> @{meta.workflowCommit.slice(0, 7)}</code>}
+        {meta?.workflowRepository && (
+          <>
+            {t("bylineWorkflow")}{" "}
+            <a href={`https://github.com/${meta.workflowRepository}`} target="_blank" rel="noreferrer">
+              {meta.workflowRepository}
+            </a>
+            {meta.workflowCommit && <code> @{meta.workflowCommit.slice(0, 7)}</code>}
+          </>
+        )}
         {meta && meta.maintainers.length > 0 && (
           <>
             {" "}

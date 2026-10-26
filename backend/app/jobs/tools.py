@@ -16,7 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-ALLOWED_TOOLS = frozenset({"augur", "nextclade", "iqtree", "snakemake"})
+# `csvtk`, `seqkit`: lọc trước tập mở SARS-CoV-2 ngay trên file nén (`app/samples/prefilter.py`).
+ALLOWED_TOOLS = frozenset({"augur", "nextclade", "iqtree", "snakemake", "csvtk", "seqkit"})
 
 _SEARCH_PATH = "/usr/local/bin:/usr/bin:/bin"
 _LOG_TAIL_BYTES = 4000

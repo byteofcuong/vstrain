@@ -456,7 +456,13 @@ def past_ingest(session, created: dt.datetime, status: str) -> Job:
     return job
 
 
-def test_the_daily_ingest_is_queued_once_a_day_after_its_hour(session):
+@pytest.fixture
+def dengue_only(monkeypatch):
+    """Các test lịch nạp viết cho một mầm bệnh: chỉ dengue trong registry mà lịch đọc."""
+    monkeypatch.setattr(schedule, "PATHOGENS", {"dengue": get_pathogen("dengue")})
+
+
+def test_the_daily_ingest_is_queued_once_a_day_after_its_hour(session, dengue_only):
     assert enqueue_due_ingests(session, at(19, 59), 20) == []
 
     queued = enqueue_due_ingests(session, at(20, 0), 20)
@@ -466,7 +472,7 @@ def test_the_daily_ingest_is_queued_once_a_day_after_its_hour(session):
     assert enqueue_due_ingests(session, at(20, 1), 20) == []
 
 
-def test_an_ingest_that_failed_today_is_not_retried_until_the_next_day(session):
+def test_an_ingest_that_failed_today_is_not_retried_until_the_next_day(session, dengue_only):
     past_ingest(session, at(20, 0), "failed")
 
     assert enqueue_due_ingests(session, at(23, 59), 20) == []
@@ -474,13 +480,13 @@ def test_an_ingest_that_failed_today_is_not_retried_until_the_next_day(session):
     assert len(enqueue_due_ingests(session, at(20, 0, day=14), 20)) == 1
 
 
-def test_an_ingest_run_by_hand_before_the_hour_does_not_stand_in_for_the_daily_one(session):
+def test_an_ingest_run_by_hand_before_the_hour_does_not_stand_in_for_the_daily_one(session, dengue_only):
     past_ingest(session, at(9, 0), "succeeded")
 
     assert len(enqueue_due_ingests(session, at(20, 0), 20)) == 1
 
 
-def test_an_ingest_still_waiting_from_yesterday_blocks_another(session):
+def test_an_ingest_still_waiting_from_yesterday_blocks_another(session, dengue_only):
     past_ingest(session, at(21, 0, day=12), "queued")
 
     assert enqueue_due_ingests(session, at(20, 0), 20) == []
@@ -504,7 +510,7 @@ def test_an_ingest_hour_outside_the_day_stops_the_services_from_starting(monkeyp
         Settings()
 
 
-def test_two_workers_checking_the_ingest_schedule_at_once_queue_one_ingest(committed, monkeypatch):
+def test_two_workers_checking_the_ingest_schedule_at_once_queue_one_ingest(committed, monkeypatch, dengue_only):
     start = threading.Barrier(4)
     due = schedule._ingest_due
 
@@ -530,7 +536,7 @@ def test_two_workers_checking_the_ingest_schedule_at_once_queue_one_ingest(commi
     assert len(queued) == 1
 
 
-def test_a_broken_build_schedule_does_not_hold_back_the_daily_ingest(session, monkeypatch):
+def test_a_broken_build_schedule_does_not_hold_back_the_daily_ingest(session, monkeypatch, dengue_only):
     def broken(session, now):
         session.add(Job(kind="build_dataset", params={"dataset": "nua-voi"}))
         session.flush()
@@ -543,3 +549,27 @@ def test_a_broken_build_schedule_does_not_hold_back_the_daily_ingest(session, mo
     assert len(ingest_jobs(session)) == 1
     # Phần dở của lịch build bị huỷ, không lọt vào cùng lần commit với việc nạp.
     assert build_jobs(session) == []
+
+
+def test_every_pathogen_gets_its_own_ingest(session):
+    enqueue_due_ingests(session, at(20, 0), 20)
+
+    assert [job.params for job in ingest_jobs(session)] == [
+        {"pathogen": "dengue"},
+        {"pathogen": "measles"},
+        {"pathogen": "sars-cov-2"},
+    ]
+
+
+def test_a_weekly_source_is_ingested_once_a_week(session):
+    weekly = Job(kind=INGEST_JOB, params={"pathogen": "sars-cov-2"}, status="succeeded", created_at=at(20, 0))
+    session.add(weekly)
+    session.flush()
+
+    def queued_for_covid(day: int) -> bool:
+        enqueue_due_ingests(session, at(20, 0, day=day), 20)
+        return any(job.params == {"pathogen": "sars-cov-2"} and job.id != weekly.id for job in ingest_jobs(session))
+
+    # Nguồn của SARS-CoV-2 nạp mỗi bảy ngày: ngày 14–19 không, ngày 20 thì có.
+    assert [queued_for_covid(day) for day in range(14, 20)] == [False] * 6
+    assert queued_for_covid(20) is True

@@ -166,6 +166,8 @@ test("the samples of one province download as trees, tables, sequences and a pic
 
   const svg = (await download(page, "Ảnh cây (SVG)")).text;
   expect(svg).toContain(manifest.dataset.title);
+  // Chú thích nêu workflow theo bản publish, không viết cứng.
+  expect(svg).toContain("VietStrain · workflow nextstrain/dengue · dữ liệu GenBank");
   const parsed = await page.evaluate((text) => {
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
     const root = doc.documentElement;

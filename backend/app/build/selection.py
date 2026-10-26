@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from sqlalchemy import Float, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.build.metadata import input_rows, metadata_row
+from app.build.metadata import input_rows, table
 from app.build.workflow import overlay
 from app.models import DatasetDef, Sample, SampleAlignment, SampleSequence, SampleStatus
 from app.pathogens import Pathogen
@@ -95,10 +95,17 @@ def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
         # Mẫu nộp đã qua kiểm tra luôn có kết quả gióng: đó là chỗ serotype của nó được xác định.
         or_(~submitted, SampleAlignment.sample_id.is_not(None)),
     ]
-    if dataset.serotype != ALL_SEROTYPES:
-        serotype = case((submitted, SampleAlignment.lineage), else_=meta[pathogen.workflow.lineage_column].astext)
+    if pathogen.excluded_names:
+        # Danh sách của workflow khoá theo tên mẫu (ncov): tên của nguồn là tên hiển thị.
+        conditions.append(Sample.display_name.not_in(sorted(pathogen.excluded_names)))
+    if pathogen.require_full_date:
+        # Workflow loại mẫu có ngày không đủ (ncov: `exclude_ambiguous_dates_by: any`).
+        conditions.append(Sample.date_min == Sample.date_max)
+    lineage_column = pathogen.workflow.lineage_column
+    if lineage_column is not None and dataset.serotype != ALL_SEROTYPES:
+        serotype = case((submitted, SampleAlignment.lineage), else_=meta[lineage_column].astext)
         conditions.append(serotype == dataset.serotype)
-    if dataset.gene != GENOME:
+    if pathogen.min_gene_coverage is not None and dataset.gene != GENOME:
         # Cột độ phủ của ingest (ví dụ `E_coverage`) là chuỗi; giá trị không phải số coi như không có độ phủ.
         key = f"{dataset.gene}_coverage"
         text = meta[key].astext
@@ -128,9 +135,24 @@ def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
     home_budget = int(dataset.max_samples * (1 - dataset.min_context_share))
     chosen_home = _round_robin(home, home_budget, dataset.slug)
     chosen_context = _round_robin(context, dataset.max_samples - len(chosen_home), dataset.slug)
-    return [Choice(sample_id, "home") for sample_id in chosen_home] + [
+    choices = [Choice(sample_id, "home") for sample_id in chosen_home] + [
         Choice(sample_id, "context") for sample_id in chosen_context
     ]
+    return choices + _required(session, dataset, pathogen, {choice.sample_id for choice in choices})
+
+
+def _required(session: Session, dataset: DatasetDef, pathogen: Pathogen, chosen: set[int]) -> list[Choice]:
+    """Mẫu luôn vào cây (gốc của workflow ncov), ngoài trần, nếu chúng đủ điều kiện và chưa được chọn."""
+    if not pathogen.always_include:
+        return []
+    required = session.scalars(
+        select(Sample.id)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
+        .outerjoin(SampleAlignment, and_(SampleAlignment.sample_id == Sample.id, SampleAlignment.status == "aligned"))
+        .where(*_eligible(dataset, pathogen), Sample.display_name.in_(pathogen.always_include))
+        .order_by(Sample.id)
+    ).all()
+    return [Choice(sample_id, "context") for sample_id in required if sample_id not in chosen]
 
 
 def inputs_hash(session: Session, dataset: DatasetDef, choices: Sequence[Choice]) -> str:
@@ -148,7 +170,8 @@ def inputs_hash(session: Session, dataset: DatasetDef, choices: Sequence[Choice]
     digest = hashlib.sha256()
     settings = json.dumps(overlay(dataset), sort_keys=True)
     digest.update(f"{pathogen.workflow.commit}|{pathogen.config_sha256}|{settings}\n".encode())
+    _, row_cells = table(pathogen)
     for row in rows:
-        cells = "\t".join(metadata_row(row, pathogen.workflow.lineage_column))
+        cells = "\t".join(row_cells(row))
         digest.update(f"{row.id}|{roles[row.id]}|{cells}|{row.sha256}\n".encode())
     return digest.hexdigest()

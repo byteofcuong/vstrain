@@ -20,7 +20,15 @@ from app.jobs.steps import JobContext
 from app.models import JobStep, Sample, SampleSequence, SampleStatus
 from app.pathogens import get_pathogen, registry
 from app.samples import source
-from app.samples.source import SourceProblem, check_columns, download, ingest_genbank, keep_latest, too_many_gone
+from app.samples.source import (
+    PREFILTER_FILES,
+    SourceProblem,
+    check_columns,
+    download,
+    ingest_genbank,
+    keep_latest,
+    too_many_gone,
+)
 
 DENGUE = get_pathogen("dengue")
 COLUMNS = [*DENGUE.source.required_columns, "authors"]
@@ -499,3 +507,100 @@ def test_a_zstandard_file_is_read_back_by_augur(tmp_path):
     )
 
     assert (tmp_path / "out.tsv").read_text(encoding="utf-8") == text
+
+
+# --- Nguồn lọc trước (SARS-CoV-2) ---
+
+COVID = registry.PATHOGENS["sars-cov-2"]
+COVID_COLUMNS = ["strain", "genbank_accession", "date", "region", "country", "division", "location", "host", "length"]
+
+
+@pytest.fixture
+def covid_feed(server, tmp_path, monkeypatch):
+    """SARS-CoV-2 lấy ba file từ máy chủ cục bộ; bước lọc trước được thay bằng phép ghi các dòng đã chọn."""
+    base, served = server
+    changed = dataclasses.replace(
+        COVID.source,
+        metadata_url=f"{base}/metadata.tsv.zst",
+        sequences_url=f"{base}/sequences.fasta.zst",
+        prefilter=dataclasses.replace(COVID.source.prefilter, context_metadata_url=f"{base}/metadata.tsv.xz"),
+    )
+    monkeypatch.setitem(registry.PATHOGENS, "sars-cov-2", dataclasses.replace(COVID, source=changed))
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    kept: dict[str, list[tuple[str, str, str]]] = {"rows": []}
+
+    def fake_prefilter(run, folder, files, source):
+        assert set(files) == {"metadata", "sequences", "context"}
+        for name in PREFILTER_FILES:  # file trung gian như bước lọc thật để lại
+            (folder / name).write_text("x\n", encoding="utf-8")
+        lines = ["\t".join(COVID_COLUMNS)] + [
+            "\t".join([strain, accession, "2021-07-03", "Asia", country, country, "", "Human", "29000"])
+            for strain, accession, country in kept["rows"]
+        ]
+        (folder / "metadata.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        fasta = "".join(f">{strain}\n{'ACGT' * 7000}\n" for strain, _, _ in kept["rows"])
+        (folder / "sequences.fasta").write_text(fasta, encoding="utf-8")
+        return {"metadata": folder / "metadata.tsv", "sequences": folder / "sequences.fasta"}
+
+    monkeypatch.setattr(source, "prefilter", fake_prefilter)
+    for name in ("metadata.tsv.zst", "sequences.fasta.zst", "metadata.tsv.xz"):
+        (served / name).write_text("big\n", encoding="utf-8")
+    return kept
+
+
+def covid_rows(home: range, context: range) -> list[tuple[str, str, str]]:
+    return [(f"Vietnam/{n}/2021", f"OK{n:06d}", "Vietnam") for n in home] + [
+        (f"Thailand/{n}/2021", f"OL{n:06d}", "Thailand") for n in context
+    ]
+
+
+def test_a_prefiltered_source_is_imported_and_its_big_files_are_not_kept(session, covid_feed, tmp_path):
+    covid_feed["rows"] = covid_rows(range(20), range(10))
+
+    result = ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+
+    assert result["created"] == 30
+    sample = session.scalars(select(Sample).filter_by(accession="OK000003")).one()
+    assert (sample.pathogen, sample.display_name, sample.country) == ("sars-cov-2", "Vietnam/3/2021", "Vietnam")
+    (day,) = (tmp_path / "data" / "sources" / "sars-cov-2").iterdir()
+    assert sorted(path.name for path in day.iterdir()) == ["SOURCE.json", "metadata.tsv.xz"]
+    # File trung gian của bước lọc cũng không ở lại thư mục làm việc.
+    assert not [name for name in PREFILTER_FILES if (tmp_path / "w1" / name).exists()]
+
+
+def test_each_file_of_a_source_is_held_to_the_limit_that_source_sets(
+    session, covid_feed, tmp_path, server, monkeypatch
+):
+    _, served = server
+    covid = registry.PATHOGENS["sars-cov-2"]
+    small = dataclasses.replace(covid, source=dataclasses.replace(covid.source, max_download_mb=1))
+    monkeypatch.setitem(registry.PATHOGENS, "sars-cov-2", small)
+    (served / "sequences.fasta.zst").write_bytes(b"x" * ((1 << 20) + 1))
+
+    with pytest.raises(SourceProblem, match=f"larger than {1 << 20} bytes"):
+        ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+
+
+def test_a_prefiltered_ingest_that_fails_does_not_keep_its_big_files(session, covid_feed, tmp_path):
+    covid_feed["rows"] = covid_rows(range(20), range(10))
+    ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+    covid_feed["rows"] = covid_rows(range(5), range(10))  # 15/20 mẫu Việt Nam biến mất: cổng 5% chặn
+
+    with pytest.raises(SourceProblem):
+        ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})
+
+    (day,) = (tmp_path / "data" / "sources" / "sars-cov-2").iterdir()
+    assert sorted(path.name for path in day.iterdir()) == ["SOURCE.json", "metadata.tsv.xz"]
+
+
+def test_a_context_set_that_changes_withdraws_nothing_outside_the_home_country(session, covid_feed, tmp_path):
+    covid_feed["rows"] = covid_rows(range(20), range(10))
+    ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+    # Tuần sau: tập bối cảnh khác hẳn; một mẫu Việt Nam bị rút (1/20, đúng ngưỡng 5%).
+    covid_feed["rows"] = covid_rows(range(1, 20), range(10, 20))
+
+    result = ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})
+
+    assert result["withdrawn_accessions"] == ["OK000000"]
+    shown = set(session.scalars(select(Sample.accession).where(Sample.status == "accepted")))
+    assert {f"OL{n:06d}" for n in range(20)} <= shown

@@ -377,7 +377,7 @@ describe("loadMeta", () => {
         maintainers: [{ name: "the Nextstrain team", url: "https://nextstrain.org/team" }, { name: 3 }],
         dataProvenance: [{ name: "GenBank", url: "https://www.ncbi.nlm.nih.gov/genbank/" }],
         warning: "Data are preliminary",
-        workflow: { commit: "f6bb8a3" },
+        workflow: { commit: "f6bb8a3", repository: "nextstrain/dengue" },
         description: "We gratefully acknowledge the authors.",
         toolVersions: {},
       },
@@ -389,6 +389,7 @@ describe("loadMeta", () => {
       dataProvenance: [{ name: "GenBank", url: "https://www.ncbi.nlm.nih.gov/genbank/" }],
       warning: "Data are preliminary",
       workflowCommit: "f6bb8a3",
+      workflowRepository: "nextstrain/dengue",
     });
   });
 
@@ -396,7 +397,7 @@ describe("loadMeta", () => {
     const { get } = server({
       [`${BASE}meta.json`]: {
         warning: null,
-        workflow: { commit: null },
+        workflow: { commit: null, repository: "../../evil" },
         maintainers: [{ name: "x", url: "javascript:alert(1)" }],
       },
     });
@@ -407,6 +408,16 @@ describe("loadMeta", () => {
       dataProvenance: [],
       warning: null,
       workflowCommit: null,
+      workflowRepository: null,
     });
   });
+
+  it.each(["../evil", "nextstrain/..", "https://github.com/x", "nextstrain"])(
+    "refuses %s as the workflow repository",
+    async (repository) => {
+      const { get } = server({ [`${BASE}meta.json`]: { workflow: { commit: "f6bb8a3", repository } } });
+
+      expect((await loadMeta(get, MANIFEST_URL, manifest())).workflowRepository).toBeNull();
+    },
+  );
 });

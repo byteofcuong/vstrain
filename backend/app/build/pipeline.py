@@ -13,15 +13,23 @@ from typing import Any
 from sqlalchemy import delete, func, or_, select
 
 from app.build.deep_json import load_json
-from app.build.inputs import start_build, write_inputs
-from app.build.publish import FREQUENCIES_SOURCE, VERSIONS_SOURCE, WORKFLOW_SOURCE, publish_build, store_tree
-from app.build.selection import require_buildable
+from app.build.inputs import root_sample, start_build, write_inputs
+from app.build.publish import (
+    FREQUENCIES_SOURCE,
+    ROOT_SEQUENCE_SOURCE,
+    VERSIONS_SOURCE,
+    WORKFLOW_SOURCE,
+    publish_build,
+    store_tree,
+)
+from app.build.selection import NotBuildable, require_buildable
 from app.build.workflow import (
     WORKFLOW_TIMEOUT,
     prepare_workflow,
     read_benchmarks,
     snakemake_command,
     targets,
+    write_overlay,
 )
 from app.config import settings
 from app.jobs import tools
@@ -100,8 +108,17 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         build_id = build.id
         session.commit()
     with context.step("prepare") as step:
-        phylogenetic = prepare_workflow(pathogen.workflow.path.parent, context.work_dir, dataset)
+        workflow = pathogen.workflow
+        root = workflow.root or workflow.path.parent
+        phylogenetic = prepare_workflow(root, context.work_dir, workflow.path.relative_to(root).as_posix())
         step.metrics["samples"] = selected = write_inputs(session, build_id, dataset, phylogenetic / "data")
+        root = root_sample(session, build_id, dataset)
+        if pathogen.always_include and root is None:
+            # Workflow đặt gốc cây theo mẫu này (ncov: `refine.root`); thiếu nó thì refine hỏng sau khoảng 20 phút.
+            raise NotBuildable(
+                f"{dataset.slug}: the workflow roots its tree on {pathogen.always_include[0]}, not in this build"
+            )
+        write_overlay(phylogenetic, dataset, root=root)
 
     try:
         context.run_tool(
@@ -144,6 +161,10 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         # Thư mục làm việc của job là đồ dùng một lần; cây và tần suất được chép sang chỗ bền vững rồi mới publish.
         stored = store_tree(dataset, build, auspice_path)
         shutil.copyfile(phylogenetic / frequencies_target, stored.parent / FREQUENCIES_SOURCE)
+        # Workflow ncov ghi chuỗi gốc ra file riêng cạnh cây; dengue và sởi để nó trong cây.
+        root_sequence = auspice_path.with_name(f"{auspice_path.stem}_root-sequence.json")
+        if root_sequence.is_file():
+            shutil.copyfile(root_sequence, stored.parent / ROOT_SEQUENCE_SOURCE)
         versions = tools.tool_versions(context.work_dir)
         (stored.parent / VERSIONS_SOURCE).write_text(json.dumps(versions), encoding="utf-8")
         (stored.parent / WORKFLOW_SOURCE).write_text(json.dumps({"commit": pathogen.workflow.commit}), encoding="utf-8")

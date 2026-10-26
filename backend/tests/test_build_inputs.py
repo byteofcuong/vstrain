@@ -5,7 +5,7 @@ import re
 import pytest
 from sqlalchemy import select
 
-from app.build.inputs import start_build, write_inputs
+from app.build.inputs import root_sample, start_build, write_inputs
 from app.build.metadata import METADATA_COLUMNS, augur_date
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef
@@ -186,3 +186,100 @@ def test_a_tree_of_all_serotypes_reads_files_named_after_all(session, tmp_path):
     assert {path.name for path in tmp_path.iterdir()} >= {"metadata_all.tsv", "sequences_all.fasta"}
     (row,) = read_metadata(tmp_path / "metadata_all.tsv")
     assert row["serotype_genbank"] == "denv3"
+
+
+def test_measles_inputs_carry_the_source_columns_with_internal_ids_for_names(session, tmp_path):
+    dataset = make_dataset(
+        session, slug="measles-n450", pathogen="measles", lineage=None, serotype="global", gene="N450", min_length=400
+    )
+    record = add_genome(
+        session,
+        "Vietnam",
+        2019,
+        serotype=None,
+        acgt=450,
+        pathogen="measles",
+        accession="PP_0038ABC",
+        display_name="MVs/Hanoi.VNM/12.19",
+        division_raw="Hanoi",
+        host="Homo sapiens",
+        meta={"genotype_ppx": "D8", "INSDC_accession": "MK000001", "region": "Asia", "authors": "Tran\tB"},
+    )
+    build = new_build(session, dataset)
+
+    assert write_inputs(session, build.id, dataset, tmp_path) == 1
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "exclude.txt",
+        "include.txt",
+        "metadata.tsv",
+        "sequences.fasta",
+    ]
+    (row,) = read_metadata(tmp_path / "metadata.tsv")
+    assert row["strain"] == record.internal_id
+    assert (row["accession"], row["INSDC_accession"], row["genotype_ppx"]) == ("PP_0038ABC", "MK000001", "D8")
+    assert (row["date"], row["country"], row["division"], row["region"], row["host"]) == (
+        "2019-XX-XX",
+        "Vietnam",
+        "Hanoi",
+        "Asia",
+        "Homo sapiens",
+    )
+    assert row["authors"] == "Tran B"
+    # Tên hiển thị không đi vào file nào (ADR-003).
+    text = (tmp_path / "metadata.tsv").read_text(encoding="utf-8") + (tmp_path / "sequences.fasta").read_text()
+    assert "MVs/Hanoi" not in text
+    assert (tmp_path / "sequences.fasta").read_text() == f">{record.internal_id}\n{'A' * 450}\n"
+
+
+def test_ncov_inputs_name_the_accession_column_as_the_source_does_and_find_the_root(session, tmp_path):
+    dataset = make_dataset(
+        session,
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        lineage=None,
+        serotype="vietnam",
+        gene="genome",
+        min_length=27000,
+    )
+    day = {"date_min": dt.date(2021, 7, 3), "date_max": dt.date(2021, 7, 3)}
+    local = add_genome(
+        session,
+        "Vietnam",
+        None,
+        serotype=None,
+        acgt=29_000,
+        pathogen="sars-cov-2",
+        accession="OK091006",
+        display_name="Vietnam/OUCRU-1/2021",
+        meta={"region": "Asia", "pango_lineage": "AY.57"},
+        **day,
+    )
+    root = add_genome(
+        session,
+        "China",
+        None,
+        serotype=None,
+        acgt=29_000,
+        pathogen="sars-cov-2",
+        accession="MN908947",
+        display_name="Wuhan-Hu-1/2019",
+        meta={"region": "Asia"},
+        date_min=dt.date(2019, 12, 26),
+        date_max=dt.date(2019, 12, 26),
+    )
+    build = new_build(session, dataset)
+
+    assert write_inputs(session, build.id, dataset, tmp_path) == 2
+    rows = {row["strain"]: row for row in read_metadata(tmp_path / "metadata.tsv")}
+    assert set(rows) == {local.internal_id, root.internal_id}
+    assert rows[local.internal_id]["genbank_accession"] == "OK091006"
+    assert rows[local.internal_id]["pango_lineage"] == "AY.57"
+    assert rows[local.internal_id]["date"] == "2021-07-03"
+    assert root_sample(session, build.id, dataset) == root.internal_id
+
+    # Gốc chỉ tìm trong build này: một build dựng trước khi có mẫu gốc thì không có gốc.
+    root.status = "hidden"
+    session.flush()
+    earlier = new_build(session, dataset)
+    assert root_sample(session, earlier.id, dataset) is None

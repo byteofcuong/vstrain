@@ -238,8 +238,9 @@ def test_default_datasets_are_created_once_from_the_pathogen_config_and_later_ed
 
     session.expire_all()
     datasets = {dataset.slug: dataset for dataset in session.scalars(select(DatasetDef))}
-    assert (created_first, created_again) == (10, 0)
-    assert len(datasets) == 10
+    # Mười cây dengue, một cây sởi, một cây SARS-CoV-2.
+    assert (created_first, created_again) == (12, 0)
+    assert len(datasets) == 12
     for spec in get_pathogen("dengue").datasets:
         dataset = datasets[spec.slug]
         if spec.slug == "dengue-denv1":
@@ -271,6 +272,9 @@ def test_only_a_default_genome_tree_of_one_serotype_keeps_a_lineage(session):
         "dengue-all-e": None,
         **{f"dengue-denv{n}": f"denv{n}" for n in range(1, 5)},
         **{f"dengue-denv{n}-e": None for n in range(1, 5)},
+        # Sởi và SARS-CoV-2 không nhận mẫu nộp: không có lineage để gắn tạm.
+        "measles-n450": None,
+        "sars-cov-2-vietnam": None,
     }
 
 
@@ -336,3 +340,71 @@ def test_every_target_of_the_workflow_can_be_built(session, serotype, gene):
     dataset = make_dataset(session, slug="x", serotype=serotype, gene=gene, lineage=lineage)
 
     assert buildable(dataset)
+
+
+def test_a_measles_tree_takes_samples_of_any_lineage_without_gene_coverage_columns(session):
+    measles = make_dataset(
+        session, slug="measles-n450", pathogen="measles", lineage=None, serotype="global", gene="N450", min_length=400
+    )
+    home = add_genome(session, "Vietnam", 2019, serotype=None, acgt=450, pathogen="measles", accession="PP_000001")
+    abroad = add_genome(session, "Japan", 2019, serotype=None, acgt=15_000, pathogen="measles", accession="PP_000002")
+    add_genome(session, "Japan", 2019, serotype=None, acgt=300, pathogen="measles", accession="PP_000003")
+    add_genome(session, "Vietnam", 2019)  # dengue: mầm bệnh khác
+
+    assert picked(session, measles) == {home.id: "home", abroad.id: "context"}
+
+
+def ncov_genome(session, country, day, name, **fields):
+    dates = {"date_min": day[0], "date_max": day[1]}
+    return add_genome(
+        session, country, None, serotype=None, acgt=29_000, pathogen="sars-cov-2", display_name=name, **(dates | fields)
+    )
+
+
+def test_the_root_is_taken_once_when_chosen_anyway_and_never_when_it_does_not_qualify(session):
+    covid = make_dataset(
+        session,
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        lineage=None,
+        serotype="vietnam",
+        gene="genome",
+        min_length=27000,
+        max_samples=10,
+    )
+    exact = (dt.date(2021, 7, 3), dt.date(2021, 7, 3))
+    local = ncov_genome(session, "Vietnam", exact, "Vietnam/A/2021", accession="OK000001")
+    root = ncov_genome(session, "China", (dt.date(2019, 12, 26),) * 2, "Wuhan-Hu-1/2019", accession="MN908947")
+
+    # Trần còn chỗ: gốc vào như một mẫu bối cảnh thường, và chỉ một lần.
+    assert sorted(choice.sample_id for choice in select_samples(session, covid)) == sorted([local.id, root.id])
+
+    # Gốc không đủ điều kiện (ngày không đủ) thì không được thêm vào, dù là mẫu bắt buộc.
+    root.date_max = dt.date(2019, 12, 31)
+    session.flush()
+    assert [choice.sample_id for choice in select_samples(session, covid)] == [local.id]
+
+
+def test_a_sars_cov_2_tree_needs_exact_dates_skips_listed_names_and_always_keeps_the_root(session):
+    covid = make_dataset(
+        session,
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        lineage=None,
+        serotype="vietnam",
+        gene="genome",
+        min_length=27000,
+        max_samples=2,
+    )
+    exact = (dt.date(2021, 7, 3), dt.date(2021, 7, 3))
+    month = (dt.date(2021, 7, 1), dt.date(2021, 7, 31))
+    first = ncov_genome(session, "Vietnam", exact, "Vietnam/A/2021", accession="OK000001")
+    second = ncov_genome(session, "Vietnam", exact, "Vietnam/B/2021", accession="OK000002")
+    ncov_genome(session, "Vietnam", month, "Vietnam/C/2021", accession="OK000003")  # ngày không đủ
+    ncov_genome(session, "Vietnam", exact, "HKU-SZ-002a_2020", accession="OK000004")  # trong exclude.txt của ncov
+    root = ncov_genome(session, "China", (dt.date(2019, 12, 26),) * 2, "Wuhan-Hu-1/2019", accession="MN908947")
+
+    chosen = picked(session, covid)
+
+    # Trần 2 đã đủ với mẫu trong nước, nhưng gốc của workflow vẫn vào cây.
+    assert chosen == {first.id: "home", second.id: "home", root.id: "context"}

@@ -109,14 +109,21 @@ def check_publication(folder: Path, frequencies_source: Path | None = None) -> d
         mutations = {gene: list(values) for gene, values in branch.get("mutations", {}).items() if values}
         assert published.get(index, {}) == mutations, index
         count("mutations", sum(len(values) for values in mutations.values()))
-    assert _read(folder, "mutations.json")["rootSequence"] == (auspice.get("root_sequence") or {})
+    # Chuỗi gốc nằm trong cây (dengue, sởi) hoặc ở file riêng mà build giữ cạnh cây (ncov).
+    beside = folder.parent / "root-sequence.json"
+    root_sequence = auspice.get("root_sequence") or (
+        json.loads(beside.read_text(encoding="utf-8")) if beside.is_file() else {}
+    )
+    assert _read(folder, "mutations.json")["rootSequence"] == root_sequence
 
     # Cột của workflow.
     for column in manifest["columns"]:
         if column["source"] != "workflow":
             continue
         content = _read(folder, column["file"]["path"])
-        key = "clade_membership" if column["key"] == "clade" else column["key"]
+        # Cột `clade` của bản publish là coloring `clade_membership` (dengue, ncov), hay coloring `clade` (sởi).
+        keys = {coloring["key"] for coloring in auspice["meta"].get("colorings", [])}
+        key = "clade_membership" if column["key"] == "clade" and "clade_membership" in keys else column["key"]
         carriers = nodes if column["scope"] == "node" else tips
         for position, node in enumerate(carriers):
             attr = node.get("node_attrs", {}).get(key) or {}

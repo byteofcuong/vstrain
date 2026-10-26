@@ -11,6 +11,7 @@ from app.build.workflow import (
     read_benchmarks,
     snakemake_command,
     targets,
+    write_overlay,
 )
 from app.jobs.tools import ALLOWED_TOOLS
 from app.models import DatasetDef
@@ -42,6 +43,35 @@ def test_the_overlay_changes_only_what_the_webapp_decides():
     }
 
 
+def test_the_measles_overlay_builds_one_target_from_every_sample_the_webapp_chose():
+    measles = DatasetDef(slug="measles-n450", pathogen="measles", serotype="global", gene="N450", min_length=400)
+
+    assert overlay(measles) == {
+        "builds": ["N450/global"],
+        "inputs": [{"name": "webapp", "metadata": "data/metadata.tsv", "sequences": "data/sequences.fasta"}],
+        # Tên mẫu là mã nội bộ, ở cột `strain`.
+        "strain_id_field": "strain",
+        # Workflow ưu tiên `custom_subsample` hơn `subsample`: lấy trọn, chỉ giữ ngưỡng độ dài của nó.
+        "custom_subsample": {"N450/global": {"samples": {"all": {"min_length": 400}}}},
+    }
+    assert targets(measles) == ("auspice/measles_N450_global.json", "auspice/measles_N450_global_tip-frequencies.json")
+
+
+def test_the_ncov_overlay_builds_one_target_rooted_on_the_sample_that_holds_the_reference():
+    covid = DatasetDef(slug="sars-cov-2-vietnam", pathogen="sars-cov-2", serotype="vietnam", gene="genome")
+
+    assert overlay(covid, root="S0001234") == {
+        "inputs": [{"name": "webapp", "metadata": "data/metadata.tsv", "sequences": "data/sequences.fasta"}],
+        "builds": {"vietnam": {"subsampling_scheme": "all"}},
+        # Danh sách của workflow khoá theo tên mẫu; tên mẫu là mã nội bộ, mẫu đã được loại lúc chọn.
+        "files": {"exclude": "data/exclude.txt", "include": "data/include.txt"},
+        "refine": {"root": "S0001234"},
+    }
+    # Không có mẫu gốc thì để gốc của workflow như cũ (build sẽ hỏng ở refine, báo rõ).
+    assert "refine" not in overlay(covid)
+    assert targets(covid) == ("auspice/ncov_vietnam.json", "auspice/ncov_vietnam_tip-frequencies.json")
+
+
 @pytest.mark.parametrize(("serotype", "gene"), [("denv1", "genome"), ("denv4", "E"), ("all", "genome"), ("all", "E")])
 def test_the_targets_are_the_tree_and_its_tip_frequencies(serotype, gene):
     assert targets(dataset(serotype, gene)) == (
@@ -66,11 +96,12 @@ def test_the_targets_come_before_the_config_file_which_would_swallow_them():
 
 
 def test_snakemake_is_an_allowed_tool():
-    assert ALLOWED_TOOLS == frozenset({"augur", "nextclade", "iqtree", "snakemake"})
+    assert ALLOWED_TOOLS == frozenset({"augur", "nextclade", "iqtree", "snakemake", "csvtk", "seqkit"})
 
 
 def test_the_workflow_is_copied_checked_and_given_its_inputs(tmp_path):
-    phylogenetic = prepare_workflow(VENDORED, tmp_path, dataset("denv1", "E"))
+    phylogenetic = prepare_workflow(VENDORED, tmp_path, "phylogenetic")
+    write_overlay(phylogenetic, dataset("denv1", "E"))
 
     assert phylogenetic == tmp_path / "workflow" / "phylogenetic"
     assert (phylogenetic / "Snakefile").read_bytes() == (VENDORED / "phylogenetic" / "Snakefile").read_bytes()
@@ -87,6 +118,20 @@ def test_the_workflow_is_copied_checked_and_given_its_inputs(tmp_path):
         json.loads(first + "\n" + body)
 
 
+def test_the_ncov_workflow_runs_at_the_root_of_its_copy(tmp_path):
+    covid = get_pathogen("sars-cov-2").workflow
+
+    target = DatasetDef(slug="sars-cov-2-vietnam", pathogen="sars-cov-2", serotype="vietnam", gene="genome")
+    folder = prepare_workflow(covid.root, tmp_path, ".")
+    write_overlay(folder, target, root="S0000007")
+
+    assert folder == tmp_path / "workflow"
+    assert (folder / "Snakefile").is_file() and (folder / "defaults" / "parameters.yaml").is_file()
+    assert (folder / "data").is_dir()
+    body = (folder / "overlay.yaml").read_text(encoding="utf-8").split("\n", 1)[1]
+    assert json.loads(body)["refine"] == {"root": "S0000007"}
+
+
 @pytest.mark.parametrize("change", ["edit", "add", "remove"])
 def test_a_vendored_workflow_that_differs_from_its_checksums_is_not_run(tmp_path, change):
     source = tmp_path / "source"
@@ -100,7 +145,7 @@ def test_a_vendored_workflow_that_differs_from_its_checksums_is_not_run(tmp_path
         (rules / "export.smk").unlink()
 
     with pytest.raises(VendoredWorkflowChanged, match="export.smk|extra.smk"):
-        prepare_workflow(source, tmp_path / "job", dataset())
+        prepare_workflow(source, tmp_path / "job", "phylogenetic")
 
 
 def test_the_copy_that_will_run_is_what_gets_checked(tmp_path, monkeypatch):
@@ -118,7 +163,7 @@ def test_the_copy_that_will_run_is_what_gets_checked(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "copytree", copy_then_change)
 
     with pytest.raises(VendoredWorkflowChanged, match="export.smk"):
-        prepare_workflow(VENDORED, tmp_path / "job", dataset())
+        prepare_workflow(VENDORED, tmp_path / "job", "phylogenetic")
 
 
 def test_each_benchmark_becomes_a_step_and_a_broken_one_does_not_stop_the_rest(tmp_path):

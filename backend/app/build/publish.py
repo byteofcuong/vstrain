@@ -31,6 +31,7 @@ from app.build.columnar import (
 from app.build.deep_json import load_json
 from app.config import settings
 from app.models import AdminUnit, Build, BuildSample, DatasetDef, Sample
+from app.pathogens.registry import PATHOGENS
 
 FORMAT_VERSION = 2
 # Thư mục tạm cũ hơn mức này chắc chắn không còn job nào đang ghi: một lần publish mất chưa tới một giây.
@@ -54,6 +55,8 @@ WEBAPP_COLUMNS = (
 ACKNOWLEDGEMENTS = ("authors", "institution", "url")
 # File do `build_dataset` để lại cạnh cây trong thư mục build.
 FREQUENCIES_SOURCE = "tip-frequencies.json"
+# Chuỗi gốc, khi workflow ghi nó ra file riêng thay vì vào cây (ncov).
+ROOT_SEQUENCE_SOURCE = "root-sequence.json"
 VERSIONS_SOURCE = "versions.json"
 WORKFLOW_SOURCE = "workflow.json"
 # File chung của một bản publish, theo thứ tự trong manifest; cột nằm ở danh sách riêng.
@@ -64,6 +67,7 @@ _TOP_FILES = (
     "mutations.json",
     "entropy.json",
     "frequencies.json",
+    "root-sequence.json",
     "auspice.json",
 )
 
@@ -124,7 +128,15 @@ def _optional_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def _meta(auspice: dict[str, Any], build: Build, versions: dict[str, str], workflow: dict[str, Any]) -> dict[str, Any]:
+def _repository(pathogen: str) -> str | None:
+    """Kho workflow của mầm bệnh; mầm bệnh registry không còn có (build cũ được publish lại) thì không biết."""
+    known = PATHOGENS.get(pathogen)
+    return known.workflow.repository if known else None
+
+
+def _meta(
+    auspice: dict[str, Any], build: Build, versions: dict[str, str], workflow: dict[str, Any], repository: str | None
+) -> dict[str, Any]:
     meta = auspice.get("meta", {})
     return {
         "title": meta.get("title"),
@@ -134,7 +146,8 @@ def _meta(auspice: dict[str, Any], build: Build, versions: dict[str, str], workf
         "description": meta.get("description"),
         "warning": meta.get("warning"),
         # Commit build ghi lúc dựng, không phải commit của registry lúc publish (có thể đã cập nhật); build cũ: None.
-        "workflow": {"commit": workflow.get("commit")},
+        # Kho thì theo mầm bệnh; build không có commit là build cũ, dựng bằng đường riêng của webapp.
+        "workflow": {"commit": workflow.get("commit"), "repository": repository if workflow.get("commit") else None},
         "toolVersions": versions,
         # Lúc cây (và mọi thuộc tính suy luận) được tính; không dùng giờ publish, để publish lại cho cùng nội dung.
         "inferredAt": build.finished_at.isoformat() if build.finished_at else None,
@@ -147,6 +160,9 @@ def _meta(auspice: dict[str, Any], build: Build, versions: dict[str, str], workf
 def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) -> dict[str, bytes]:
     auspice_bytes = (folder / "auspice.json").read_bytes()
     auspice = load_json(auspice_bytes)  # cây có thể sâu hơn giới hạn của `json.loads`
+    root_sequence = _optional_json(folder / ROOT_SEQUENCE_SOURCE)
+    if root_sequence is not None:
+        auspice["root_sequence"] = root_sequence
     arrays = tree_arrays(auspice)
     tips = _tip_rows(session, build, [arrays["name"][index] for index in arrays["tipNode"]])
     unit_names = dict(session.execute(select(AdminUnit.code, AdminUnit.name_vi)).all())
@@ -189,6 +205,7 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
                 build,
                 _optional_json(folder / VERSIONS_SOURCE) or {},
                 _optional_json(folder / WORKFLOW_SOURCE) or {},
+                _repository(dataset.pathogen),
             )
         ),
         "mutations.json": _dump(mutation_table(auspice)),
@@ -198,6 +215,8 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
     frequencies = _optional_json(folder / FREQUENCIES_SOURCE)
     if frequencies is not None:
         files["frequencies.json"] = _dump(frequency_table(auspice, frequencies))
+    if root_sequence is not None:
+        files["root-sequence.json"] = _dump(root_sequence)
     files.update({f"col.{content['key']}.json": _dump(content) for _, content in columns})
 
     manifest = {

@@ -155,6 +155,8 @@ export interface DatasetMeta {
   dataProvenance: Link[];
   warning: string | null;
   workflowCommit: string | null;
+  /** Kho GitHub của workflow (`chủ/tên`); build không dựng bằng workflow nào thì `null`. */
+  workflowRepository: string | null;
 }
 
 export interface Link {
@@ -174,6 +176,12 @@ function links(value: unknown): Link[] {
   });
 }
 
+/** `chủ/tên` của một kho GitHub; thứ khác thành `null`, để không thành một liên kết lạ. */
+function repository(value: unknown): string | null {
+  const name = text(value);
+  return name && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name) && !name.split("/").includes("..") ? name : null;
+}
+
 /** `meta.json` của bản publish: chỉ giữ các trường khung trang cần, đúng kiểu; trường sai kiểu thành rỗng. */
 export async function loadMeta(get: FetchJson, manifestUrl: string, manifest: Manifest): Promise<DatasetMeta> {
   const meta = ((await get(fileUrl(manifestUrl, manifest.files.meta.path))) ?? {}) as Record<string, unknown>;
@@ -183,6 +191,7 @@ export async function loadMeta(get: FetchJson, manifestUrl: string, manifest: Ma
     dataProvenance: links(meta.dataProvenance),
     warning: text(meta.warning),
     workflowCommit: text((meta.workflow as { commit?: unknown } | undefined)?.commit),
+    workflowRepository: repository((meta.workflow as { repository?: unknown } | undefined)?.repository),
   };
 }
 

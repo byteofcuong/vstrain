@@ -1,0 +1,51 @@
+# Cấu hình mầm bệnh sởi (Phase 29, specs/SPEC-nhieu-mam-benh.md). Đọc bằng app/pathogens/registry.py.
+# Chỉ cây N450 (đoạn 450 nt cuối gen N, vùng định genotype của WHO). Không nhận mẫu nộp: không có `lineages`.
+
+id = "measles"
+name_vi = "Sởi"
+name_en = "Measles virus"
+
+[source]
+# Dữ liệu đã qua ingest của Nextstrain, nguồn Pathoplexus `ppx_open` (đã duyệt tải hằng ngày, 2026-10-26).
+metadata_url = "https://data.nextstrain.org/files/workflows/measles/metadata.tsv.zst"
+sequences_url = "https://data.nextstrain.org/files/workflows/measles/sequences.fasta.zst"
+# Khoá mẫu là mã Pathoplexus (`PP_…`), cũng là tiêu đề FASTA; mã GenBank nằm ở `INSDC_accession`.
+required_columns = ["accession", "strain", "date", "region", "country", "division", "location", "host"]
+known_columns = [
+    "pathoplexus_strain", "PPX_accession", "PPX_accession__url", "INSDC_accession", "INSDC_accession__url",
+    "genotype_ppx", "date_submitted", "sra_accession", "authors", "institution", "dataUseTerms",
+    "dataUseTerms__url", "restrictedUntil", "is_reference", "clade", "coverage", "missing_data", "divergence",
+    "nonACGTN", "QC_overall", "QC_missing_data", "QC_mixed_sites", "QC_rare_mutations", "QC_snp_clusters",
+    "QC_frame_shifts", "QC_stop_codons", "frame_shifts", "private_reversion_substitutions",
+    "private_labeled_substitutions", "private_unlabeled_substitutions", "private_total_reversion_substitutions",
+    "private_total_labeled_substitutions", "private_total_unlabeled_substitutions",
+    "private_total_private_substitutions", "private_snp_clusters", "private_total_snp_clusters",
+]
+
+[workflow]
+kind = "measles"
+# Đường dẫn tính từ gốc repo. Bản chép phải khớp vendor/nextstrain-measles/SHA256SUMS.
+path = "vendor/nextstrain-measles/phylogenetic"
+commit = "309d337318f431cf0fef589b8699228ac9c82198"
+# Đích `{gene}/{serotype}` của workflow; `serotype` ở đây là phạm vi của cây (`global`).
+output_pattern = "auspice/measles_{gene}_{serotype}.json"
+frequencies_pattern = "auspice/measles_{gene}_{serotype}_tip-frequencies.json"
+# Danh sách loại của workflow, khoá theo mã Pathoplexus (tính từ `path`).
+exclude = "defaults/dropped_strains.txt"
+serotypes = ["global"]
+genes = ["N450"]
+
+[selection]
+# Mầm bệnh này không có danh sách loại riêng, và không lọc theo độ phủ gen (N450 được Nextclade cắt khi gióng).
+
+[[datasets]]
+slug = "measles-n450"
+title_vi = "Sởi, đoạn gen N450: Việt Nam và bối cảnh thế giới"
+title_en = "Measles, N450: Viet Nam and global context"
+serotype = "global"
+gene = "N450"
+# min_length của đoạn N450 trong workflow.
+min_length = 400
+max_samples = 2000
+min_context_share = 0.25
+interval_hours = 24

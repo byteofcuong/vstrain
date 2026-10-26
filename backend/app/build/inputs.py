@@ -8,11 +8,13 @@ vào lệnh (ADR-011).
 import csv
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.build.metadata import METADATA_COLUMNS, input_rows, metadata_row
+from app.build.metadata import input_rows, table
 from app.build.selection import inputs_hash, require_buildable, select_samples
+from app.build.workflow import input_names
 from app.models import Build, BuildSample, DatasetDef, Sample, SampleSequence
 
 
@@ -34,11 +36,13 @@ def start_build(session: Session, dataset: DatasetDef, job_id: int) -> Build:
 
 
 def write_inputs(session: Session, build_id: int, dataset: DatasetDef, folder: Path) -> int:
-    """Viết `metadata_<serotype>.tsv`, `sequences_<serotype>.fasta` và hai danh sách rỗng vào `folder`.
+    """Viết file metadata, file chuỗi (tên theo kiểu workflow, `input_names`) và hai danh sách rỗng vào `folder`.
 
     Trả về số mẫu. Chuỗi là chuỗi gốc: workflow tự gióng.
     """
     pathogen = require_buildable(dataset)
+    columns, row_cells = table(pathogen)
+    metadata_name, sequences_name = input_names(dataset)
     rows = session.execute(
         input_rows(SampleSequence.sequence)
         .join(BuildSample, BuildSample.sample_id == Sample.id)
@@ -47,17 +51,31 @@ def write_inputs(session: Session, build_id: int, dataset: DatasetDef, folder: P
     )
     count = 0
     with (
-        (folder / f"metadata_{dataset.serotype}.tsv").open("w", encoding="utf-8", newline="") as table,
-        (folder / f"sequences_{dataset.serotype}.fasta").open("w", encoding="ascii", newline="\n") as fasta,
+        (folder / metadata_name).open("w", encoding="utf-8", newline="") as handle,
+        (folder / sequences_name).open("w", encoding="ascii", newline="\n") as fasta,
     ):
         # Ô có dấu nháy kép được đặt trong nháy (mặc định của `csv`); Augur đọc TSV theo cùng quy ước.
-        metadata = csv.writer(table, delimiter="\t", lineterminator="\n")
-        metadata.writerow(METADATA_COLUMNS)
+        metadata = csv.writer(handle, delimiter="\t", lineterminator="\n")
+        metadata.writerow(columns)
         for row in rows:
-            metadata.writerow(metadata_row(row, pathogen.workflow.lineage_column))
+            metadata.writerow(row_cells(row))
             fasta.write(f">{row.internal_id}\n{row.sequence}\n")
             count += 1
     # Danh sách của workflow khoá theo accession; mẫu đã được loại lúc chọn (`selection.py`).
     for name in ("exclude.txt", "include.txt"):
         (folder / name).write_text("", encoding="utf-8")
     return count
+
+
+def root_sample(session: Session, build_id: int, dataset: DatasetDef) -> str | None:
+    """Mã nội bộ của mẫu làm gốc cây (mẫu bắt buộc đầu tiên của cấu hình, ví dụ `Wuhan-Hu-1/2019` của ncov) nếu nó
+    có trong build; `None` khi mầm bệnh không có mẫu bắt buộc."""
+    names = require_buildable(dataset).always_include
+    if not names:
+        return None
+    return session.scalar(
+        select(Sample.internal_id)
+        .join(BuildSample, BuildSample.sample_id == Sample.id)
+        .where(BuildSample.build_id == build_id, Sample.display_name == names[0])
+        .limit(1)
+    )

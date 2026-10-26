@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { smallTree } from "./fixtures";
 import { computePositions } from "./layout";
 import { parseTree } from "./parse";
-import { clampView, fitView, pan, toWorldX, toWorldY, zoomAt, zoomWithin } from "./view";
+import { clampView, fitView, fitWithin, pan, toWorldX, toWorldY, zoomAt, zoomWithin } from "./view";
 
 const tree = parseTree(smallTree());
 const PADDING = { top: 10, right: 20, bottom: 30, left: 40 };
@@ -131,5 +131,23 @@ describe("view", () => {
     expect(zoomed.offsetX).toBe(fit.offsetX); // mép trái của cây dừng ở lề trái
     const farLeft = clampView(pan(zoomAt(fit, 500, 300, 4, 4), -1e6, -1e6), fit, 50);
     expect(farLeft.offsetX + farLeft.scaleX).toBeCloseTo(fit.offsetX + fit.scaleX); // mép phải dừng ở lề phải
+  });
+
+  it("fits a small region at the zoom limit with the region centred, not pushed off the canvas", () => {
+    const fit = fitView(1040, 540, PADDING, "rect");
+    // Một clade nhỏ ở giữa cây: vừa khít cần phóng 100 lần theo chiều dọc, quá giới hạn 8.
+    const box = { x0: 0.6, x1: 0.9, y0: 0.4, y1: 0.41 };
+
+    const view = fitWithin(1040, 540, PADDING, "rect", box, fit, 60, 8);
+
+    expect(view.scaleY).toBe(fit.scaleY * 8);
+    const top = view.offsetY + box.y0 * view.scaleY;
+    const bottom = view.offsetY + box.y1 * view.scaleY;
+    expect(top).toBeGreaterThanOrEqual(PADDING.top);
+    expect(bottom).toBeLessThanOrEqual(540 - PADDING.bottom);
+    expect((top + bottom) / 2).toBeCloseTo(PADDING.top + (540 - PADDING.top - PADDING.bottom) / 2);
+    // Vùng vừa với giới hạn thì như `fitView`.
+    const wide = { x0: 0.2, x1: 0.9, y0: 0.2, y1: 0.6 };
+    expect(fitWithin(1040, 540, PADDING, "rect", wide, fit, 60, 8)).toEqual(fitView(1040, 540, PADDING, "rect", wide));
   });
 });

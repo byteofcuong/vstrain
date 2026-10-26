@@ -14,6 +14,8 @@ export interface DatasetInfo {
   slug: string;
   title: string;
   pathogen: string;
+  /** Tên mầm bệnh theo registry (mầm bệnh registry không còn có thì là mã của nó). */
+  pathogenName: { vi: string; en: string };
   /** Lineage của mẫu nộp được gắn tạm vào cây này; `null` với cây gen E và cây gộp các serotype. */
   lineage: string | null;
   /** Đích của workflow: serotype (hay "all") × gen ("genome", "E"). */
@@ -123,6 +125,17 @@ export async function fetchSequences(slug: string, samples: string[]): Promise<{
 export async function listDatasets(signal?: AbortSignal): Promise<DatasetInfo[]> {
   const page = await get<{ items: DatasetInfo[] }>("/api/datasets?limit=500", signal);
   return page.items;
+}
+
+/** Các dataset theo mầm bệnh, giữ thứ tự xuất hiện đầu tiên của mỗi mầm bệnh (API xếp theo slug). */
+export function byPathogen(datasets: DatasetInfo[]): DatasetInfo[][] {
+  const groups = new Map<string, DatasetInfo[]>();
+  for (const dataset of datasets) {
+    const group = groups.get(dataset.pathogen);
+    if (group) group.push(dataset);
+    else groups.set(dataset.pathogen, [dataset]);
+  }
+  return [...groups.values()];
 }
 
 export function getDataset(slug: string, signal?: AbortSignal): Promise<DatasetInfo> {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { listDatasets, type DatasetInfo } from "../api";
+import { byPathogen, listDatasets, type DatasetInfo } from "../api";
 import { useT, useUi } from "../state/store";
 
 type State = { state: "loading" } | { state: "ready"; datasets: DatasetInfo[] } | { state: "failed"; message: string };
@@ -45,37 +45,48 @@ export function DatasetList() {
         </div>
       )}
       {state.state === "ready" && state.datasets.length === 0 && <p className="hint">{t("noDatasets")}</p>}
-      {state.state === "ready" && state.datasets.length > 0 && (
-        <ul className="catalogue__list">
-          {state.datasets.map((dataset) => {
-            const build = dataset.currentBuild;
-            return (
-              <li key={dataset.slug} className={build ? undefined : "is-empty"}>
-                <div>
-                  <h2>{build ? <a href={`#/d/${dataset.slug}`}>{dataset.title}</a> : dataset.title}</h2>
-                  <p>
-                    {build
-                      ? [
-                          t("samplesInTree", { count: build.sampleCount ?? 0 }),
-                          build.publishedAt
-                            ? t("publishedOn", { date: day.format(new Date(build.publishedAt)) })
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(", ")
-                      : t("notBuiltYet")}
-                  </p>
-                </div>
-                {build && (
-                  <a className="button" href={`#/d/${dataset.slug}`} aria-label={`${t("openTree")}: ${dataset.title}`}>
-                    {t("openTree")}
-                  </a>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {state.state === "ready" &&
+        byPathogen(state.datasets).map((group) => {
+          const name = group[0].pathogenName[lang];
+          return (
+            <section key={group[0].pathogen} className="catalogue__group" aria-label={name}>
+              <h2>{name}</h2>
+              <ul className="catalogue__list">
+                {group.map((dataset) => {
+                  const build = dataset.currentBuild;
+                  return (
+                    <li key={dataset.slug} className={build ? undefined : "is-empty"}>
+                      <div>
+                        <h3>{build ? <a href={`#/d/${dataset.slug}`}>{dataset.title}</a> : dataset.title}</h3>
+                        <p>
+                          {build
+                            ? [
+                                t("samplesInTree", { count: build.sampleCount ?? 0 }),
+                                build.publishedAt
+                                  ? t("publishedOn", { date: day.format(new Date(build.publishedAt)) })
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(", ")
+                            : t("notBuiltYet")}
+                        </p>
+                      </div>
+                      {build && (
+                        <a
+                          className="button"
+                          href={`#/d/${dataset.slug}`}
+                          aria-label={`${t("openTree")}: ${dataset.title}`}
+                        >
+                          {t("openTree")}
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
     </main>
   );
 }

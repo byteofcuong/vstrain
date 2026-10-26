@@ -1,0 +1,73 @@
+# Cấu hình SARS-CoV-2 (Phase 29, specs/SPEC-nhieu-mam-benh.md): một cây demo tập trung Việt Nam. Đọc bằng
+# app/pathogens/registry.py. Không nhận mẫu nộp: không có `lineages`.
+
+id = "sars-cov-2"
+name_vi = "SARS-CoV-2 (COVID-19)"
+name_en = "SARS-CoV-2"
+
+[source]
+# Tập mở đầy đủ của Nextstrain (GenBank, đã làm sạch), tải mỗi tuần (đã duyệt, 2026-10-26). Hàng triệu bộ gen,
+# nên được lọc ngay khi giải nén (`prefilter`), không nạp nguyên.
+metadata_url = "https://data.nextstrain.org/files/ncov/open/metadata.tsv.zst"
+sequences_url = "https://data.nextstrain.org/files/ncov/open/sequences.fasta.zst"
+interval_days = 7
+# File chuỗi nén 1,29 GB (2026-10-26).
+max_download_mb = 4096
+# Tiêu đề FASTA của tập mở là tên mẫu, không phải accession.
+sequence_id = "strain"
+required_columns = [
+    "strain", "genbank_accession", "date", "region", "country", "division", "location", "host", "length",
+]
+known_columns = [
+    "virus", "gisaid_epi_isl", "genbank_accession_rev", "sra_accession", "region_exposure", "country_exposure",
+    "division_exposure", "segment", "age", "sex", "Nextstrain_clade", "pango_lineage", "GISAID_clade",
+    "originating_lab", "submitting_lab", "authors", "url", "title", "paper_url", "date_submitted", "date_updated",
+    "sampling_strategy", "database", "clade_nextstrain", "clade_who", "Nextclade_pango", "missing_data",
+    "divergence", "nonACGTN", "coverage", "rare_mutations", "reversion_mutations", "potential_contaminants",
+    "QC_missing_data", "QC_mixed_sites", "QC_rare_mutations", "QC_snp_clusters", "QC_frame_shifts",
+    "QC_stop_codons", "QC_overall_score", "QC_overall_status", "frame_shifts", "deletions", "insertions",
+    "substitutions", "aaSubstitutions", "clock_deviation",
+]
+
+[source.columns]
+# Cột của nguồn cho từng trường của webapp, khi khác tên mặc định.
+accession = "genbank_accession"
+
+[source.prefilter]
+# Giữ mẫu của nước nhà, các mẫu của tập bối cảnh mà Nextstrain đã chọn (`ncov/open/asia`, đã duyệt), và gốc của
+# workflow. Lọc bằng csvtk và seqkit của image worker.
+home_country = "Vietnam"
+context_metadata_url = "https://data.nextstrain.org/files/ncov/open/asia/metadata.tsv.xz"
+include_strains = ["Wuhan-Hu-1/2019"]
+
+[workflow]
+kind = "ncov"
+# Workflow ncov chạy ở gốc bản chép (Snakefile nằm ở gốc). Bản chép phải khớp vendor/nextstrain-ncov/SHA256SUMS.
+path = "vendor/nextstrain-ncov"
+root = "vendor/nextstrain-ncov"
+commit = "c8c811ba32ef66955f825d4310290afa862db511"
+# Đích là tên của một mục trong `builds`; `serotype` ở đây là tên đó.
+output_pattern = "auspice/ncov_{serotype}.json"
+frequencies_pattern = "auspice/ncov_{serotype}_tip-frequencies.json"
+# Danh sách loại của workflow, khoá theo tên mẫu (có lẫn vài accession).
+exclude = "defaults/exclude.txt"
+exclude_names = true
+serotypes = ["vietnam"]
+genes = ["genome"]
+
+[selection]
+# Workflow loại mẫu có ngày không đủ (`exclude_ambiguous_dates_by: any`), và cần gốc của nó trong cây.
+require_full_date = true
+always_include = ["Wuhan-Hu-1/2019"]
+
+[[datasets]]
+slug = "sars-cov-2-vietnam"
+title_vi = "SARS-CoV-2: Việt Nam và bối cảnh châu Á"
+title_en = "SARS-CoV-2: Viet Nam and Asian context"
+serotype = "vietnam"
+gene = "genome"
+# filter.min_length của workflow ncov.
+min_length = 27000
+max_samples = 3000
+min_context_share = 0.25
+interval_hours = 168

@@ -27,6 +27,23 @@ def test_the_vendored_workflow_is_exactly_the_one_listed_in_its_checksums():
     assert len(names) == len(listed) == 69
 
 
+@pytest.mark.parametrize(
+    ("pathogen", "files", "expected"),
+    [
+        ("measles", 63, {"nextstrain-pathogen.yaml", "phylogenetic/Snakefile", "shared/vendored/snakemake/config.smk"}),
+        ("sars-cov-2", 65, {"Snakefile", "workflow/snakemake_rules/main_workflow.smk", "defaults/parameters.yaml"}),
+    ],
+)
+def test_every_vendored_workflow_is_exactly_the_one_listed_in_its_checksums(pathogen, files, expected):
+    root = get_pathogen(pathogen).workflow.root
+
+    assert verify_vendored(root) == []
+    listed = (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    names = {line.split("  ", 1)[1] for line in listed}
+    assert expected <= names
+    assert len(names) == len(listed) == files
+
+
 def test_a_changed_file_is_caught(copy):
     snakefile = copy / "phylogenetic" / "Snakefile"
     snakefile.write_bytes(snakefile.read_bytes() + b"\nshell('touch pwned')\n")

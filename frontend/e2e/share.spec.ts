@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openTree, publishedFiles, SLUG, vi } from "./support";
+import { openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
 
 /**
  * Kịch bản "chia sẻ" của viewer (`specs/SPEC-viewer-chia-se.md`): trạng thái xem nằm trên URL; mở link ở trang khác
@@ -24,6 +24,17 @@ test("a copied link opens the same view in another page", async ({ page, context
   const read = await publishedFiles(request);
   const tree = await read<{ tipNode: number[]; branchLabels: { clade: [number, string][] } }>("tree.json");
   const tips = await read<{ accession: (string | null)[] }>("tips.json");
+  // Hai genotype có nhãn clade trên cây, nhiều mẫu nhất trước; lấy từ bản publish vì cây được dựng lại theo dữ liệu.
+  const clade = await read<ColumnFile>("col.clade.json");
+  const size = (value: string) =>
+    tree.tipNode.filter((node, k) => clade.codes[clade.scope === "node" ? node : k] === clade.values.indexOf(value))
+      .length;
+  const labelled = new Set(tree.branchLabels.clade.map(([, name]) => name));
+  const genotypes = clade.values
+    .filter((value) => labelled.has(value) && size(value) > 0)
+    .sort((a, b) => size(b) - size(a))
+    .slice(0, 2);
+  expect(genotypes).toHaveLength(2);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openTree(page);
 
@@ -32,7 +43,7 @@ test("a copied link opens the same view in another page", async ({ page, context
   await page.getByLabel("Tô màu theo").selectOption("country");
   const filter = page.getByRole("region", { name: "Lọc theo thuộc tính" });
   await filter.getByLabel("Lọc theo thuộc tính").selectOption("clade");
-  for (const genotype of ["DENV1/I", "DENV1/V"]) {
+  for (const genotype of genotypes) {
     await filter.getByPlaceholder("Tìm giá trị…").fill(genotype);
     await filter.getByRole("button", { name: new RegExp(`^${genotype} `) }).click();
   }
@@ -63,7 +74,7 @@ test("a copied link opens the same view in another page", async ({ page, context
   expect(link).toBe(page.url());
   const query = new URL(link).hash.split("?")[1];
   expect(query).toContain("c=country");
-  expect(query).toContain("f_clade=DENV1%2FI,DENV1%2FV");
+  expect(query).toContain(`f_clade=${genotypes.map(encodeURIComponent).join(",")}`);
   expect(query).toContain("dmin=2005-01-01");
   expect(query).toContain("l=radial");
   expect(query).toContain("branchLabel=aa");
@@ -85,7 +96,7 @@ test("a copied link opens the same view in another page", async ({ page, context
   expect(other.url()).toBe(link);
 
   // Phóng vào một clade có nhãn và đang hiện (nằm trong bộ lọc): URL mang `label`, link mở ra đã phóng.
-  const [node, label] = tree.branchLabels.clade.find(([, name]) => name === "DENV1/V")!;
+  const [node, label] = tree.branchLabels.clade.find(([, name]) => name === genotypes[1])!;
   await page.getByRole("group", { name: "Bố cục" }).getByLabel("Chữ nhật").check();
   await expect(page.getByRole("group", { name: "Nhãn nhánh" }).getByLabel("Đột biến aa")).toBeChecked();
   await expect(page.getByRole("group", { name: "Khoảng tin cậy của ngày" }).getByLabel("Hiện")).toBeChecked();

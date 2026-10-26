@@ -175,9 +175,10 @@ const MESSAGES = {
     en: "Too many sequence downloads from your network; try again in a few minutes.",
   },
   pictureColoredBy: { vi: "Tô theo {title}", en: "Colored by {title}" },
+  pictureWorkflow: { vi: "workflow {repository}", en: "{repository} workflow" },
   pictureCredit: {
-    vi: "VietStrain · workflow nextstrain/dengue · dữ liệu GenBank · dựng {date} · {count} mẫu đang hiện",
-    en: "VietStrain · nextstrain/dengue workflow · GenBank data · built {date} · {count} samples shown",
+    vi: "dữ liệu GenBank · dựng {date} · {count} mẫu đang hiện",
+    en: "GenBank data · built {date} · {count} samples shown",
   },
   linkCopied: { vi: "Đã chép liên kết", en: "Link copied" },
   linkToCopy: { vi: "Liên kết tới góc nhìn này", en: "Link to this view" },

@@ -34,6 +34,7 @@ import {
 import {
   clampView,
   fitView,
+  fitWithin,
   pan,
   toWorldX,
   toWorldY,
@@ -545,9 +546,14 @@ export function TreeCanvas({
       if (!view || width === 0 || height === 0) return;
       historyRef.current.push({ view, clade: useUi.getState().zoomClade });
       setZoomClade(clade);
-      setView(fitView(width, height, padding, layout, box));
+      const fit = fitRef.current;
+      setView(
+        fit
+          ? fitWithin(width, height, padding, layout, box, fit, ...maxZoom())
+          : fitView(width, height, padding, layout, box),
+      );
     },
-    [padding, layout, setView, setZoomClade],
+    [padding, layout, setView, setZoomClade, maxZoom],
   );
 
   const zoomToClade = useCallback(

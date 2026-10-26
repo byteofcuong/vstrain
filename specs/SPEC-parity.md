@@ -136,7 +136,9 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | Tanglegram (so hai cây) | Không việc nào của người dùng Việt Nam cần so hai cây cạnh nhau |
 | Stream trees | Còn thử nghiệm ở Auspice |
 
-**Cắt vì hạn, ghi là hạn chế** (không phải "không áp dụng"): bố cục clock, unrooted, scatter; animation theo thời gian; đường lây trên bản đồ (V7.1); lịch sử build theo ngày; chọn mẫu theo độ gần di truyền; mầm bệnh thứ hai (quyết sau P20 bằng số đếm NCBI).
+**Cắt vì hạn, ghi là hạn chế** (không phải "không áp dụng"): bố cục clock, unrooted, scatter; animation theo thời gian; đường lây trên bản đồ (V7.1); lịch sử build theo ngày; chọn mẫu theo độ gần di truyền.
+
+**Mầm bệnh thứ hai** (trước đây nằm trong danh sách cắt): làm ở P29, sởi chỉ cây N450, thêm SARS-CoV-2 làm dataset demo (dengue vẫn là mầm bệnh lõi, nộp mẫu chỉ cho dengue); kết quả ở `specs/SPEC-nhieu-mam-benh.md`.
 
 ## Lợi thế phải giữ (đo lại ở P29, P30)
 

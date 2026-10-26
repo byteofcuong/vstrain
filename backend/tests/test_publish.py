@@ -171,6 +171,41 @@ def test_mutations_frequencies_and_entropy_have_their_own_files(session, build, 
     assert [row[0] for row in read(folder, "entropy.json")["genes"]["nuc"]] == [10, 20, 40]
 
 
+def test_a_root_sequence_kept_beside_the_tree_is_used_and_published(session, build, root):
+    # Workflow ncov ghi chuỗi gốc ra file riêng (`--include-root-sequence`), không nằm trong cây.
+    stored = root / f"dengue-denv1/b{build.id:06d}"
+    tree = json.loads((stored / "auspice.json").read_text(encoding="utf-8"))
+    sequence = tree.pop("root_sequence")
+    (stored / "auspice.json").write_text(json.dumps(tree), encoding="utf-8")
+    (stored / "root-sequence.json").write_text(json.dumps(sequence), encoding="utf-8")
+
+    folder = root / publish_build(session, build, root)
+
+    assert read(folder, "mutations.json")["rootSequence"] == sequence
+    assert read(folder, "root-sequence.json") == sequence
+    assert read(folder, "manifest.json")["files"]["root-sequence"]["path"] == "root-sequence.json"
+    # Bản tải về vẫn là đúng file của workflow.
+    assert "root_sequence" not in read(folder, "auspice.json")
+
+
+def test_a_build_of_a_pathogen_the_registry_no_longer_has_publishes_without_naming_a_repository(
+    session, dataset, build, root
+):
+    dataset.pathogen = "zika"
+    session.flush()
+
+    folder = root / publish_build(session, build, root)
+
+    assert read(folder, "meta.json")["workflow"] == {"commit": BUILT_WITH_COMMIT, "repository": None}
+
+
+def test_a_tree_that_holds_its_root_sequence_has_no_separate_file(session, build, root):
+    folder = root / publish_build(session, build, root)
+
+    assert not (folder / "root-sequence.json").exists()
+    assert "root-sequence" not in read(folder, "manifest.json")["files"]
+
+
 def test_the_metadata_names_the_workflow_the_tools_and_when_the_tree_was_inferred(session, build, root):
     folder = root / publish_build(session, build, root)
 
@@ -181,7 +216,8 @@ def test_the_metadata_names_the_workflow_the_tools_and_when_the_tree_was_inferre
     assert meta["dataProvenance"][0]["name"] == "GenBank"
     assert (meta["description"], meta["warning"]) == ("Lời cảm ơn các phòng thí nghiệm.", "Cây thử")
     # Commit lúc dựng cây, không phải commit đang có trong registry lúc publish (publish lại sau khi cập nhật workflow).
-    assert meta["workflow"] == {"commit": BUILT_WITH_COMMIT}
+    # Kho của workflow lấy theo mầm bệnh của dataset, để chân trang và ảnh xuất ra nêu đúng workflow.
+    assert meta["workflow"] == {"commit": BUILT_WITH_COMMIT, "repository": "nextstrain/dengue"}
     assert meta["toolVersions"] == TOOL_VERSIONS
     assert meta["inferredAt"] == "2026-10-23T05:00:00+00:00"
     assert meta["genomeAnnotations"]["E"] == {"start": 11, "end": 40, "strand": "+", "type": "CDS"}
@@ -246,7 +282,8 @@ def test_an_older_build_without_frequencies_tool_versions_or_workflow_commit_sti
     assert not (folder / "frequencies.json").exists()
     assert "frequencies" not in read(folder, "manifest.json")["files"]
     assert read(folder, "meta.json")["toolVersions"] == {}
-    assert read(folder, "meta.json")["workflow"] == {"commit": None}  # không biết, không đoán
+    # Không biết, không đoán: build cũ được dựng bằng đường riêng của webapp, không bằng workflow nào.
+    assert read(folder, "meta.json")["workflow"] == {"commit": None, "repository": None}
     assert read(folder, "mutations.json") == {"genes": [], "nodes": [], "rootSequence": {}}
 
 

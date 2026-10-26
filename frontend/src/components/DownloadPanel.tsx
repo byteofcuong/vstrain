@@ -22,6 +22,8 @@ interface Props {
   /** Nhãn của mỗi dòng legend (theo thứ tự `coloring.order`, hoặc các khoảng ngày), để vẽ vào ảnh. */
   legend: LegendEntry[];
   colorTitle: string | null;
+  /** Kho của workflow dựng cây, ghi vào chú thích ảnh; không biết thì không ghi. */
+  workflowRepository: string | null;
   exportRef: React.MutableRefObject<TreeExport | null>;
 }
 
@@ -93,10 +95,11 @@ export function DownloadPanel(props: Props) {
     const svg = composeSvg({
       title: manifest.dataset.title,
       subtitle: props.colorTitle ? t("pictureColoredBy", { title: props.colorTitle }) : "",
-      credit: t("pictureCredit", {
-        date: manifest.build.createdAt.slice(0, 10),
-        count: formatNumber(lang, visibleCount),
-      }),
+      credit: [
+        "VietStrain",
+        ...(props.workflowRepository ? [t("pictureWorkflow", { repository: props.workflowRepository })] : []),
+        t("pictureCredit", { date: manifest.build.createdAt.slice(0, 10), count: formatNumber(lang, visibleCount) }),
+      ].join(" · "),
       tree: drawn,
       legend: props.legend,
       background: drawn.background,

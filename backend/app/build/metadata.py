@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import Select, select
 
 from app.models import Sample, SampleAlignment, SampleSequence
+from app.pathogens import Pathogen
 
 # Cột của file metadata; `vs_id` là `strain_id_field` của overlay.
 METADATA_COLUMNS = (
@@ -84,6 +85,8 @@ def input_rows(*extra: Any) -> Select:
             Sample.date_min,
             Sample.date_max,
             Sample.country,
+            Sample.division_raw,
+            Sample.location_raw,
             Sample.host,
             Sample.meta,
             SampleAlignment.lineage,
@@ -111,3 +114,36 @@ def metadata_row(row: Any, lineage_column: str) -> list[str]:
         values["host"] = row.host
         values[lineage_column] = row.meta.get(lineage_column)
     return [_cell(values[column]) for column in METADATA_COLUMNS]
+
+
+def source_columns(pathogen: Pathogen) -> tuple[str, ...]:
+    """Cột của bảng metadata cho mầm bệnh không phải dengue: mọi cột của nguồn, cột tên mẫu đứng đầu."""
+    strain = pathogen.source.columns["strain"]
+    others = [name for name in (*pathogen.source.required_columns, *pathogen.source.known_columns) if name != strain]
+    return (strain, *others)
+
+
+def source_row(row: Any, pathogen: Pathogen) -> list[str]:
+    """Các ô của một mẫu theo `source_columns`: cột của nguồn chuyển nguyên từ `meta`; tên mẫu là mã nội bộ; các
+    trường webapp tách ra khi nạp (accession, ngày, nơi lấy mẫu, vật chủ) viết lại vào đúng cột của nguồn."""
+    columns = pathogen.source.columns
+    values = {name: row.meta.get(name) for name in source_columns(pathogen)}
+    values.update(
+        {
+            columns["strain"]: row.internal_id,
+            columns["accession"]: row.accession,
+            columns["date"]: augur_date(row.date_min, row.date_max),
+            columns["country"]: row.country,
+            columns["division"]: row.division_raw,
+            columns["location"]: row.location_raw,
+            columns["host"]: row.host,
+        }
+    )
+    return [_cell(values.get(name)) for name in source_columns(pathogen)]
+
+
+def table(pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
+    """Cột và hàm viết dòng của file metadata cho một mầm bệnh."""
+    if pathogen.workflow.kind == "dengue":
+        return METADATA_COLUMNS, lambda row: metadata_row(row, pathogen.workflow.lineage_column)
+    return source_columns(pathogen), lambda row: source_row(row, pathogen)

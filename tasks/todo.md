@@ -732,6 +732,24 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** e2e:web bắt được hai lỗi mà `vite preview` không thấy: CSP chặn ảnh `blob:` (xuất PNG hỏng; nay `img-src 'self' blob:`) và giới hạn thân của location regex mới. Chụp ảnh bắt được hai lỗi bố cục: chú thích của panel tần suất ẩn hiện làm cột bên phải co giãn, và nút chia sẻ đè lên nút phóng khi khung cây hẹp. Phần 35 nghìn tip của C9 dời sang Phase 29. Trên Docker Desktop, giới hạn tải FASTA là chung cho mọi người dùng ở máy phát triển.
 
+## Phase 29a: mầm bệnh thứ hai (sởi N450) và SARS-CoV-2 (dataset demo)
+
+Đặc tả: `specs/SPEC-nhieu-mam-benh.md`. Dengue vẫn là mầm bệnh lõi; nộp mẫu chỉ cho dengue. Không thêm dependency, không migration. Thêm `csvtk`, `seqkit` (có sẵn trong image `nextstrain/base`) vào `ALLOWED_TOOLS`.
+
+- [x] T29.1 Chép workflow `nextstrain/measles` (commit `309d337`) và `nextstrain/ncov` (commit `c8c811b`, tag v18) vào `vendor/`, có `SHA256SUMS`. Kiểm chứng: `tests/test_vendor.py`
+- [x] T29.2 `pathogen.toml` có kiểu workflow (`dengue`, `measles`, `ncov`), thư mục gốc của bản chép, kho GitHub, cột của nguồn, trường mang tiêu đề FASTA, chu kỳ nạp, trần tải, lọc trước; mọi trường mới có mặc định theo dengue, file của dengue không đổi. Kiểm chứng: `tests/test_pathogen_registry.py`
+- [x] T29.3 Overlay, đích và file đầu vào theo kiểu workflow; gốc cây ncov là mã nội bộ của Wuhan-Hu-1/2019, thiếu thì dừng trước khi chạy. Kiểm chứng: `tests/test_build_{workflow,inputs,pipeline}.py`
+- [x] T29.4 Chọn mẫu: ngày đủ (ncov), danh sách loại theo tên mẫu, mẫu bắt buộc ngoài trần. Kiểm chứng: `tests/test_build_selection.py`
+- [x] T29.5 Nạp: cột riêng của nguồn, tiêu đề FASTA theo tên mẫu, accession `?` là thiếu; lọc trước tập mở SARS-CoV-2 bằng `csvtk`/`seqkit` trên file nén; rút bản ghi chỉ trong mẫu nước nhà; nạp mỗi tuần; xoá file nguồn nặng cả khi hỏng. Kiểm chứng: `tests/test_{import_genbank,genbank_source,prefilter,schedule}.py`
+- [x] T29.6 Publish: chuỗi gốc ở file riêng (ncov), `meta.workflow.repository`. Viewer: byline và chú thích ảnh nêu đúng workflow; danh sách và bộ chọn dataset nhóm theo mầm bệnh (`pathogenName` của API). Kiểm chứng: `tests/test_{publish,datasets_api}.py`, `src/{api,data/load}.test.ts`, `e2e/{viewer,frame,download}.spec.ts`
+- [x] T29.7 Sửa lỗi của P28 lộ ra trên cây mới: "Phóng vào phần đang lọc" với clade nhỏ chạm trần phóng (`fitWithin`). Kiểm chứng: `src/tree/layout.test.ts`, `e2e/parity.spec.ts`
+- [x] T29.8 Chạy thật qua job: nạp sởi và SARS-CoV-2, dựng `measles-n450` (1.817 tip) và `sars-cov-2-vietnam` (2.931 tip), `augur validate`, round-trip 100% node. Kiểm chứng: `do-dac/results/P29-mam-benh/README.md`
+- [x] T29.9 Reviewer độc lập hai pha: không có phát hiện mức cao; sửa 3 (file nặng khi nạp hỏng, thiếu mẫu gốc, mầm bệnh không còn), ghi nhận 5. Kiểm chứng: mục Review của đặc tả
+
+**Kiểm chứng (2026-10-26, mã cuối):** backend `pytest` trong image api → 1.155 passed, 15 skipped; trong image worker → 1.170 passed; `ruff` sạch. Frontend: `npx vitest run` → 429 passed; `typecheck`, `lint` sạch; `npm run e2e` → 74 passed; `npm run build && npm run e2e:web` → 82 passed. Mutation check: 57 chỗ sửa thử, tất cả bị bắt (7 sống ở lượt đầu, đã thêm test). M6: hash đầu vào của 10 dataset dengue giống hệt giữa mã `main` và mã mới trên database thật. Ảnh 1280/390 px: `do-dac/results/P29-mam-benh/anh/`.
+
+**Điều cần biết:** hash đầu vào gồm hash của file cấu hình mầm bệnh, nên thêm một dòng vào file dengue là dựng lại cả mười cây (đã gặp, đã chặn bằng test ghim hash). Nạp SARS-CoV-2 cần khoảng 2,3 GB tải và 15 phút mỗi tuần; job dựng cây SARS-CoV-2 cần mạng. Sau khi cập nhật lên phase này, chạy `python -m app.cli republish` để bản publish cũ có kho workflow. E2e không được viết cứng giá trị của dữ liệu: lịch dựng lại cây khi GenBank có dữ liệu mới.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

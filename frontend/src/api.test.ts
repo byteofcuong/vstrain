@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, getMe, logIn, logOut, submitSample } from "./api";
+import { ApiError, byPathogen, getMe, logIn, logOut, submitSample, type DatasetInfo } from "./api";
 
 const USER = { email: "lab@example.org", displayName: "Phòng xét nghiệm A", role: "submitter" };
 
@@ -113,5 +113,26 @@ describe("getMe", () => {
     answer(500, { error: { code: "INTERNAL_ERROR", message: "The server could not handle this request" } });
 
     await expect(getMe()).rejects.toMatchObject({ status: 500, code: "INTERNAL_ERROR" });
+  });
+});
+
+describe("byPathogen", () => {
+  const dataset = (slug: string, pathogen: string) =>
+    ({ slug, pathogen, pathogenName: { vi: pathogen, en: pathogen } }) as DatasetInfo;
+
+  it("groups the datasets of each pathogen, in the order the pathogens first appear", () => {
+    const list = [
+      dataset("dengue-all-E", "dengue"),
+      dataset("measles-n450", "measles"),
+      dataset("dengue-denv1-genome", "dengue"),
+      dataset("sars-cov-2-vietnam", "sars-cov-2"),
+    ];
+
+    expect(byPathogen(list).map((group) => group.map((one) => one.slug))).toEqual([
+      ["dengue-all-E", "dengue-denv1-genome"],
+      ["measles-n450"],
+      ["sars-cov-2-vietnam"],
+    ]);
+    expect(byPathogen([])).toEqual([]);
   });
 });

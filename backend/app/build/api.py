@@ -16,6 +16,7 @@ from app.config import settings
 from app.db import SessionDep
 from app.errors import ApiError, invalid_parameter
 from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, Sample, SampleSequence, SampleStatus
+from app.pathogens.registry import PATHOGENS
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 files_router = APIRouter(tags=["builds"])
@@ -43,10 +44,16 @@ class CurrentBuild(ApiModel):
     manifest_url: str
 
 
+class PathogenName(ApiModel):
+    vi: str
+    en: str
+
+
 class DatasetInfo(ApiModel):
     slug: str
     title: str
     pathogen: str
+    pathogen_name: PathogenName  # theo registry; mầm bệnh registry không còn có thì là mã của nó
     # Lineage của mẫu nộp được gắn tạm vào cây này; `null` với cây gen E và cây gộp các serotype.
     lineage: str | None
     serotype: str  # đích của workflow: serotype (hay "all") × gen
@@ -89,11 +96,17 @@ def _current_build(build: Build | None) -> CurrentBuild | None:
     )
 
 
+def _pathogen_name(pathogen: str) -> dict[str, str]:
+    known = PATHOGENS.get(pathogen)
+    return {"vi": known.name_vi, "en": known.name_en} if known else {"vi": pathogen, "en": pathogen}
+
+
 def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
     return {
         "slug": dataset.slug,
         "title": dataset.title,
         "pathogen": dataset.pathogen,
+        "pathogen_name": _pathogen_name(dataset.pathogen),
         "lineage": dataset.lineage,
         "serotype": dataset.serotype,
         "gene": dataset.gene,

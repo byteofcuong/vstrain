@@ -176,3 +176,67 @@ def test_fasta_reader_joins_wrapped_lines_and_keeps_only_the_identifier():
     handle = io.StringIO(">AB000001 Dengue virus 1 isolate x\nacgt\nNNAC\n\n>AB000002\nGG\n")
 
     assert list(read_fasta(handle)) == [("AB000001", "ACGTNNAC"), ("AB000002", "GG")]
+
+
+def test_a_source_with_its_own_column_names_and_strain_named_sequences_is_imported(session, tmp_path):
+    # Như tập mở SARS-CoV-2 của Nextstrain: accession ở `genbank_accession`, tiêu đề FASTA là tên mẫu.
+    metadata = tmp_path / "metadata.tsv"
+    metadata.write_text(
+        "strain\tgenbank_accession\tdate\tregion\tcountry\tdivision\tlocation\thost\tpango_lineage\n"
+        "Vietnam/OUCRU-1/2021\tOK000001\t2021-07-03\tAsia\tVietnam\tVietnam\t\tHuman\tAY.57\n"
+        "Wuhan-Hu-1/2019\tMN908947\t2019-12-26\tAsia\tChina\tHubei\tWuhan\tHuman\tB\n",
+        encoding="utf-8",
+    )
+    fasta = tmp_path / "sequences.fasta"
+    fasta.write_text(">Vietnam/OUCRU-1/2021\nACGT\n>Wuhan-Hu-1/2019\nAAAA\n", encoding="utf-8")
+    columns = {
+        "accession": "genbank_accession",
+        "strain": "strain",
+        "date": "date",
+        "country": "country",
+        "division": "division",
+        "location": "location",
+        "host": "host",
+    }
+
+    report = import_genbank(session, metadata, fasta, pathogen="sars-cov-2", columns=columns, sequence_id="strain")
+
+    assert (report.created, report.missing_sequence, report.sequence_without_metadata) == (2, 0, 0)
+    local = sample(session, "OK000001")
+    assert (local.pathogen, local.display_name, local.country, local.host) == (
+        "sars-cov-2",
+        "Vietnam/OUCRU-1/2021",
+        "Vietnam",
+        "Human",
+    )
+    assert local.date_min == local.date_max == dt.date(2021, 7, 3)
+    # Cột đã tách ra không nằm lại trong `meta`; cột khác thì có.
+    assert local.meta == {"region": "Asia", "pango_lineage": "AY.57"}
+    root = sample(session, "MN908947")
+    assert session.scalars(select(SampleSequence.sequence).filter_by(sample_id=root.id)).one() == "AAAA"
+
+
+def test_a_record_whose_accession_is_unknown_is_not_imported(session, tmp_path):
+    # Tập mở SARS-CoV-2 ghi "?" cho bản ghi không có trên GenBank (khoảng 100 mẫu bối cảnh, 2026-10-26).
+    metadata = tmp_path / "metadata.tsv"
+    metadata.write_text(
+        "strain\tgenbank_accession\tdate\tregion\tcountry\tdivision\tlocation\thost\n"
+        "Germany/A/2021\t?\t2021-07-03\tEurope\tGermany\tGermany\t\tHuman\n"
+        "Germany/B/2021\t?\t2021-07-03\tEurope\tGermany\tGermany\t\tHuman\n"
+        "Vietnam/C/2021\tOK000003\t2021-07-03\tAsia\tVietnam\tVietnam\t\tHuman\n",
+        encoding="utf-8",
+    )
+    fasta = tmp_path / "sequences.fasta"
+    fasta.write_text(">Germany/A/2021\nACGT\n>Germany/B/2021\nACGT\n>Vietnam/C/2021\nACGT\n", encoding="utf-8")
+
+    report = import_genbank(
+        session,
+        metadata,
+        fasta,
+        pathogen="sars-cov-2",
+        columns={"accession": "genbank_accession"},
+        sequence_id="strain",
+    )
+
+    assert (report.created, report.missing_accession, report.duplicate_accession) == (1, 2, 0)
+    assert session.scalars(select(Sample.accession).filter_by(pathogen="sars-cov-2")).all() == ["OK000003"]

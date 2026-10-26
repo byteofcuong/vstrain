@@ -43,6 +43,23 @@ test("a warning from the workflow is shown above the tree", async ({ page }) => 
   await expect(page.getByRole("alert")).toHaveText("Dữ liệu sơ bộ");
 });
 
+test("a tree not built by a known workflow names no workflow", async ({ page }) => {
+  await page.route("**/meta.json", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), workflow: { commit: null, repository: null } },
+    });
+  });
+  await openTree(page);
+  const byline = page.locator(".byline");
+  // Người duy trì cũng đến từ `meta.json`: khi họ hiện ra thì byline đã dựng theo bản meta đã sửa.
+  await expect(byline.getByRole("link", { name: "the Nextstrain team" })).toBeVisible();
+  await expect(byline).not.toContainText("Workflow");
+  await expect(byline.getByRole("link", { name: "nextstrain/dengue" })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("the divergence axis names its unit, and the help opens on screen", async ({ page }) => {
   await openTree(page);
   await expect(page.getByText("Độ phân kỳ: số thay thế trên mỗi vị trí")).toHaveCount(0);
@@ -77,10 +94,15 @@ test("another dataset opens from the viewer, keeping the coloring when it has th
   const datasets = (await (await request.get("/api/datasets?limit=500")).json()).items as {
     slug: string;
     currentBuild: unknown;
+    pathogenName: { vi: string };
   }[];
   const other = datasets.find((one) => one.slug !== SLUG && one.currentBuild);
   test.skip(!other, "only one dataset has a tree");
   await openTree(page);
+  // Mỗi mầm bệnh một nhóm trong danh sách chọn.
+  const groups = [...new Set(datasets.map((one) => one.pathogenName.vi))];
+  await expect(page.getByLabel("Bộ dữ liệu").locator("optgroup")).toHaveCount(groups.length);
+  await expect(page.getByLabel("Bộ dữ liệu").locator("optgroup").first()).toHaveAttribute("label", groups[0]);
   await page.getByLabel("Tô màu theo").selectOption("country");
 
   await page.getByLabel("Bộ dữ liệu").selectOption(other!.slug);

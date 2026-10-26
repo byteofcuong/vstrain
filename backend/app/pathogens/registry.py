@@ -8,10 +8,10 @@ request.
 import hashlib
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from string import Formatter
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
@@ -24,6 +24,10 @@ CONFIG_NAME = "pathogen.toml"
 GENOME = "genome"
 
 _OUTPUT_FIELDS = {"serotype", "gene"}
+# Kiểu workflow: cách dựng overlay, đích và đầu vào cho nó (`app/build/workflow.py`).
+WorkflowKind = Literal["dengue", "measles", "ncov"]
+# Trường của webapp đọc từ cột cùng tên của nguồn, trừ khi `[source.columns]` nói khác.
+SOURCE_FIELDS = ("accession", "strain", "date", "country", "division", "location", "host")
 
 
 class PathogenConfigError(ValueError):
@@ -40,11 +44,37 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
+class _Columns(_Strict):
+    """Cột của nguồn cho từng trường của webapp, khi khác tên mặc định (ví dụ accession của ncov)."""
+
+    accession: Name = "accession"
+    strain: Name = "strain"
+    date: Name = "date"
+    country: Name = "country"
+    division: Name = "division"
+    location: Name = "location"
+    host: Name = "host"
+
+
+class _Prefilter(_Strict):
+    """Nguồn quá lớn để nạp nguyên (ncov): chỉ giữ mẫu của nước nhà, mẫu của một tập bối cảnh, và vài mẫu bắt buộc."""
+
+    home_country: Title
+    context_metadata_url: HttpsUrl
+    include_strains: list[Title] = []
+
+
 class _Source(_Strict):
     metadata_url: HttpsUrl
     sequences_url: HttpsUrl
     required_columns: list[Name] = Field(min_length=1)
     known_columns: list[Name] = []  # cột của nguồn mà hệ thống biết nhưng không bắt buộc; cột khác là lạ
+    columns: _Columns = _Columns()
+    # Trường mà tiêu đề FASTA của nguồn mang: accession (dengue, sởi) hay tên mẫu (ncov).
+    sequence_id: Literal["accession", "strain"] = "accession"
+    interval_days: int = Field(default=1, ge=1, le=30)  # khoảng cách giữa hai lần nạp
+    max_download_mb: int = Field(default=1024, ge=1, le=16384)  # trần của mỗi file tải về
+    prefilter: _Prefilter | None = None
 
     @field_validator("required_columns", "known_columns")
     @classmethod
@@ -58,16 +88,31 @@ class _Source(_Strict):
         both = sorted(set(self.required_columns) & set(self.known_columns))
         if both:
             raise ValueError(f"known_columns must not repeat required columns: {', '.join(both)}")
+        urls = [self.metadata_url, self.sequences_url] + (
+            [self.prefilter.context_metadata_url] if self.prefilter else []
+        )
+        names = [url.rstrip("/").rsplit("/", 1)[-1] for url in urls]
+        if len(set(names)) < len(names):
+            raise ValueError("the downloaded files must have different names")
+        if self.columns.accession not in self.required_columns:
+            raise ValueError(f"the accession column {self.columns.accession!r} must be a required column")
         return self
 
 
 class _Workflow(_Strict):
-    path: str
+    kind: WorkflowKind = "dengue"
+    path: str  # thư mục chạy Snakemake
+    root: str | None = None  # thư mục đã chép, có `SHA256SUMS`; mặc định là thư mục cha của `path`
     commit: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+    # Kho GitHub của workflow gốc (`chủ/tên`), để bản publish nêu đúng cây được dựng bằng workflow nào. Mặc định là
+    # `nextstrain/<kind>`, để file của dengue không đổi (hash đầu vào gồm hash của file cấu hình).
+    repository: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")] | None = None
     output_pattern: str
     frequencies_pattern: str
     exclude: str
-    lineage_column: Name
+    # Danh sách loại của workflow khoá theo tên mẫu (ncov), không chỉ theo accession.
+    exclude_names: bool = False
+    lineage_column: Name | None = None  # cột lineage của nguồn (serotype của dengue); không có thì không lọc
     serotypes: list[Name] = Field(min_length=1)
     genes: list[Name] = Field(min_length=1)
 
@@ -75,14 +120,16 @@ class _Workflow(_Strict):
     @classmethod
     def _fields(cls, pattern: str) -> str:
         used = {name for _, name, _, _ in Formatter().parse(pattern) if name is not None}
-        if used != _OUTPUT_FIELDS:
-            raise ValueError("must use exactly {serotype} and {gene}")
+        if "serotype" not in used or not used <= _OUTPUT_FIELDS:
+            raise ValueError("must use {serotype}, and may use {gene}")
         return pattern
 
 
 class _Selection(_Strict):
-    extra_exclude: str
-    min_gene_coverage: float = Field(gt=0, le=1)
+    extra_exclude: str | None = None
+    min_gene_coverage: float | None = Field(default=None, gt=0, le=1)
+    require_full_date: bool = False  # workflow loại mẫu có ngày không đủ (ncov)
+    always_include: list[Title] = []  # tên mẫu luôn vào cây (gốc của workflow ncov)
 
 
 class _Alignment(_Strict):
@@ -117,14 +164,20 @@ class _Pathogen(_Strict):
     name_en: Title
     source: _Source
     workflow: _Workflow
-    selection: _Selection
-    alignment: _Alignment
-    lineages: list[_Lineage] = Field(min_length=1)
+    selection: _Selection = _Selection()
+    # Mẫu nộp (gióng và gắn tạm) chỉ có ở mầm bệnh khai báo `lineages` và `alignment` (dengue).
+    alignment: _Alignment | None = None
+    lineages: list[_Lineage] = []
     datasets: list[_Dataset] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _references(self) -> "_Pathogen":
         serotypes, genes = set(self.workflow.serotypes), set(self.workflow.genes)
+        for name in ("output_pattern", "frequencies_pattern"):
+            if len(genes) > 1 and "{gene}" not in getattr(self.workflow, name):
+                raise ValueError(f"workflow.{name}: must use {{gene}} when the workflow has several genes")
+        if self.lineages and self.alignment is None:
+            raise ValueError("alignment: required when lineages are listed")
         keys = [lineage.key for lineage in self.lineages]
         for key in keys:
             if key not in serotypes:
@@ -146,22 +199,38 @@ class _Pathogen(_Strict):
 
 
 @dataclass(frozen=True)
+class Prefilter:
+    home_country: str
+    context_metadata_url: str
+    include_strains: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Source:
     metadata_url: str
     sequences_url: str
     required_columns: tuple[str, ...]
     known_columns: tuple[str, ...] = ()
+    # Cột của nguồn theo trường của webapp (`SOURCE_FIELDS`).
+    columns: dict[str, str] = field(default_factory=lambda: {name: name for name in SOURCE_FIELDS})
+    sequence_id: str = "accession"
+    interval_days: int = 1
+    prefilter: Prefilter | None = None
+    max_download_mb: int = 1024
 
 
 @dataclass(frozen=True)
 class Workflow:
-    path: Path  # thư mục `phylogenetic/` của workflow đã chép vào repo
+    path: Path  # thư mục chạy Snakemake của workflow đã chép vào repo
     commit: str
-    output_pattern: str  # đích cây của workflow, theo `{serotype}` và `{gene}`
+    repository: str  # `chủ/tên` trên GitHub
+    output_pattern: str  # đích cây của workflow, theo `{serotype}` (và `{gene}`)
     frequencies_pattern: str  # đích tần suất tip
-    lineage_column: str
+    lineage_column: str | None
     serotypes: tuple[str, ...]
     genes: tuple[str, ...]
+    kind: str = "dengue"
+    root: Path | None = None  # thư mục đã chép, có `SHA256SUMS`
 
 
 @dataclass(frozen=True)
@@ -191,8 +260,12 @@ class Pathogen:
     datasets: tuple[DatasetSpec, ...]
     # Accession không bao giờ được chọn vào cây: danh sách của workflow cộng danh sách của hệ thống này.
     excluded_accessions: frozenset[str]
-    min_gene_coverage: float  # độ phủ gen tối thiểu (`<gen>_coverage`) cho cây một gen
+    min_gene_coverage: float | None  # độ phủ gen tối thiểu (`<gen>_coverage`) cho cây một gen
     config_sha256: str  # của file `pathogen.toml`: đổi cấu hình là đổi đầu vào của mọi cây
+    # Tên mẫu không bao giờ được chọn (danh sách của workflow khoá theo tên, `exclude_names`).
+    excluded_names: frozenset[str] = frozenset()
+    require_full_date: bool = False
+    always_include: tuple[str, ...] = ()
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -233,7 +306,13 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> P
     under_vendor = workflow_dir.resolve().is_relative_to((repo_root / "vendor").resolve())
     if not under_vendor or not (workflow_dir / "Snakefile").is_file():
         raise PathogenConfigError(f"workflow.path: {raw.workflow.path!r} must be a workflow folder under vendor/")
-    arguments = tuple(raw.alignment.nextclade_args)
+    root = workflow_dir.parent if raw.workflow.root is None else _inside(repo_root, raw.workflow.root, "workflow.root")
+    vendor = (repo_root / "vendor").resolve()
+    if root.resolve() == vendor or not root.resolve().is_relative_to(vendor) or not workflow_dir.is_relative_to(root):
+        raise PathogenConfigError(
+            f"workflow.root: {raw.workflow.root!r} must be the vendored folder holding workflow.path"
+        )
+    arguments = tuple(raw.alignment.nextclade_args) if raw.alignment else ()
     lineages = {
         item.key: Lineage(
             pathogen=raw.id,
@@ -248,8 +327,13 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> P
         )
         for item in raw.lineages
     }
-    excluded = _accessions(_file(workflow_dir, raw.workflow.exclude, "workflow.exclude"))
-    excluded |= _accessions(_file(directory, raw.selection.extra_exclude, "selection.extra_exclude"))
+    workflow_excluded = _accessions(_file(workflow_dir, raw.workflow.exclude, "workflow.exclude"))
+    # Danh sách của workflow khoá theo đúng thứ workflow so (`augur filter --exclude` so với tên mẫu của nó): theo tên
+    # thì chỉ so với tên, không với accession (exclude.txt của ncov có accession của chính gốc cây, `MN908947`).
+    excluded = set() if raw.workflow.exclude_names else set(workflow_excluded)
+    if raw.selection.extra_exclude is not None:
+        excluded |= _accessions(_file(directory, raw.selection.extra_exclude, "selection.extra_exclude"))
+    prefilter = raw.source.prefilter
     return Pathogen(
         id=raw.id,
         name_vi=raw.name_vi,
@@ -260,21 +344,36 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> P
             raw.source.sequences_url,
             tuple(raw.source.required_columns),
             tuple(raw.source.known_columns),
+            columns=raw.source.columns.model_dump(),
+            sequence_id=raw.source.sequence_id,
+            interval_days=raw.source.interval_days,
+            max_download_mb=raw.source.max_download_mb,
+            prefilter=Prefilter(
+                prefilter.home_country, prefilter.context_metadata_url, tuple(prefilter.include_strains)
+            )
+            if prefilter
+            else None,
         ),
         workflow=Workflow(
             path=workflow_dir,
             commit=raw.workflow.commit,
+            repository=raw.workflow.repository or f"nextstrain/{raw.workflow.kind}",
             output_pattern=raw.workflow.output_pattern,
             frequencies_pattern=raw.workflow.frequencies_pattern,
             lineage_column=raw.workflow.lineage_column,
             serotypes=tuple(raw.workflow.serotypes),
             genes=tuple(raw.workflow.genes),
+            kind=raw.workflow.kind,
+            root=root,
         ),
         lineages=lineages,
         datasets=tuple(DatasetSpec(**dataset.model_dump()) for dataset in raw.datasets),
         excluded_accessions=frozenset(excluded),
         min_gene_coverage=raw.selection.min_gene_coverage,
         config_sha256=hashlib.sha256(config).hexdigest(),
+        excluded_names=frozenset(workflow_excluded) if raw.workflow.exclude_names else frozenset(),
+        require_full_date=raw.selection.require_full_date,
+        always_include=tuple(raw.selection.always_include),
     )
 
 

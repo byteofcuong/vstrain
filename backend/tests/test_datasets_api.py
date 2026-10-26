@@ -66,6 +66,8 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         "slug": "dengue-denv1",
         "title": "DENV1 Việt Nam",
         "pathogen": "dengue",
+        # Tên mầm bệnh theo registry, để trang danh sách nhóm dataset theo mầm bệnh.
+        "pathogenName": {"vi": "Sốt xuất huyết Dengue", "en": "Dengue virus"},
         "lineage": "denv1",
         "serotype": "denv1",
         "gene": "genome",
@@ -83,6 +85,19 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
     # Cây gen E không có lineage: mẫu nộp không bao giờ được gắn vào nó.
     assert (second["slug"], second["currentBuild"]) == ("dengue-denv1-e", None)
     assert (second["lineage"], second["serotype"], second["gene"]) == (None, "denv1", "E")
+
+
+def test_a_dataset_of_a_pathogen_the_registry_no_longer_has_is_named_by_its_id(session, client, data_dir):
+    session.add(
+        DatasetDef(
+            slug="zika-x", title="Zika", pathogen="zika", serotype="x", gene="genome", min_length=1, max_samples=1
+        )
+    )
+    session.flush()
+
+    (item,) = client.get("/api/datasets").json()["items"]
+
+    assert item["pathogenName"] == {"vi": "zika", "en": "zika"}
 
 
 def test_the_manifest_address_serves_the_published_file_and_lets_it_be_cached_forever(

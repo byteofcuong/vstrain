@@ -421,6 +421,7 @@ function OpenDataset({
                 visibleCount={visibleCount}
                 legend={pictureLegend}
                 colorTitle={colorTitle}
+                workflowRepository={meta?.workflowRepository ?? null}
                 exportRef={exportRef}
               />
             </>

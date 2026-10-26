@@ -42,6 +42,35 @@ export function fitView(width: number, height: number, padding: Padding, layout:
   };
 }
 
+/**
+ * Như `fitView` cho một vùng của cây, nhưng không phóng quá giới hạn của `clampView`: vùng nhỏ hơn mức đó (một clade
+ * vài tip) được đặt vào giữa khung nhìn. Cắt tỉ lệ mà giữ độ dời tính cho tỉ lệ chưa cắt thì vùng bị đẩy lệch ra mép.
+ */
+export function fitWithin(
+  width: number,
+  height: number,
+  padding: Padding,
+  layout: Layout,
+  box: Box,
+  fit: View,
+  maxZoomX: number,
+  maxZoomY = maxZoomX,
+): View {
+  const wanted = fitView(width, height, padding, layout, box);
+  const scaleX = Math.min(wanted.scaleX, fit.scaleX * maxZoomX);
+  const scaleY = Math.min(wanted.scaleY, fit.scaleY * maxZoomY);
+  if (scaleX === wanted.scaleX && scaleY === wanted.scaleY) return clampView(wanted, fit, maxZoomX, maxZoomY);
+  const middleX = padding.left + Math.max(1, width - padding.left - padding.right) / 2;
+  const middleY = padding.top + Math.max(1, height - padding.top - padding.bottom) / 2;
+  const view = {
+    scaleX,
+    scaleY,
+    offsetX: middleX - ((box.x0 + box.x1) / 2) * scaleX,
+    offsetY: middleY - ((box.y0 + box.y1) / 2) * scaleY,
+  };
+  return clampView(view, fit, maxZoomX, maxZoomY);
+}
+
 /** Phóng to hoặc thu nhỏ quanh một điểm của canvas: điểm của cây nằm dưới con trỏ đứng yên. */
 export function zoomAt(view: View, px: number, py: number, factorX: number, factorY: number): View {
   return {

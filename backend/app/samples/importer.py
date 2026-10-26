@@ -19,8 +19,10 @@ from app.geo.resolve import GeoStatus, PlaceResolver
 from app.models import Sample, SampleSequence
 from app.samples.dates import parse_collection_date
 
-# Cột của file metadata được đưa vào cột riêng của bảng `sample`; các cột còn lại vào `meta`.
-_MAPPED_COLUMNS = {"accession", "strain", "date", "country", "division", "location", "host"}
+# Cột của file metadata được đưa vào cột riêng của bảng `sample`; các cột còn lại vào `meta`. Tên cột của nguồn theo
+# từng trường có thể khác (`[source.columns]` của mầm bệnh, ví dụ accession của ncov là `genbank_accession`).
+SOURCE_FIELDS = ("accession", "strain", "date", "country", "division", "location", "host")
+DEFAULT_COLUMNS = {field: field for field in SOURCE_FIELDS}
 _HOME_COUNTRY_KEY = "vietnam"
 
 
@@ -52,26 +54,44 @@ def read_fasta(handle: TextIO) -> Iterator[tuple[str, str]]:
         yield name, "".join(parts).upper()
 
 
-def _read_metadata(path: Path, report: ImportReport) -> dict[str, dict[str, str]]:
-    records: dict[str, dict[str, str]] = {}
+# Accession mà nguồn ghi khi không có (tập mở SARS-CoV-2: "?" cho bản ghi không ở GenBank): coi như thiếu.
+UNKNOWN_ACCESSIONS = frozenset({"", "?"})
+
+
+def _read_metadata(
+    path: Path, report: ImportReport, columns: dict[str, str], sequence_id: str
+) -> dict[str, tuple[str, dict[str, str]]]:
+    """Dòng metadata theo mã của tiêu đề FASTA (cột của trường `sequence_id`), kèm accession của dòng."""
+    records: dict[str, tuple[str, dict[str, str]]] = {}
+    seen: set[str] = set()
     with path.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t"):
             report.metadata_rows += 1
-            accession = (row.get("accession") or "").strip()
-            if not accession:
+            accession = (row.get(columns["accession"]) or "").strip()
+            key = (row.get(columns[sequence_id]) or "").strip()
+            if accession in UNKNOWN_ACCESSIONS or not key:
                 report.missing_accession += 1
-            elif accession in records:
+            elif accession in seen or key in records:
                 report.duplicate_accession += 1
             else:
-                records[accession] = row
+                seen.add(accession)
+                records[key] = (accession, row)
     return records
 
 
 def _sample_values(
-    accession: str, row: dict[str, str], pathogen: str, resolver: PlaceResolver, report: ImportReport
+    accession: str,
+    row: dict[str, str],
+    pathogen: str,
+    resolver: PlaceResolver,
+    report: ImportReport,
+    columns: dict[str, str],
 ) -> dict[str, Any]:
-    def value(column: str) -> str | None:
-        return (row.get(column) or "").strip() or None
+    def raw(field: str) -> str | None:
+        return row.get(columns[field])
+
+    def value(field: str) -> str | None:
+        return (raw(field) or "").strip() or None
 
     raw_date = value("date")
     try:
@@ -83,7 +103,7 @@ def _sample_values(
 
     if place_key(value("country")) == _HOME_COUNTRY_KEY:
         # Địa danh gốc được lưu nguyên văn (không cắt khoảng trắng) bên cạnh kết quả phân giải.
-        place = resolver.resolve(row.get("division"), row.get("location"), date_min, date_max)
+        place = resolver.resolve(raw("division"), raw("location"), date_min, date_max)
         status, unit_code, region_code = place.status, place.unit_code, place.region_code
     else:
         status, unit_code, region_code = GeoStatus.FOREIGN, None, None
@@ -97,13 +117,13 @@ def _sample_values(
         "date_min": date_min,
         "date_max": date_max,
         "country": value("country"),
-        "division_raw": row.get("division") or None,
-        "location_raw": row.get("location") or None,
+        "division_raw": raw("division") or None,
+        "location_raw": raw("location") or None,
         "admin_unit_code": unit_code,
         "region_code": region_code,
         "geo_status": status.value,
         "host": value("host"),
-        "meta": {column: text for column, text in row.items() if column not in _MAPPED_COLUMNS and text},
+        "meta": {column: text for column, text in row.items() if column not in columns.values() and text},
     }
 
 
@@ -158,21 +178,34 @@ def _batches(items: Iterable[Any], size: int) -> Iterator[list[Any]]:
 
 
 def import_genbank(
-    session: Session, metadata_path: Path, fasta_path: Path, *, pathogen: str = "dengue", batch_size: int = 500
+    session: Session,
+    metadata_path: Path,
+    fasta_path: Path,
+    *,
+    pathogen: str = "dengue",
+    batch_size: int = 500,
+    columns: dict[str, str] | None = None,
+    sequence_id: str = "accession",
 ) -> ImportReport:
-    """Nhập hoặc cập nhật mẫu; ghi theo từng lô và commit sau mỗi lô."""
+    """Nhập hoặc cập nhật mẫu; ghi theo từng lô và commit sau mỗi lô.
+
+    `columns`: cột của nguồn theo trường (mặc định cùng tên); `sequence_id`: trường mà tiêu đề FASTA mang
+    (`accession` với dengue và sởi, `strain` với ncov).
+    """
+    columns = DEFAULT_COLUMNS | (columns or {})
     report = ImportReport()
-    records = _read_metadata(metadata_path, report)
+    records = _read_metadata(metadata_path, report, columns, sequence_id)
     resolver = PlaceResolver.load(session)
 
     def matched() -> Iterator[tuple[dict[str, Any], str]]:
         with fasta_path.open(encoding="utf-8") as handle:
-            for accession, sequence in read_fasta(handle):
-                row = records.pop(accession, None)
-                if row is None:
+            for name, sequence in read_fasta(handle):
+                found = records.pop(name, None)
+                if found is None:
                     report.sequence_without_metadata += 1
                 else:
-                    yield _sample_values(accession, row, pathogen, resolver, report), sequence
+                    accession, row = found
+                    yield _sample_values(accession, row, pathogen, resolver, report, columns), sequence
 
     for batch in _batches(matched(), batch_size):
         _upsert(session, batch, report)

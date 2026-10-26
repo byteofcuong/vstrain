@@ -137,7 +137,10 @@ def _ingest_due(session: Session, pathogen: str, mark: dt.datetime) -> bool:
 
 
 def enqueue_due_ingests(session: Session, now: dt.datetime, hour: int | None) -> list[int]:
-    """Xếp job nạp GenBank cho mỗi mầm bệnh, mỗi ngày (UTC) một lần sau giờ `hour`; `None` là tắt. Chỉ flush."""
+    """Xếp job nạp nguồn cho mỗi mầm bệnh, mỗi `interval_days` ngày (UTC) một lần sau giờ `hour`; `None` là tắt.
+
+    Chỉ flush.
+    """
     now = now.astimezone(dt.UTC)
     if hour is None or now.hour < hour:
         return []
@@ -145,7 +148,9 @@ def enqueue_due_ingests(session: Session, now: dt.datetime, hour: int | None) ->
     session.execute(select(func.pg_advisory_xact_lock(_INGEST_LOCK)))
     queued = []
     for pathogen in sorted(PATHOGENS):
-        if _ingest_due(session, pathogen, mark):
+        # Nguồn nạp mỗi `interval_days` ngày (SARS-CoV-2: bảy): mốc lùi về đầu chu kỳ đó.
+        since = mark - dt.timedelta(days=PATHOGENS[pathogen].source.interval_days - 1)
+        if _ingest_due(session, pathogen, since):
             job = queue.enqueue(session, INGEST_JOB, {"pathogen": pathogen})
             log.info("Scheduled the GenBank ingest of %s as job %s", pathogen, job.id)
             queued.append(job.id)

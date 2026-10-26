@@ -33,12 +33,17 @@ from app.jobs.steps import JobContext
 from app.models import Sample, SampleStatus
 from app.pathogens.registry import PATHOGENS, Source
 from app.samples.importer import import_genbank, read_fasta
+from app.samples.prefilter import prefilter
 
 MAX_DOWNLOAD_BYTES = 1 << 30
 # `DOWNLOAD_TIMEOUT` là hạn của từng thao tác mạng; một máy chủ nhỏ giọt vẫn qua được nó, nên có thêm hạn tổng.
 DOWNLOAD_TIMEOUT = 300
 DOWNLOAD_DEADLINE = 1800
 DECOMPRESS_TIMEOUT = 1800
+# Lọc trước tập mở SARS-CoV-2: mỗi bước đọc trọn một file nén cỡ GB (đo được 25–140 s).
+PREFILTER_TIMEOUT = 3600
+# File trung gian của bước lọc trước, trong thư mục làm việc của job.
+PREFILTER_FILES = ("home.tsv", "context-names.tsv", "context.tsv", "context-keys.txt", "ids.txt")
 # Bản giải nén hôm nay khoảng 315 MB; trần này chặn một file nén nhỏ bung ra làm đầy đĩa.
 MAX_UNPACKED_BYTES = 8 << 30
 KEEP_SOURCES = 7
@@ -132,20 +137,30 @@ def _header(path: Path) -> list[str]:
         return next(csv.reader(handle, delimiter="\t"), [])
 
 
-def present_accessions(metadata: Path, fasta: Path) -> set[str]:
+def present_accessions(metadata: Path, fasta: Path, source: Source | None = None) -> set[str]:
     """Accession có cả metadata lẫn chuỗi: chỉ những bản ghi đó nạp được, nên chỉ chúng được tính là còn trong nguồn.
 
-    Cắt khoảng trắng như `import_genbank`, để hai bên so cùng một thứ.
+    Cắt khoảng trắng như `import_genbank`, để hai bên so cùng một thứ. Tiêu đề FASTA mang trường `sequence_id` của
+    nguồn (accession, hay tên mẫu với ncov).
     """
+    columns = source.columns if source else {"accession": "accession"}
+    key = columns[source.sequence_id] if source else "accession"
     with metadata.open(encoding="utf-8", newline="") as handle:
-        listed = {(row.get("accession") or "").strip() for row in csv.DictReader(handle, delimiter="\t")}
+        listed = {
+            (row.get(key) or "").strip(): (row.get(columns["accession"]) or "").strip()
+            for row in csv.DictReader(handle, delimiter="\t")
+        }
     with fasta.open(encoding="utf-8") as handle:
         sequenced = {name for name, _ in read_fasta(handle)}
-    return (listed & sequenced) - {""}
+    return {listed[name] for name in sequenced if name in listed} - {""}
 
 
-def _genbank(pathogen: str):
-    return Sample.pathogen == pathogen, Sample.source == "genbank"
+def _genbank(pathogen: str, country: str | None = None):
+    """Bản ghi của nguồn; `country`: chỉ bản ghi của nước đó (nguồn đã lọc trước chỉ chắc chắn về mẫu nước nhà)."""
+    conditions = [Sample.pathogen == pathogen, Sample.source == "genbank"]
+    if country is not None:
+        conditions.append(Sample.country == country)
+    return conditions
 
 
 def too_many_gone(gone: int, total: int) -> bool:
@@ -153,9 +168,11 @@ def too_many_gone(gone: int, total: int) -> bool:
     return gone > WITHDRAW_LIMIT * total
 
 
-def check_withdrawals(session: Session, pathogen: str, present: set[str]) -> int:
+def check_withdrawals(session: Session, pathogen: str, present: set[str], country: str | None = None) -> int:
     """Số bản ghi đang có (chưa bị đánh dấu rút) mà nguồn mới không còn; quá ngưỡng thì ném `SourceProblem`."""
-    existing = session.scalars(select(Sample.accession).where(*_genbank(pathogen), ~Sample.meta.has_key(WITHDRAWN)))
+    existing = session.scalars(
+        select(Sample.accession).where(*_genbank(pathogen, country), ~Sample.meta.has_key(WITHDRAWN))
+    )
     total = gone = 0
     for accession in existing:
         total += 1
@@ -168,12 +185,12 @@ def check_withdrawals(session: Session, pathogen: str, present: set[str]) -> int
     return gone
 
 
-def restore_returned(session: Session, pathogen: str, present: set[str]) -> int:
+def restore_returned(session: Session, pathogen: str, present: set[str], country: str | None = None) -> int:
     """Bản ghi từng bị đánh dấu rút mà nay có lại trong nguồn: hiện lại. Bản ghi admin ẩn không có dấu đó."""
     restored = 0
     for sample in session.scalars(
         select(Sample)
-        .where(*_genbank(pathogen), Sample.meta.has_key(WITHDRAWN))
+        .where(*_genbank(pathogen, country), Sample.meta.has_key(WITHDRAWN))
         .with_for_update()
         .execution_options(populate_existing=True)
     ):
@@ -184,7 +201,9 @@ def restore_returned(session: Session, pathogen: str, present: set[str]) -> int:
     return restored
 
 
-def withdraw_missing(session: Session, pathogen: str, present: set[str], when: dt.datetime) -> list[str]:
+def withdraw_missing(
+    session: Session, pathogen: str, present: set[str], when: dt.datetime, country: str | None = None
+) -> list[str]:
     """Ẩn bản ghi đang hiện mà nguồn không còn, kèm dấu `withdrawn_at`; trả về accession của chúng.
 
     Chỉ đụng bản ghi `accepted` chưa mang dấu rút: bản ghi admin đã ẩn giữ nguyên quyết định đó và không bao giờ tự
@@ -193,7 +212,9 @@ def withdraw_missing(session: Session, pathogen: str, present: set[str], when: d
     withdrawn = []
     for sample in session.scalars(
         select(Sample)
-        .where(*_genbank(pathogen), Sample.status == SampleStatus.ACCEPTED.value, ~Sample.meta.has_key(WITHDRAWN))
+        .where(
+            *_genbank(pathogen, country), Sample.status == SampleStatus.ACCEPTED.value, ~Sample.meta.has_key(WITHDRAWN)
+        )
         .with_for_update()
         .execution_options(populate_existing=True)
     ):
@@ -242,12 +263,15 @@ def _fetch(source: Source, folder: Path, day: str) -> tuple[dict[str, Path], dic
     partial, old, final = folder / f"{day}.part", folder / f"{day}.old", folder / day
     partial.mkdir()
     try:
-        names = {"metadata": _file_name(source.metadata_url), "sequences": _file_name(source.sequences_url)}
-        record = {
-            "metadata": download(source.metadata_url, partial / names["metadata"]),
-            "sequences": download(source.sequences_url, partial / names["sequences"]),
-            "downloaded_at": dt.datetime.now(dt.UTC).isoformat(),
+        urls = {"metadata": source.metadata_url, "sequences": source.sequences_url}
+        if source.prefilter is not None:
+            urls["context"] = source.prefilter.context_metadata_url
+        names = {kind: _file_name(url) for kind, url in urls.items()}
+        limit = source.max_download_mb << 20
+        record: dict[str, Any] = {
+            kind: download(url, partial / names[kind], max_bytes=limit) for kind, url in urls.items()
         }
+        record["downloaded_at"] = dt.datetime.now(dt.UTC).isoformat()
         (partial / "SOURCE.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
         if final.is_dir() and not final.is_symlink():
             final.rename(old)
@@ -281,37 +305,60 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
         files, record = _fetch(pathogen.source, folder, started.date().isoformat())
         step.metrics.update({f"{kind}_bytes": record[kind]["bytes"] for kind in files})
 
+    source = pathogen.source
     unpacked = {"metadata": context.work_dir / "metadata.tsv", "sequences": context.work_dir / "sequences.fasta"}
+    # Nguồn đã lọc trước chỉ giữ trọn mẫu của nước nhà (bối cảnh đổi theo tập bối cảnh mỗi lần): chỉ xét bản ghi bị
+    # rút trong số đó.
+    country = source.prefilter.home_country if source.prefilter else None
     try:
-        for kind, path in files.items():
-            context.run_tool(
-                f"decompress_{kind}",
-                ["augur", "read-file", path],
-                timeout=DECOMPRESS_TIMEOUT,
-                stdout_path=unpacked[kind],
-                max_output_bytes=MAX_UNPACKED_BYTES,
+        if source.prefilter is not None:
+            prefilter(
+                lambda name, argv: context.run_tool(name, argv, timeout=PREFILTER_TIMEOUT),
+                context.work_dir,
+                files,
+                source,
             )
+        else:
+            for kind, path in files.items():
+                context.run_tool(
+                    f"decompress_{kind}",
+                    ["augur", "read-file", path],
+                    timeout=DECOMPRESS_TIMEOUT,
+                    stdout_path=unpacked[kind],
+                    max_output_bytes=MAX_UNPACKED_BYTES,
+                )
 
         with context.step("check") as step:
-            warnings = check_columns(_header(unpacked["metadata"]), pathogen.source)
-            present = present_accessions(unpacked["metadata"], unpacked["sequences"])
-            step.metrics["gone"] = check_withdrawals(session, pathogen.id, present)
+            warnings = check_columns(_header(unpacked["metadata"]), source)
+            present = present_accessions(unpacked["metadata"], unpacked["sequences"], source)
+            step.metrics["gone"] = check_withdrawals(session, pathogen.id, present, country)
 
         with context.step("import") as step:
-            restored = restore_returned(session, pathogen.id, present)
+            restored = restore_returned(session, pathogen.id, present, country)
             session.commit()
-            report = import_genbank(session, unpacked["metadata"], unpacked["sequences"], pathogen=pathogen.id)
+            report = import_genbank(
+                session,
+                unpacked["metadata"],
+                unpacked["sequences"],
+                pathogen=pathogen.id,
+                columns=source.columns,
+                sequence_id=source.sequence_id,
+            )
             step.metrics.update({"created": report.created, "updated": report.updated})
 
         with context.step("withdraw") as step:
-            withdrawn = withdraw_missing(session, pathogen.id, present, started)
+            withdrawn = withdraw_missing(session, pathogen.id, present, started, country)
             session.commit()
             step.metrics["withdrawn"] = len(withdrawn)
     finally:
         # Bản giải nén nặng hàng trăm MB; file nén gốc còn trong `data/sources/`.
         _remove(unpacked.values())
-
-    keep_latest(folder, KEEP_SOURCES)
+        _remove(context.work_dir / name for name in PREFILTER_FILES)
+        if source.prefilter is not None:
+            # Bản nguồn của nguồn lọc trước nặng hàng GB: dù nạp xong hay hỏng, chỉ giữ `SOURCE.json` (kích thước,
+            # SHA-256) và tập bối cảnh. Lần thử lại tải lại từ đầu.
+            _remove([files["metadata"], files["sequences"]])
+        keep_latest(folder, KEEP_SOURCES)
     return {
         **asdict(report),
         "withdrawn": len(withdrawn),
