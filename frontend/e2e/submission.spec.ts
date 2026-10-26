@@ -166,6 +166,9 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await expect(row).toContainText("DENV1");
   // Người nộp biết mẫu tạm chỉ nằm trên cây genome cùng serotype (Phase 34).
   await expect(row).toContainText("Mẫu tạm chỉ có trên cây genome cùng serotype.");
+  // Form không được chọn "Công bố ngay": mẫu chưa công bố (Phase 38).
+  await expect(row).toContainText("chưa công bố");
+  await expect(row.getByRole("button", { name: "Công bố" })).toBeVisible();
 
   const mine = await (await page.request.get("/api/submissions")).json();
   expect(mine.total).toBe(1);
@@ -184,6 +187,59 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await expect(panel).toContainText(internalId);
   // Người nộp không phải admin: không có nút ẩn.
   await expect(panel.getByRole("button", { name: "Ẩn mẫu này" })).toHaveCount(0);
+  await expect(panel).toContainText("Chưa công bố: chỉ người nộp và quản trị viên thấy mẫu này.");
+});
+
+test("an unpublished sample is on the tree for its lab and for an administrator only, until the lab publishes it", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  expect(internalId).toMatch(/^S\d{7,}$/);
+  const point = () => page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId);
+  const tooltip = page.locator(".hover-panel");
+
+  // Khách: câu trả lời công khai không có mẫu, cây không vẽ nó, và trang không bao giờ hỏi các mẫu chưa công bố.
+  const guest = await browser.newPage();
+  const asked: string[] = [];
+  guest.on("request", (request) => asked.push(request.url()));
+  const listed = await (await guest.request.get(`/api/datasets/${SLUG}/placements`)).json();
+  expect(listed.items.map((item: { internalId: string }) => item.internalId)).not.toContain(internalId);
+  await openTip(guest, internalId);
+  expect(await guest.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId)).toBeNull();
+  expect(asked.filter((url) => url.includes("scope=mine"))).toEqual([]);
+  await guest.close();
+
+  // Admin, ở một trang riêng, cũng thấy mẫu.
+  const boss = await browser.newPage();
+  await logIn(boss, admin);
+  await openTip(boss, internalId);
+  await expect.poll(() => boss.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId)).not.toBeNull();
+  // Thanh bên của admin không nói mẫu của phòng khác là "chỉ bạn thấy" (review P38, phát hiện 2).
+  await expect(boss.locator(".provisional")).toContainText("chỉ người nộp và quản trị viên thấy");
+  await boss.close();
+
+  // Phòng nộp thấy mẫu, rê chuột thì bảng ghi rõ chưa công bố; rồi công bố ở "Mẫu của tôi".
+  await logIn(page, lab);
+  await openTip(page, internalId);
+  await expect.poll(point).not.toBeNull();
+  const at = (await point())!;
+  await page.mouse.move(at.x, at.y);
+  await expect(tooltip).toContainText("Chưa công bố");
+  await page.goto("/#/mine");
+  const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("không rút lại được");
+    void dialog.accept();
+  });
+  await row.getByRole("button", { name: "Công bố" }).click();
+  await expect(row).not.toContainText("chưa công bố");
+  await expect(row.getByRole("button", { name: "Công bố" })).toHaveCount(0);
+
+  // Từ đó mẫu là một tip tạm công khai như trước Phase 38.
+  const after = await (await page.request.get(`/api/datasets/${SLUG}/placements`)).json();
+  const tip = after.items.find((item: { internalId: string }) => item.internalId === internalId);
+  expect(tip?.published).toBe(true);
 });
 
 test("a lab is told which tree left its sample out at the last build", async ({ page }) => {
@@ -463,6 +519,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
   expect(await mine()).toBe(2);
   await result.getByRole("link", { name: /Mẫu của tôi/ }).click();
   await expect(page.getByRole("row", { name: /Lô\/02\/2024/ })).toContainText("Đà Nẵng");
+  await expect(page.getByRole("row", { name: /Lô\/02\/2024/ })).toContainText("chưa công bố");
 
   // Gửi lại cả lô: hai dòng đã nộp giờ giống hệt mẫu của chính mình và chưa được nộp lần hai.
   await send();

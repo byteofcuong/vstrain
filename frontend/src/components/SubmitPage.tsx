@@ -5,6 +5,7 @@ import type { MessageKey } from "../i18n";
 import { useAuth } from "../state/auth";
 import { BatchSubmit } from "./BatchSubmit";
 import { Choice } from "./Choice";
+import { VisibilityChoice, type Visibility } from "./VisibilityChoice";
 import { useT } from "../state/store";
 import { useSubmissions } from "../state/submissions";
 import {
@@ -65,6 +66,7 @@ function SingleSubmit() {
   const [problems, setProblems] = useState<Problems>({});
   const [failure, setFailure] = useState<MessageKey | null>(null);
   const [sending, setSending] = useState(false);
+  const [visibility, setVisibility] = useState<Visibility>("private");
   // Lời hỏi lại khi chuỗi giống hệt một mẫu đã có, kèm nội dung form lúc được hỏi: sửa bất kỳ trường nào hay chọn
   // file khác thì lời hỏi không còn đúng với thứ sẽ được gửi, nên nó biến mất.
   const [identical, setIdentical] = useState<{ found: IdenticalSamples; content: string } | null>(null);
@@ -115,7 +117,7 @@ function SingleSubmit() {
           host: fields.host || null,
           fasta: await file.text(),
         },
-        { allowIdentical },
+        { allowIdentical, publish: visibility === "public" },
       );
       setJustSubmitted(created.displayName);
       window.location.hash = "#/mine";
@@ -152,6 +154,8 @@ function SingleSubmit() {
         </p>
 
         <SampleFields fields={fields} problems={problems} />
+
+        <VisibilityChoice value={visibility} onChange={setVisibility} />
 
         <div className="field">
           <label htmlFor={fileId}>{t("fastaFile")}</label>

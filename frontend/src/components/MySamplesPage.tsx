@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { listSubmissions, setSampleHidden, type Submission } from "../api";
+import { listSubmissions, publishSample, setSampleHidden, type Submission } from "../api";
 import { unitName, useProvinces } from "../data/provinces";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { useSubmissions } from "../state/submissions";
-import { canCorrect, rejectionMessage } from "../submit/form";
+import { canCorrect, canPublish, rejectionMessage } from "../submit/form";
 import { Choice } from "./Choice";
 
 type Scope = "mine" | "all";
@@ -32,6 +32,8 @@ export function MySamplesPage() {
   const [scope, setScope] = useState<Scope>("mine");
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [actionFailed, setActionFailed] = useState(false);
+  // Mẫu đang được công bố: mọi nút "Công bố" bị khoá cho tới khi xong.
+  const [publishing, setPublishing] = useState<string | null>(null);
   const refreshes = useRef(0);
   const loggedIn = Boolean(user);
 
@@ -88,6 +90,21 @@ export function MySamplesPage() {
 
   const admin = user.role === "admin";
   const everyone = admin && scope === "all";
+
+  const publish = async (item: Submission) => {
+    if (publishing !== null || !window.confirm(t("publishConfirm", { name: item.displayName }))) return;
+    setActionFailed(false);
+    setPublishing(item.internalId);
+    try {
+      await publishSample(item.internalId);
+      await load();
+    } catch (error) {
+      console.error(error);
+      setActionFailed(true);
+    } finally {
+      setPublishing(null);
+    }
+  };
 
   const setHidden = async (item: Submission, hidden: boolean) => {
     setActionFailed(false);
@@ -168,6 +185,7 @@ export function MySamplesPage() {
                 <td>{item.lineage?.toUpperCase() ?? ""}</td>
                 <td>
                   <span className="stage">{t(`stage_${item.stage}`)}</span>
+                  {item.publishedAt === null && <span className="tag tag--private">{t("unpublishedTag")}</span>}
                   {item.stage === "rejected" && <small>{t(rejectionMessage(item.rejectCode))}</small>}
                   {[...item.placements, ...item.inDatasets].map((where) => (
                     <a key={where.dataset} href={`#/d/${where.dataset}/t/${item.internalId}`}>
@@ -182,6 +200,16 @@ export function MySamplesPage() {
                   ))}
                   {/* Chỉ ở danh sách của chính mình: mẫu của người khác thì admin xem được nhưng không sửa hộ. */}
                   {!everyone && canCorrect(item) && <a href={`#/mine/${item.internalId}/edit`}>{t("correctSample")}</a>}
+                  {canPublish(item) && (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={publishing !== null}
+                      onClick={() => void publish(item)}
+                    >
+                      {t("publishSample")}
+                    </button>
+                  )}
                   {admin && (item.status === "accepted" || item.status === "hidden") && (
                     <button
                       type="button"

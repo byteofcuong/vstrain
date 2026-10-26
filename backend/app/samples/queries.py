@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Row, func, or_, select
+from sqlalchemy import Row, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import AdminUnit, Sample, SampleSequence, SampleStatus
@@ -30,8 +30,10 @@ _SUMMARY = (
 )
 
 
-# Mẫu vừa nộp, mẫu không qua kiểm tra chất lượng và mẫu bị admin ẩn không nằm trong dữ liệu công khai.
-PUBLIC = Sample.status == SampleStatus.ACCEPTED.value
+# Mẫu vừa nộp, mẫu không qua kiểm tra chất lượng, mẫu bị admin ẩn và mẫu nộp chưa công bố (Phase 38) không nằm trong
+# dữ liệu công khai. Mọi chỗ người khác có thể thấy một mẫu dùng điều kiện này: API mẫu, tip tạm, FASTA, chọn mẫu cho
+# build, và câu trả lời về chuỗi giống hệt.
+PUBLIC = and_(Sample.status == SampleStatus.ACCEPTED.value, Sample.published_at.is_not(None))
 
 
 class UnknownUnit(LookupError):

@@ -30,6 +30,7 @@ function layerFor(frame: ReturnType<typeof scene>): ProvisionalLayer {
     {
       internalId: "S9000001",
       displayName: "Mẫu nộp",
+      published: true,
       collectionDate: "2024-03-01",
       dateMin: "2024-03-01",
       dateMax: "2024-03-01",

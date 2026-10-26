@@ -408,3 +408,17 @@ def test_a_sars_cov_2_tree_needs_exact_dates_skips_listed_names_and_always_keeps
 
     # Trần 2 đã đủ với mẫu trong nước, nhưng gốc của workflow vẫn vào cây.
     assert chosen == {first.id: "home", second.id: "home", root.id: "context"}
+
+
+def test_a_sample_that_is_not_published_is_never_chosen(session):
+    # Phase 38: mẫu nộp chưa công bố không vào cây; công bố rồi thì vào như mọi mẫu.
+    kept = add_genome(session, "Vietnam", 2019)
+    private = add_genome(session, "Vietnam", 2019)
+    private.published_at = None
+    session.flush()
+    dataset = make_dataset(session)
+
+    assert set(picked(session, dataset)) == {kept.id}
+    private.published_at = dt.datetime(2026, 10, 27, tzinfo=dt.UTC)
+    session.flush()
+    assert set(picked(session, dataset)) == {kept.id, private.id}

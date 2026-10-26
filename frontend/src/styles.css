@@ -493,14 +493,19 @@ div.notice {
 }
 
 .choice__options label {
+  position: relative;
   margin: 0;
   font-weight: 400;
   text-align: center;
   cursor: pointer;
 }
 
+/* Ô radio ẩn nằm trong nhãn của nó: không có khối chứa thì nó trôi ra ngoài trang khi nhãn xuống dòng (390 px). */
 .choice__options input {
   position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
   opacity: 0;
 }
 
@@ -1451,6 +1456,19 @@ div.notice {
   font-weight: 600;
   vertical-align: 0.1em;
   white-space: nowrap;
+}
+
+/* Mẫu chưa công bố (Phase 38): chỉ người nộp và admin thấy. */
+.tag--private {
+  color: var(--warn);
+}
+
+.sample__private {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--warn);
 }
 
 .provisional__summary {

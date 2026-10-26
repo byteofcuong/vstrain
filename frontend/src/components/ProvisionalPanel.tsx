@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { setSampleHidden } from "../api";
+import { publishSample, setSampleHidden } from "../api";
 import { unitName, useProvinces } from "../data/provinces";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
@@ -11,16 +11,34 @@ interface Props {
   onClose(): void;
   /** Mẫu vừa bị ẩn: danh sách tip tạm phải được tải lại. */
   onHidden(): void;
+  /** Mẫu vừa được công bố: danh sách tip tạm phải được tải lại. */
+  onPublished(): void;
 }
 
 /** Chi tiết của một tip tạm. Mọi thứ ở đây do người nộp khai hoặc do Nextclade ước lượng, và được ghi rõ như vậy. */
-export function ProvisionalPanel({ tip, onClose, onHidden }: Props) {
+export function ProvisionalPanel({ tip, onClose, onHidden, onPublished }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const user = useAuth((state) => state.user);
   const provinces = useProvinces();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  // Tip chưa công bố chỉ tới được người nộp nó hoặc admin (`scope=mine`): ai thấy nó thì công bố được nó.
+  const publish = async () => {
+    if (busy || !window.confirm(t("publishConfirm", { name: tip.displayName }))) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await publishSample(tip.internalId);
+      onPublished();
+    } catch (error) {
+      console.error(error);
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const hide = async () => {
     setBusy(true);
@@ -51,12 +69,21 @@ export function ProvisionalPanel({ tip, onClose, onHidden }: Props) {
         <h2>
           {tip.displayName}
           <span className="tag">{t("provisionalTag")}</span>
+          {!tip.published && <span className="tag tag--private">{t("unpublishedTag")}</span>}
         </h2>
         <button type="button" className="quiet" onClick={onClose}>
           {t("close")}
         </button>
       </header>
       <p className="hint">{t("provisionalPanelNote")}</p>
+      {!tip.published && (
+        <p className="sample__private">
+          {t("unpublishedNote")}{" "}
+          <button type="button" className="button" disabled={busy} onClick={() => void publish()}>
+            {t("publishSample")}
+          </button>
+        </p>
+      )}
       <dl className="sample__facts">
         {rows.map(([name, value]) => (
           <div key={name}>

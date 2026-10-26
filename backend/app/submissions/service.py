@@ -13,7 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import false, func, null, or_, select
 from sqlalchemy.orm import Session
 
 from app.accounts.service import record
@@ -39,6 +39,7 @@ from app.models import (
 )
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
+from app.samples.queries import PUBLIC
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
@@ -78,6 +79,14 @@ class TooManyPending(RuntimeError):
 
 class TooManyToday(RuntimeError):
     """Người nộp đã nộp hết số mẫu được phép trong 24 giờ."""
+
+
+class AlreadyPublished(RuntimeError):
+    """Mẫu đã được công bố; không có gì để làm lại."""
+
+
+class NotPublishable(RuntimeError):
+    """Mẫu chưa có kết luận đạt (đang chờ kiểm tra, hay bị từ chối): chưa có gì để công bố."""
 
 
 class IdenticalSequence(RuntimeError):
@@ -185,15 +194,16 @@ def _province_named(
 def identical_samples(session: Session, user: AppUser, sha256: str) -> tuple[list[dict[str, Any]], int]:
     """Các mẫu có đúng chuỗi này mà `user` được phép biết, của chính mình trước rồi mới nhất trước; kèm tổng số.
 
-    Được phép biết: mẫu do chính `user` nộp (mọi tình trạng) và mẫu công khai (`accepted`). Mẫu chưa công khai của
-    người khác không bao giờ được tính: nói rằng nó giống hệt là để lộ rằng nó tồn tại.
+    Được phép biết: mẫu do chính `user` nộp (mọi tình trạng) và mẫu công khai (`PUBLIC`). Mẫu chưa công khai của
+    người khác, kể cả mẫu đạt kiểm tra mà phòng đó chưa công bố, không bao giờ được tính: nói rằng nó giống hệt là để
+    lộ rằng nó tồn tại.
     """
     mine = func.coalesce(Submission.submitter_id == user.id, false())
     found = (
         select(Sample, mine.label("mine"))
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .outerjoin(Submission, Submission.sample_id == Sample.id)
-        .where(SampleSequence.sha256 == sha256, or_(mine, Sample.status == SampleStatus.ACCEPTED.value))
+        .where(SampleSequence.sha256 == sha256, or_(mine, PUBLIC))
     )
     total = session.scalar(select(func.count()).select_from(found.subquery())) or 0
     rows = session.execute(found.order_by(mine.desc(), Sample.id.desc()).limit(MAX_IDENTICAL_NAMED)).all()
@@ -255,8 +265,11 @@ def submit(
     fasta: str,
     today: dt.date,
     allow_identical: bool = False,
+    publish: bool = False,
 ) -> Sample:
     """Lưu một mẫu vừa nộp ở trạng thái `received` và xếp job kiểm tra nó.
+
+    Mẫu chưa công bố trừ khi `publish` (Phase 38): chỉ người nộp và admin thấy nó, và nó không vào build.
 
     Ném `InvalidSubmission` kèm mọi lỗi tìm được, `TooManyPending`, `TooManyToday`, hoặc `IdenticalSequence` khi chuỗi
     giống hệt một mẫu đã có và người nộp chưa xác nhận (`allow_identical`); khi đó chưa có gì được ghi.
@@ -282,7 +295,7 @@ def submit(
     matches, identical_to = identical_samples(session, user, sha256)
     if identical_to and not allow_identical:
         raise IdenticalSequence(matches, identical_to)
-    return _store(session, user, cleaned, unit, sha256, identical_to)
+    return _store(session, user, cleaned, unit, sha256, identical_to, publish=publish)
 
 
 def _hold_limits(session: Session, user: AppUser, count: int) -> None:
@@ -313,9 +326,19 @@ def _hold_limits(session: Session, user: AppUser, count: int) -> None:
 
 
 def _store(
-    session: Session, user: AppUser, cleaned: CleanSubmission, unit: AdminUnit, sha256: str, identical_to: int
+    session: Session,
+    user: AppUser,
+    cleaned: CleanSubmission,
+    unit: AdminUnit,
+    sha256: str,
+    identical_to: int,
+    *,
+    publish: bool,
 ) -> Sample:
-    """Lưu một mẫu đã qua kiểm tra ở trạng thái `received`, kèm chuỗi, lần nộp, job kiểm tra và dòng nhật ký."""
+    """Lưu một mẫu đã qua kiểm tra ở trạng thái `received`, kèm chuỗi, lần nộp, job kiểm tra và dòng nhật ký.
+
+    `publish` sai thì `published_at` rỗng: mẫu chưa công bố. Ghi rõ rỗng, vì mặc định của cột là công khai.
+    """
     sample = Sample(
         display_name=cleaned.display_name,
         pathogen=submission_pathogen().id,
@@ -330,6 +353,9 @@ def _store(
         region_code=unit.parent_code,
         geo_status="province",
         host=cleaned.host,
+        # `null()` chứ không phải `None`: với `None`, SQLAlchemy bỏ cột khỏi câu INSERT và database ghi mặc định
+        # `now()`, tức là công bố.
+        published_at=func.now() if publish else null(),
     )
     session.add(sample)
     session.flush()
@@ -346,7 +372,7 @@ def _store(
     job = queue.enqueue(session, INGEST_JOB, {"sample_id": sample.id}, priority=queue.INTERACTIVE)
     session.add(Submission(sample_id=sample.id, submitter_id=user.id, job_id=job.id))
     # Mẫu được nộp dù đã được báo là giống hệt: nhật ký giữ lại số mẫu giống hệt lúc đó.
-    noted = {"identical_to": identical_to} if identical_to else {}
+    noted = {"publish": publish} | ({"identical_to": identical_to} if identical_to else {})
     record(session, user.id, "sample_submitted", f"sample:{sample.internal_id}", **noted)
     session.flush()
     return sample
@@ -382,11 +408,13 @@ def submit_batch(
     metadata: str,
     today: dt.date,
     allow_identical: Collection[str] = (),
+    publish: bool = False,
 ) -> list[BatchItem]:
     """Nộp nhiều mẫu một lần: mỗi dòng đạt thành một mẫu với job kiểm tra riêng, đúng như nộp lẻ. Chỉ flush.
 
     Ném `InvalidSubmission` khi cả lô không đọc được, `TooManyPending` hay `TooManyToday` khi cả lô (tính mọi bản ghi)
     vượt trần; khi đó chưa có gì được ghi. Dòng không đạt không để lại gì, và không chặn các dòng khác.
+    Một cờ `publish` cho cả lô: một lần tải lên là một quyết định.
     """
     problems: list[Problem] = []
     records = rows = None
@@ -423,7 +451,11 @@ def submit_batch(
             items.append(BatchItem(paired.name, "identical", matches=matches, match_count=identical_to))
             continue
         items.append(
-            BatchItem(paired.name, "submitted", sample=_store(session, user, cleaned, unit, sha256, identical_to))
+            BatchItem(
+                paired.name,
+                "submitted",
+                sample=_store(session, user, cleaned, unit, sha256, identical_to, publish=publish),
+            )
         )
 
     submitted = sum(item.status == "submitted" for item in items)
@@ -528,6 +560,39 @@ def edit(
     return sample.id
 
 
+def publish(session: Session, user: AppUser, internal_id: str) -> int:
+    """Công bố một mẫu đã nộp; trả về id của mẫu. Chỉ flush.
+
+    Người đã nộp mẫu hoặc admin. Người nộp khác nhận `LookupError` như mẫu không tồn tại: họ không được biết là có
+    nó. Ném `AlreadyPublished` hay `NotPublishable`; khi đó chưa có gì được ghi. Không có đường ngược lại: mẫu đã vào
+    một build nằm trong file bất biến của build đó tới lần dựng kế tiếp (ADR-009).
+    """
+    # Khoá dòng mẫu: hai lần công bố cùng lúc đi lần lượt, lần sau thấy mẫu đã công bố, nên không có hai dòng nhật ký.
+    found = session.execute(
+        select(Sample, Submission.submitter_id)
+        .join(Submission, Submission.sample_id == Sample.id)
+        .where(Sample.internal_id == internal_id)
+        .with_for_update(of=Sample)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if found is None:
+        raise LookupError(f"No submission with id {internal_id}")
+    sample, submitter_id = found
+    is_admin = user.role == UserRole.ADMIN.value
+    if submitter_id != user.id and not is_admin:
+        raise LookupError(f"No submission with id {internal_id}")
+    if sample.published_at is not None:
+        raise AlreadyPublished(f"Sample {internal_id} is already published")
+    # Mẫu bị admin ẩn vẫn công bố được: nó công khai khi được bỏ ẩn.
+    if sample.status not in (SampleStatus.ACCEPTED.value, SampleStatus.HIDDEN.value):
+        raise NotPublishable(f"Sample {internal_id} is {sample.status}")
+    sample.published_at = func.now()
+    by = "submitter" if submitter_id == user.id else "admin"
+    record(session, user.id, "sample_published", f"sample:{sample.internal_id}", by=by)
+    session.flush()
+    return sample.id
+
+
 def _stage(status: str, job_status: str | None, in_tree: bool, placed: bool) -> str:
     """Mẫu đang ở đâu trên đường từ lúc nộp tới cây, nói bằng một từ cho giao diện."""
     running = job_status in _WAITING
@@ -601,6 +666,7 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "unit_code": sample.admin_unit_code,
             "host": sample.host,
             "status": sample.status,
+            "published_at": sample.published_at,
             "stage": _stage(sample.status, job_status, bool(member_of[sample.id]), bool(placed_on[sample.id])),
             "reject_code": submission.reject_code,
             "reject_message": submission.reject_message,

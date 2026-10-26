@@ -18,7 +18,7 @@ Build của hệ thống này đã xuất cây ở dạng Nextclade dùng đư�
 - **Tip tạm không nằm trong file của build.** File publish của một build bất biến và được trình duyệt giữ vĩnh viễn (ADR-006). Tip tạm nằm trong bảng `sample_placement`, viewer lấy qua API và vẽ chồng lên cây, bằng hình khác với tip của build.
 - **Chỗ gắn được lưu bằng tên node của cây gốc**: node gần nhất phía trên mẫu, và (nếu Nextclade chẻ một cành) node ở đầu dưới của cành đó, kèm độ phân kỳ tại điểm gắn và của mẫu. Tên node chỉ có nghĩa với cây của đúng build đó, nên khoá của bảng là (mẫu, build), API chỉ trả chỗ gắn trên build hiện hành, và sau mỗi build một job gắn lại các mẫu mà cây mới chưa có.
 - **API đổi tên node thành chỉ số** trong `tree.json` của bản publish đang được phát. Viewer giữ cây bằng mảng số và không giữ tên của node trong.
-- **Mẫu vừa nộp chưa công khai.** `sample.status` đi từ `received` sang `accepted` hoặc `rejected`; chỉ mẫu `accepted` có mặt trong API công khai, trong tip tạm và trong build. Admin đổi được giữa `accepted` và `hidden`.
+- **Mẫu vừa nộp chưa công khai.** `sample.status` đi từ `received` sang `accepted` hoặc `rejected`; chỉ mẫu `accepted` có mặt trong API công khai, trong tip tạm và trong build. Admin đổi được giữa `accepted` và `hidden`. *Từ Phase 38 (ADR-012), mẫu `accepted` còn phải đã được công bố; mẫu chưa công bố vẫn được gắn tạm nhưng chỉ người nộp và admin thấy.*
 - **Người nộp không khai serotype.** Mẫu được gióng thử theo reference của từng serotype; kết quả gần nhất được giữ.
 - **Worker riêng cho mẫu nộp.** Hàng đợi chỉ có một bảng, nhưng một worker chỉ nhận `ingest_sample`, để một mẫu nộp trong lúc worker chung đang dựng cây (hàng chục phút) không phải chờ.
 - **Trên trục thời gian, tip tạm đứng ở ngày lấy mẫu do người nộp khai.** Nextclade không suy ra ngày; giao diện ghi rõ điều này.
@@ -51,5 +51,5 @@ Build của hệ thống này đã xuất cây ở dạng Nextclade dùng đư�
 - Có một khoảng thời gian mẫu ở hai trạng thái nối tiếp nhau trong cùng một job: đã được nhận, rồi mới được gắn. API coi mẫu là "đang xử lý" cho tới khi job thử gắn xong.
 - Tip tạm không có mặt trong các cột thuộc tính của build, nên chưa lọc được theo thuộc tính và chưa lên bản đồ.
 - Mỗi build mới phải gắn lại các mẫu còn đứng ngoài; mỗi mẫu là một lần chạy Nextclade (khoảng 0,4 giây). Số mẫu tạm vì thế phải có trần: một tài khoản nộp được nhiều nhất 200 mẫu trong 24 giờ.
-- Một lần gắn bị lỗi không được chặn các lần gắn khác: job thử hết rồi mới kết thúc là hỏng. Mẫu đạt kiểm tra mà chưa gắn được vẫn công khai và vẫn vào lần build kế tiếp.
+- Một lần gắn bị lỗi không được chặn các lần gắn khác: job thử hết rồi mới kết thúc là hỏng. Mẫu đạt kiểm tra mà chưa gắn được vẫn công khai và vẫn vào lần build kế tiếp (từ Phase 38: nếu đã được công bố).
 - Mẫu bị ẩn sau khi đã nằm trong một build đã publish vẫn còn trong file của build đó cho tới lần build kế tiếp.

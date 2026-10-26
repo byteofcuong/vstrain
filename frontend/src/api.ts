@@ -204,6 +204,8 @@ export interface Submission {
   unitCode: string | null;
   host: string | null;
   status: string;
+  /** Lúc mẫu được công bố; `null` là chưa công bố: chỉ người nộp và admin thấy mẫu (Phase 38). */
+  publishedAt: string | null;
   stage: SubmissionStage;
   rejectCode: string | null;
   rejectMessage: string | null;
@@ -230,10 +232,17 @@ export interface SubmissionPage {
 
 /**
  * Nộp một mẫu. `allowIdentical`: người nộp đã được báo chuỗi giống hệt một mẫu đã có (409 `IDENTICAL_SEQUENCE`) và
- * xác nhận đây là một mẫu khác.
+ * xác nhận đây là một mẫu khác. `publish`: công bố ngay khi mẫu đạt kiểm tra; mặc định là chưa công bố.
  */
-export function submitSample(input: SubmissionInput, { allowIdentical = false } = {}): Promise<Submission> {
-  return send<Submission>("POST", "/api/submissions", allowIdentical ? { ...input, allowIdentical } : input);
+export function submitSample(
+  input: SubmissionInput,
+  { allowIdentical = false, publish = false } = {},
+): Promise<Submission> {
+  return send<Submission>("POST", "/api/submissions", {
+    ...input,
+    publish,
+    ...(allowIdentical ? { allowIdentical } : {}),
+  });
 }
 
 /** Kết quả của một dòng trong lô (`POST /api/submissions/batch`). */
@@ -255,16 +264,25 @@ export interface BatchResult {
   refused: number;
 }
 
-/** Nộp nhiều mẫu một lần; `allowIdentical` là tên các dòng người nộp đã xác nhận là mẫu khác dù chuỗi giống hệt. */
+/**
+ * Nộp nhiều mẫu một lần; `allowIdentical` là tên các dòng người nộp đã xác nhận là mẫu khác dù chuỗi giống hệt.
+ * `publish` là một quyết định cho cả lô, như của nộp lẻ.
+ */
 export function submitBatch(
   input: { fasta: string; metadata: string },
   allowIdentical: readonly string[] = [],
+  publish = false,
 ): Promise<BatchResult> {
-  return send<BatchResult>(
-    "POST",
-    "/api/submissions/batch",
-    allowIdentical.length > 0 ? { ...input, allowIdentical } : input,
-  );
+  return send<BatchResult>("POST", "/api/submissions/batch", {
+    ...input,
+    publish,
+    ...(allowIdentical.length > 0 ? { allowIdentical } : {}),
+  });
+}
+
+/** Công bố một mẫu đã nộp (người nộp hoặc admin). Không rút lại được. */
+export function publishSample(internalId: string): Promise<void> {
+  return send<void>("POST", `/api/submissions/${encodeURIComponent(internalId)}/publish`);
 }
 
 /** Thứ form sửa mẫu gửi đi: các trường người nộp khai, không có chuỗi. */
@@ -301,10 +319,12 @@ const MAX_PLACEMENT_PAGES = 40;
 
 /**
  * Mọi tip tạm của một dataset, đọc qua các trang. Build hiện hành đổi giữa hai trang thì chỉ số node của các trang đã
- * đọc không còn đúng với cây mới: đọc lại từ trang đầu.
+ * đọc không còn đúng với cây mới: đọc lại từ trang đầu. `mine`: người đang đăng nhập hỏi thêm các mẫu chưa công bố
+ * mà mình được thấy (`scope=mine`); khách không bao giờ hỏi như vậy.
  */
-export async function getPlacements(slug: string, signal?: AbortSignal): Promise<Placements> {
-  const base = `/api/datasets/${encodeURIComponent(slug)}/placements?limit=${PLACEMENT_PAGE}`;
+export async function getPlacements(slug: string, mine: boolean, signal?: AbortSignal): Promise<Placements> {
+  const scope = mine ? "&scope=mine" : "";
+  const base = `/api/datasets/${encodeURIComponent(slug)}/placements?limit=${PLACEMENT_PAGE}${scope}`;
   let items: Placements["items"] = [];
   let buildId: number | null = null;
   for (let page = 0; page < MAX_PLACEMENT_PAGES; page++) {

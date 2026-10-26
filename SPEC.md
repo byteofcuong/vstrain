@@ -204,7 +204,7 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 3. Pathogen đầu tiên là dengue; mỗi đích của workflow (serotype hoặc cả bốn, nhân genome hoặc gen E) là một dataset (Phase 23).
 4. Chỉ bản ghi có ít nhất `min_length` vị trí A, C, G, T mới vào build (genome 5.000, gen E 1.000, theo workflow của Nextstrain; Phase 24); bản ghi ngắn hơn vẫn được lưu và tra cứu. Mẫu nộp vẫn phải có 10.000 vị trí đọc được sau khi gióng.
 5. Giao diện mặc định tiếng Việt, có tiếng Anh; trình duyệt desktop hiện đại; chưa tối ưu cho điện thoại.
-6. Mọi dữ liệu đều công khai, nên chưa có phân quyền theo nhóm.
+6. Dữ liệu công khai, trừ mẫu nộp chưa công bố (Phase 38, ADR-012): chỉ người nộp và admin thấy mẫu đó. Chưa có phân quyền theo nhóm hay theo phòng xét nghiệm.
 7. Mã đơn vị hành chính là mã nội bộ (`vn63:dak-lak`) cho tới khi đối chiếu danh mục chính thức.
 8. Commit sau mỗi lát cắt trên nhánh `feature/*`, gộp vào `main` khi module qua checkpoint. Repo có trên GitHub (`byteofcuong/vstrain`) từ 2026-10-13; push do chủ repo quyết định.
 
@@ -213,6 +213,6 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 1. Tên chính thức của dự án.
 2. Các ngưỡng ở Success Criteria có đúng với kỳ vọng của bạn và của giảng viên hướng dẫn không.
 3. (`accounts`) Ai được tạo tài khoản: chỉ admin, hay cho tự đăng ký?
-4. (`submission`) Mẫu nộp qua web hiện công khai ngay khi đạt QC, hay cần admin duyệt?
+4. ~~(`submission`) Mẫu nộp qua web hiện công khai ngay khi đạt QC, hay cần admin duyệt?~~ *Đã quyết (2026-10-27, ADR-012): mẫu nộp chưa công bố cho tới khi người nộp hoặc admin công bố nó.*
 5. (`geo`, `map`) Nguồn mã tỉnh chính thức và nguồn đường biên có giấy phép mở.
 6. (`geo`) Vùng của 34 đơn vị mới: cách chia sáu vùng đã đổi sau sáp nhập, cần nguồn chính thức. Hiện đơn vị bộ 34 chưa được gán vùng.

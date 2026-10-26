@@ -35,6 +35,8 @@ export interface ProvisionalTip {
   div: number;
   privateMutations: number;
   clade: string | null;
+  /** Sai khi mẫu chưa công bố: chỉ người nộp và admin nhận được nó (Phase 38). */
+  published: boolean;
 }
 
 export interface Provisional {
@@ -46,6 +48,8 @@ export interface Provisional {
   div: Float32Array;
   /** Ngày lấy mẫu do người nộp khai, dạng năm thập phân (giữa khoảng ngày); NaN khi không có. */
   date: Float64Array;
+  /** 1 khi mẫu đã công bố, 0 khi chưa. */
+  published: Uint8Array;
 }
 
 function midDate(tip: ProvisionalTip): number {
@@ -71,8 +75,11 @@ export function attachProvisional(tree: Tree, tips: readonly ProvisionalTip[]): 
   const fraction = new Float32Array(kept.length);
   const div = new Float32Array(kept.length);
   const date = new Float64Array(kept.length);
+  const published = new Uint8Array(kept.length);
   kept.forEach((tip, i) => {
     anchor[i] = tip.branchIndex ?? tip.parentIndex;
+    // Câu trả lời công khai không có mẫu chưa công bố; thiếu trường (API cũ) là đã công bố.
+    published[i] = tip.published === false ? 0 : 1;
     div[i] = tip.div;
     date[i] = midDate(tip);
     if (tip.branchIndex === null) {
@@ -84,7 +91,7 @@ export function attachProvisional(tree: Tree, tips: readonly ProvisionalTip[]): 
     const along = length > 0 ? (tip.attachDiv - from) / length : 1;
     fraction[i] = Number.isFinite(along) ? Math.min(1, Math.max(0, along)) : 1;
   });
-  return { tips: kept, anchor, fraction, div, date };
+  return { tips: kept, anchor, fraction, div, date, published };
 }
 
 /** Khoảng giá trị của các tip tạm trên một trục, để trục của cây chừa chỗ cho chúng; `null` khi không có giá trị nào. */
@@ -164,6 +171,8 @@ export interface ProvisionalPositions {
   y: Float32Array;
   fromX: Float32Array;
   fromY: Float32Array;
+  /** Như `Provisional.published`: tip chưa công bố được vẽ viền đứt. */
+  published: Uint8Array;
 }
 
 const FULL_TURN = 2 * Math.PI;
@@ -209,11 +218,13 @@ export function placeProvisional(tree: Tree, positions: Positions, provisional: 
       y[i] = 0.5 + 0.5 * along * Math.sin(angle);
     }
   }
-  return { layout: positions.layout, x, y, fromX, fromY };
+  return { layout: positions.layout, x, y, fromX, fromY, published: provisional.published };
 }
 
 /** Nửa đường chéo (pixel) của hình thoi đánh dấu một tip tạm. Cố định, để tip tạm vẫn thấy được khi cây thu nhỏ. */
 export const MARKER = 5;
+/** Nét đứt của viền hình thoi khi mẫu chưa công bố. */
+export const UNPUBLISHED_DASH = [2, 2];
 
 export interface ProvisionalLayer {
   positions: ProvisionalPositions;
@@ -248,7 +259,8 @@ function diamond(ctx: MarkerSurface, px: number, py: number, half: number): void
 
 /**
  * Vẽ các tip tạm đè lên cây đã vẽ: một nét đứt từ điểm tách tới tip, và một hình thoi rỗng. Hình dạng (không phải
- * màu) phân biệt tip tạm với tip của build, nên việc tô màu theo thuộc tính không ảnh hưởng tới nó.
+ * màu) phân biệt tip tạm với tip của build, nên việc tô màu theo thuộc tính không ảnh hưởng tới nó. Mẫu chưa công bố
+ * (chỉ người nộp và admin thấy) có viền hình thoi đứt nét.
  * Tip có tâm nằm dưới `bottom` (dải nhãn trục) không được vẽ. Trả về số tip đã vẽ.
  */
 export function drawProvisional(
@@ -282,11 +294,17 @@ export function drawProvisional(
 
   ctx.fillStyle = colors.background;
   ctx.lineWidth = 1.75;
+  let dashed = false;
   for (const i of shown) {
     diamond(ctx, px(i), py(i), MARKER);
     ctx.fill();
+    // Đổi nét chỉ khi tip này khác tip trước: cây toàn mẫu đã công bố vẽ đúng như trước Phase 38.
+    const unpublished = positions.published[i] === 0;
+    if (unpublished !== dashed) ctx.setLineDash(unpublished ? UNPUBLISHED_DASH : []);
+    dashed = unpublished;
     ctx.stroke();
   }
+  if (dashed) ctx.setLineDash([]);
   for (const [index, half, width] of [
     [layer.selected, MARKER + 5, 2.5],
     [layer.hover === layer.selected ? -1 : layer.hover, MARKER + 4, 1.5],

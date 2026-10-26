@@ -5,6 +5,7 @@ import { translate, type MessageKey } from "../i18n";
 import { ApiError } from "../api";
 import {
   canCorrect,
+  canPublish,
   correctionMessage,
   identicalSamples,
   identicalSampleNote,
@@ -279,5 +280,15 @@ describe("identicalSampleNote", () => {
         identicalSampleNote({ displayName: "a", source: "submission", mine: false, internalId: null, accession: null }),
       ),
     ).toBe("mẫu một phòng xét nghiệm khác đã nộp");
+  });
+});
+
+describe("canPublish", () => {
+  it("offers to publish an unpublished sample once it passed the check, even while an administrator hides it", () => {
+    expect(canPublish({ publishedAt: null, status: "accepted" })).toBe(true);
+    expect(canPublish({ publishedAt: null, status: "hidden" })).toBe(true);
+    expect(canPublish({ publishedAt: "2026-10-27T00:00:00Z", status: "accepted" })).toBe(false);
+    for (const status of ["received", "rejected", "something_new"])
+      expect(canPublish({ publishedAt: null, status }), status).toBe(false);
   });
 });

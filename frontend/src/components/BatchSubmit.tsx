@@ -12,6 +12,7 @@ import {
   onlyRows,
 } from "../submit/batch";
 import { MAX_FASTA_BYTES, identicalSampleNote, limitMessage } from "../submit/form";
+import { VisibilityChoice, type Visibility } from "./VisibilityChoice";
 
 type FileField = "fasta" | "metadata";
 type Problems = Partial<Record<FileField, MessageKey>>;
@@ -39,6 +40,7 @@ export function BatchSubmit() {
   const [problems, setProblems] = useState<Problems>({});
   const [failure, setFailure] = useState<MessageKey | null>(null);
   const [sending, setSending] = useState(false);
+  const [visibility, setVisibility] = useState<Visibility>("private");
   // Kết quả gắn với đúng hai file lúc gửi: chọn file khác thì kết quả và nút nộp lại không còn đúng, nên biến mất.
   const [outcome, setOutcome] = useState<{ result: BatchResult; texts: Texts; content: string } | null>(null);
   const fastaId = useId();
@@ -75,7 +77,7 @@ export function BatchSubmit() {
     setProblems({});
     setFailure(null);
     try {
-      done(await submitBatch(texts, allow));
+      done(await submitBatch(texts, allow, visibility === "public"));
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) {
         const fromServer: Problems = {};
@@ -161,6 +163,7 @@ export function BatchSubmit() {
         </p>
         {file(fastaId, "fasta", "fastaFileMany", "fastaManyHint", setFasta)}
         {file(metadataId, "metadata", "metadataFile", "metadataHint", setMetadata)}
+        <VisibilityChoice value={visibility} onChange={setVisibility} batch />
         <button type="submit" className="button button--primary" disabled={sending}>
           {t(sending ? "submitting" : "batchSubmit")}
         </button>

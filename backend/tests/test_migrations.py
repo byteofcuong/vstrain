@@ -255,6 +255,46 @@ def test_every_sequence_gets_a_count_of_its_a_c_g_and_t_letters_and_keeps_it_up_
         drop_database(name)
 
 
+def test_every_sample_already_stored_stays_public_and_unpublished_ones_hold_the_schema_back():
+    # Phase 38: cột `published_at` có mặc định `now()`, nên mọi mẫu có trước nó vẫn công khai. Schema cũ không có chỗ
+    # ghi "chưa công bố": lùi khi còn mẫu chưa công bố thì chúng hiện ra ở API công khai.
+    name = f"{TEST_DATABASE}_published"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    insert = (
+        "INSERT INTO sample (display_name, pathogen, source, geo_status) "
+        "VALUES ('x', 'dengue', 'submission', 'missing') RETURNING id"
+    )
+    try:
+        schema.upgrade(url, "0015")
+        with engine.begin() as connection:
+            old = connection.execute(text(insert)).scalar_one()
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            assert connection.execute(
+                text("SELECT published_at IS NOT NULL FROM sample WHERE id = :id"), {"id": old}
+            ).scalar_one()
+            new = connection.execute(text(insert)).scalar_one()
+            assert connection.execute(
+                text("SELECT published_at IS NOT NULL FROM sample WHERE id = :id"), {"id": new}
+            ).scalar_one()
+            connection.execute(text("UPDATE sample SET published_at = NULL WHERE id = :id"), {"id": new})
+
+        with pytest.raises(RuntimeError, match="1 sample"):
+            schema.downgrade(url, "0015")
+
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE sample SET published_at = now()"))
+        schema.downgrade(url, "0015")
+        with engine.begin() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("sample")}
+        assert "published_at" not in columns
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
 def test_models_match_the_migrated_schema(engine):
     # Nếu sửa model mà quên viết migration (hoặc ngược lại), danh sách khác biệt sẽ không rỗng.
     with engine.connect() as connection:

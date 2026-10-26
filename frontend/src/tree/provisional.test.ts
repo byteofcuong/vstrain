@@ -9,6 +9,7 @@ import {
   MARKER,
   attachProvisional,
   drawProvisional,
+  UNPUBLISHED_DASH,
   placeProvisional,
   provisionalAt,
   provisionalExtent,
@@ -26,6 +27,7 @@ function tip(changes: Partial<ProvisionalTip> = {}): ProvisionalTip {
   return {
     internalId: "S0000900",
     displayName: "Hà_Nội/01/2021",
+    published: true,
     collectionDate: "2021-XX-XX",
     dateMin: "2021-01-01",
     dateMax: "2021-12-31",
@@ -365,5 +367,31 @@ describe("provisionalAt", () => {
     const hidden = { ...layer, visible: Uint8Array.from([0, 1]) };
 
     expect(provisionalAt(hidden, VIEW, point(0).x, point(0).y, 8)).toBe(-1);
+  });
+});
+
+describe("unpublished provisional tips (Phase 38)", () => {
+  it("keeps whether each tip is published, and takes a tip without the field as published", () => {
+    const { published } = attachProvisional(tree, [
+      tip(),
+      tip({ internalId: "S0000901", published: false }),
+      { ...tip({ internalId: "S0000902" }), published: undefined as unknown as boolean },
+    ]);
+
+    expect(Array.from(published)).toEqual([1, 0, 1]);
+  });
+
+  it("draws the outline of an unpublished tip dashed and leaves the others as they were", () => {
+    const layer = layerOf([tip(), onB({ published: false }), onB()]);
+    const { surface, calls } = recorder();
+
+    drawProvisional(surface, VIEW, layer, COLORS, 1000);
+
+    const dashes = calls.filter((call) => call[0] === "setLineDash").map((call) => call[1]);
+    // Nét đứt của các đường nối, rồi viền đứt cho tip thứ hai và trở lại viền liền cho tip thứ ba.
+    expect(dashes).toEqual([[3, 3], [], UNPUBLISHED_DASH, []]);
+    const strokes = calls.map((call) => call[0]).filter((name) => name === "setLineDash" || name === "stroke");
+    // Sau nét của các đường nối: trở lại nét liền, viền tip 1, viền đứt cho tip 2, rồi viền liền cho tip 3.
+    expect(strokes.slice(2)).toEqual(["setLineDash", "stroke", "setLineDash", "stroke", "setLineDash", "stroke"]);
   });
 });

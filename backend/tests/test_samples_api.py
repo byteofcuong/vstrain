@@ -223,3 +223,17 @@ def test_a_sample_that_is_not_accepted_is_not_public(session, client, status):
     assert names(listing) == ["công khai"]
     assert listing.json()["total"] == 1
     assert client.get(f"/api/samples/{private.internal_id}").status_code == 404
+
+
+def test_a_submitted_sample_that_is_not_published_is_not_public(session, client):
+    # Phase 38: mẫu nộp đạt kiểm tra mà phòng nộp chưa công bố.
+    private = add_sample(session, display_name="chưa công bố", source="submission", accession=None)
+    private.published_at = None
+    session.flush()
+    add_sample(session, display_name="công khai")
+
+    listing = client.get("/api/samples")
+
+    assert names(listing) == ["công khai"]
+    assert listing.json()["total"] == 1
+    assert client.get(f"/api/samples/{private.internal_id}").status_code == 404

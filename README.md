@@ -192,7 +192,7 @@ backups/            bản sao lưu; không nằm trong git
 
 - Chạy trên một máy bằng Docker Compose; chưa triển khai lên server, chưa đo dưới tải. HTTPS mới được thử với chứng chỉ tự ký.
 - Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản mới làm cho DENV1; cây sởi và SARS-CoV-2 mới qua `augur validate`.
-- Mẫu nộp đạt kiểm tra hiện công khai ngay; chưa có trạng thái "chưa công bố". Chỉ dengue nhận mẫu nộp.
+- Mẫu nộp mặc định chưa công bố: chỉ người nộp và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Chưa có phân quyền theo phòng xét nghiệm. Chỉ dengue nhận mẫu nộp.
 - Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh.
 - Chưa có đường lây trên bản đồ, bố cục clock, animation theo thời gian như Auspice.
 - Giới hạn đăng nhập theo địa chỉ IP nằm ở nginx (30 lần liền nhau, sau đó một lần mỗi 2 giây). Trên Docker Desktop mọi người dùng tới nginx với cùng một địa chỉ, nên ở máy phát triển giới hạn này là chung.

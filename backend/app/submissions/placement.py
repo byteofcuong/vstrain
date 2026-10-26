@@ -236,8 +236,8 @@ def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
     """Đặt một mẫu đã qua kiểm tra lên mọi dataset của lineage của nó.
 
     Dataset mà build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Build đã đủ trần mẫu tạm cũng bỏ
-    qua: gắn thêm thì phải bỏ chỗ của một mẫu khác; mẫu vẫn vào lần dựng kế tiếp. Một dataset làm lần gắn hỏng không
-    chặn các dataset sau nó; `PlacementFailed` được ném khi đã thử hết.
+    qua: gắn thêm thì phải bỏ chỗ của một mẫu khác; mẫu vẫn vào lần dựng kế tiếp nếu đã được công bố (Phase 38). Một
+    dataset làm lần gắn hỏng không chặn các dataset sau nó; `PlacementFailed` được ném khi đã thử hết.
     """
     session = context.session
     found = session.execute(

@@ -63,6 +63,7 @@ def submit(session, lab, sequence: str, **fields) -> Sample:
         "unit_code": "vn63:ha-noi",
         "host": "Homo sapiens",
     }
+    values["publish"] = True  # luồng trọn vẹn tới cây chính thức nói về mẫu đã công bố (Phase 38)
     return service.submit(session, lab, fasta=f">ten trong file\n{sequence}\n", today=TODAY, **(values | fields))
 
 

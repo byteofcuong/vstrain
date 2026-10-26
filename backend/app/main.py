@@ -115,7 +115,8 @@ async def guard_requests(request: Request, call_next: Callable[[Request], Awaita
             # lời của lớp đó không đi qua phần gắn header bên dưới.
             log.exception("Unhandled error in %s %s", request.method, request.url.path)
             response = internal_error()
-    if request.url.path.startswith(_PRIVATE_PATHS):
+    # Tip tạm với `scope=mine` (Phase 38) có mẫu chưa công bố của người hỏi, kể cả khi nằm dưới một đường dẫn công khai.
+    if request.url.path.startswith(_PRIVATE_PATHS) or request.query_params.get("scope") == "mine":
         response.headers["Cache-Control"] = "no-store"
     return response
 

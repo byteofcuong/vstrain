@@ -6,6 +6,7 @@ import { DatasetSession } from "../data/session";
 import { AUTHORS_KEY } from "./FilterPanel";
 import { useMapData } from "../map/load";
 import { codesSelectionMask, homeMask, selectionMask } from "../map/placement";
+import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
 import { colorize } from "../tree/colors";
@@ -516,6 +517,9 @@ function OpenDataset({
           provisional={{
             failed: placements.state === "error",
             total: provisional?.tips.length ?? 0,
+            unpublished: provisional
+              ? provisional.published.length - provisional.published.reduce((a, b) => a + b, 0)
+              : 0,
             hiddenBy: provisionalHiddenBy.map(
               (key) => manifest.columns.find((column) => column.key === key)?.title[lang] ?? key,
             ),
@@ -595,6 +599,7 @@ function OpenDataset({
                   selectProvisional(null);
                   onReloadPlacements();
                 }}
+                onPublished={onReloadPlacements}
               />
             )}
             {mapOpen && (
@@ -681,6 +686,10 @@ export function DatasetView({ slug, tip, query }: { slug: string; tip: string | 
     return () => opened.dispose();
   }, [manifestUrl]);
 
+  // Người đã đăng nhập thấy thêm mẫu chưa công bố của mình (admin: của mọi người). Đăng nhập hay đăng xuất thì hỏi
+  // lại, nên mẫu chưa công bố không còn trên trang sau khi đăng xuất.
+  const mine = Boolean(useAuth((state) => state.user));
+
   // Các tip tạm được hỏi song song với việc tải cây. Hỏi không được, hoặc quá lâu, thì cây vẫn được vẽ.
   useEffect(() => {
     if (!manifestUrl) return;
@@ -691,7 +700,13 @@ export function DatasetView({ slug, tip, query }: { slug: string; tip: string | 
     // đang xem vẫn đứng yên cho tới khi có câu trả lời mới.
     if (askedFor.current !== manifestUrl) setPlacements({ state: "loading" });
     askedFor.current = manifestUrl;
-    getPlacements(slug, controller.signal)
+    getPlacements(slug, mine, controller.signal)
+      .catch((error: unknown) => {
+        // Phiên đã hết hạn: cây vẫn có các tip tạm công khai, như với khách, và trang hỏi lại server xem ai đang dùng.
+        if (!(mine && error instanceof ApiError && error.status === 401)) throw error;
+        void useAuth.getState().refresh();
+        return getPlacements(slug, false, controller.signal);
+      })
       .then((found) => current && setPlacements({ state: "ready", ...found }))
       .catch((error: unknown) => {
         if (!current) return;
@@ -704,7 +719,7 @@ export function DatasetView({ slug, tip, query }: { slug: string; tip: string | 
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [slug, manifestUrl, placementsAttempt]);
+  }, [slug, manifestUrl, placementsAttempt, mine]);
 
   if (lookup.state === "loading") return <Message>{t("loading")}</Message>;
   if (lookup.state === "missing") return <Message>{t("datasetNotFound")}</Message>;

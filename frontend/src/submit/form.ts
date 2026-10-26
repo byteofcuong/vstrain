@@ -115,6 +115,11 @@ export function canCorrect(item: Pick<Submission, "status" | "stage">): boolean 
   return item.status === "accepted" && CORRECTABLE.has(item.stage);
 }
 
+/** Mẫu chưa công bố đã có kết luận đạt (hay đang bị ẩn) thì công bố được (Phase 38). Server xét lại điều này. */
+export function canPublish(item: Pick<Submission, "publishedAt" | "status">): boolean {
+  return item.publishedAt === null && (item.status === "accepted" || item.status === "hidden");
+}
+
 const CORRECTION_REFUSALS: ReadonlyMap<string, MessageKey> = new Map([
   ["SAMPLE_BEING_CHECKED", "editBeingChecked"],
   ["SAMPLE_NOT_EDITABLE", "editNotEditable"],

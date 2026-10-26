@@ -683,6 +683,31 @@ const MESSAGES = {
   provisionalFailed: { vi: "Không tải được các mẫu tạm.", en: "Could not load the provisional samples." },
   provisionalSample: { vi: "Mẫu tạm", en: "Provisional sample" },
   provisionalTag: { vi: "tạm", en: "provisional" },
+  provisionalUnpublished: {
+    vi: "Trong đó {count} mẫu chưa công bố: chỉ người nộp và quản trị viên thấy.",
+    en: "{count} of them are unpublished: only their submitters and administrators can see them.",
+  },
+  unpublishedTag: { vi: "chưa công bố", en: "unpublished" },
+  unpublishedNote: {
+    vi: "Chưa công bố: chỉ người nộp và quản trị viên thấy mẫu này.",
+    en: "Unpublished: only its submitter and administrators can see this sample.",
+  },
+  publishSample: { vi: "Công bố", en: "Publish" },
+  publishConfirm: {
+    vi: "Công bố mẫu {name}? Mọi người sẽ thấy nó trên cây, và nó vào lần dựng cây kế tiếp. Việc này không rút lại được.",
+    en: "Publish {name}? Everyone will see it on the tree, and it goes into the next tree build. This cannot be undone.",
+  },
+  visibility: { vi: "Ai được thấy mẫu", en: "Who can see the sample" },
+  visibility_private: { vi: "Chỉ tôi và quản trị viên", en: "Only me and administrators" },
+  visibility_public: { vi: "Công bố ngay khi đạt kiểm tra", en: "Publish once it passes the check" },
+  visibilityHint: {
+    vi: "Mẫu chưa công bố vẫn được kiểm tra và gắn tạm lên cây, nhưng chỉ bạn và quản trị viên thấy nó, và nó chưa vào cây chính thức. Bấm “Công bố” ở “Mẫu của tôi” khi sẵn sàng; đã công bố thì không rút lại được.",
+    en: "An unpublished sample is still checked and placed on the tree, but only you and administrators can see it, and it does not enter the official tree. Press “Publish” in “My samples” when ready; publishing cannot be undone.",
+  },
+  visibilityHintBatch: {
+    vi: "Lựa chọn này áp cho mọi mẫu của lô.",
+    en: "This choice applies to every sample of the batch.",
+  },
   provisionalPanelNote: {
     vi: "Vị trí trên cây là tạm thời, do Nextclade ước lượng từ cây của bản dựng hiện hành.",
     en: "The position on the tree is provisional, estimated by Nextclade from the tree of the current build.",

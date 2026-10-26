@@ -856,6 +856,7 @@ export function TreeCanvas({
       const lines = [
         ...(one.collectionDate ? [{ name: t("hoverDate"), value: one.collectionDate }] : []),
         { name: t("privateMutationsValue", { count: one.privateMutations }), value: null },
+        ...(one.published === false ? [{ name: t("unpublishedNote"), value: null }] : []),
       ];
       return { info: { heading: one.displayName, lines, comments: [] }, tag: t("provisionalTag") };
     }

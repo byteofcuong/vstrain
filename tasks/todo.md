@@ -883,6 +883,19 @@ Thêm mầm bệnh thứ tư phải sửa ba hàm rẽ nhánh theo `workflow.kin
 
 **Điều cần biết:** dataset tạm của phép đo 1b và hai dataset tổng hợp đã xoá; database lại 12 dataset. Cây 100 nghìn tip mở chậm hơn lần đo 2026-10-26 (1,40 giây), chưa tìm nguyên nhân.
 
+## Phase 38: mẫu chưa công bố
+
+Mẫu nộp đạt kiểm tra từng công khai ngay. Nay mẫu nộp mặc định chưa công bố: vẫn được kiểm tra và gắn tạm, nhưng chỉ người nộp và admin thấy, cho tới khi người nộp hoặc admin công bố nó. Đặc tả: `specs/SPEC-submission.md`, mục "Mẫu chưa công bố (Phase 38)" (U1–U8); quyết định: ADR-012. Có reviewer hai pha.
+
+- [x] T38.1 Cột `sample.published_at` (migration `0016`, mặc định `now()` cho dữ liệu có sẵn); điều kiện công khai `PUBLIC` dùng chung cho API mẫu, tip tạm, FASTA, chọn mẫu, chuỗi giống hệt. Kiểm chứng: `tests/test_submissions_api.py`, `test_samples_api.py`, `test_sequences_api.py`, `test_build_selection.py`, `test_migrations.py`
+- [x] T38.2 Cờ `publish` khi nộp lẻ và nộp lô; `POST /api/submissions/{id}/publish` (người nộp hoặc admin, khoá dòng, không rút lại); `placements?scope=mine` cho người nộp và admin, `no-store`. Kiểm chứng: như trên và `tests/test_submissions_commit.py`
+- [x] T38.3 Giao diện: lựa chọn "Ai được thấy mẫu" ở form nộp lẻ và lô, nhãn và nút "Công bố" ở "Mẫu của tôi" và bảng chi tiết tip tạm, tip chưa công bố viền đứt. Kiểm chứng: vitest, e2e `submission.spec.ts`
+- [x] T38.4 Hash đầu vào của 12 dataset không đổi (`do-dac/scripts/p38-chua-cong-bo/hash_hai_dieu_kien.py`)
+
+**Kiểm chứng (2026-10-27, mã cuối):** pytest api 1.231 passed / 15 skipped, worker 1.246 passed; `ruff` sạch; `npm test` 576 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 90 passed; `npm run e2e:web` 98 passed. Mutation check: 26/26 bị bắt (`do-dac/scripts/mutation/mutants_p38.py`). Ảnh: `do-dac/results/P38-chua-cong-bo/anh/`.
+
+**Điều cần biết:** với cột có mặc định phía server, `None` lúc INSERT là "dùng mặc định", nên luồng nộp ghi `null()`. Sửa kèm: ô radio của `Choice` tràn trang ở 390 px khi nhãn xuống dòng.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

@@ -15,8 +15,9 @@ from app.build.publish import builds_root
 from app.config import settings
 from app.db import SessionDep
 from app.errors import ApiError, invalid_parameter
-from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, Sample, SampleSequence, SampleStatus
+from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, Sample, SampleSequence
 from app.pathogens.registry import PATHOGENS
+from app.samples.queries import PUBLIC
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 files_router = APIRouter(tags=["builds"])
@@ -208,7 +209,7 @@ def _public_in_build(build_id: int, sample_ids: list[str]):
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .where(
             BuildSample.build_id == build_id,
-            Sample.status == SampleStatus.ACCEPTED.value,
+            PUBLIC,
             Sample.internal_id.in_(sample_ids),
         )
     )
@@ -216,7 +217,7 @@ def _public_in_build(build_id: int, sample_ids: list[str]):
 
 @router.post("/{slug}/sequences")
 def dataset_sequences(slug: str, body: SequenceRequest, session: SessionDep) -> StreamingResponse:
-    """Chuỗi FASTA của các mẫu đang hiện trên cây: chỉ mẫu công khai (`accepted`) của build hiện hành của dataset này.
+    """Chuỗi FASTA của các mẫu đang hiện trên cây: chỉ mẫu công khai (`PUBLIC`) của build hiện hành của dataset này.
 
     File được viết trọn (vào bộ nhớ, quá 8 MB thì ra đĩa) trước khi trả lời, nên vượt trần là 413 chứ không bao giờ
     là một file cụt, và `X-Samples-Returned` là đúng số bản ghi đã viết.
@@ -239,7 +240,7 @@ def dataset_sequences(slug: str, body: SequenceRequest, session: SessionDep) -> 
         .join(BuildSample, BuildSample.sample_id == Sample.id)
         .where(
             BuildSample.build_id == build_id,
-            Sample.status == SampleStatus.ACCEPTED.value,
+            PUBLIC,
             Sample.internal_id.in_(sample_ids),
         )
         .subquery()

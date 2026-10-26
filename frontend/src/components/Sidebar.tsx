@@ -37,7 +37,7 @@ interface Props {
   mapAvailable: boolean;
   /** Các tip tạm của dataset: có bao nhiêu, có tải được không, và có đang bị bộ lọc che hết không. */
   /** `hiddenBy`: tiêu đề các cột đang lọc mà tip tạm không biết giá trị (tip tạm bị ẩn vì chúng). */
-  provisional: { failed: boolean; total: number; hiddenBy: string[]; onRetry(): void };
+  provisional: { failed: boolean; total: number; unpublished: number; hiddenBy: string[]; onRetry(): void };
   /** Yêu cầu tải một cột (khi người xem chọn nó trong bảng lọc). */
   onNeedColumn(key: string): void;
   slug: string;
@@ -260,6 +260,7 @@ export function Sidebar({
                   <path d="M7 1.5 12.5 7 7 12.5 1.5 7Z" />
                 </svg>
                 {t("provisionalSummary", { count: provisional.total })}
+                {provisional.unpublished > 0 && <> {t("provisionalUnpublished", { count: provisional.unpublished })}</>}
               </p>
               <p className="hint">{t("provisionalNote")}</p>
               {provisional.hiddenBy.length > 0 && (

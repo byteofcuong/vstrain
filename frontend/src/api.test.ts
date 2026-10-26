@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, byPathogen, getMe, getPlacements, logIn, logOut, submitSample, type DatasetInfo } from "./api";
+import {
+  ApiError,
+  byPathogen,
+  getMe,
+  getPlacements,
+  logIn,
+  logOut,
+  publishSample,
+  submitBatch,
+  submitSample,
+  type DatasetInfo,
+} from "./api";
 
 const USER = { email: "lab@example.org", displayName: "Phòng xét nghiệm A", role: "submitter" };
 
@@ -76,8 +87,8 @@ describe("submitSample", () => {
     await submitSample(SAMPLE, { allowIdentical: true });
 
     const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init?.body as string));
-    expect(bodies[0]).toEqual(SAMPLE);
-    expect(bodies[1]).toEqual({ ...SAMPLE, allowIdentical: true });
+    expect(bodies[0]).toEqual({ ...SAMPLE, publish: false });
+    expect(bodies[1]).toEqual({ ...SAMPLE, publish: false, allowIdentical: true });
   });
 });
 
@@ -166,7 +177,7 @@ describe("getPlacements", () => {
   it("reads every page, so a tree with more provisional tips than one page shows them all", async () => {
     const fetch = pages(1201);
 
-    const placements = await getPlacements("dengue-denv1");
+    const placements = await getPlacements("dengue-denv1", false);
 
     expect(placements.buildId).toBe(7);
     expect(placements.items).toHaveLength(1201);
@@ -177,12 +188,49 @@ describe("getPlacements", () => {
   it("starts again from the first page when the current build changes between two pages", async () => {
     pages(700, (call) => (call === 0 ? 7 : 8));
 
-    const placements = await getPlacements("dengue-denv1");
+    const placements = await getPlacements("dengue-denv1", false);
 
     expect(placements.buildId).toBe(8);
     // Đúng mọi tip của build mới, theo thứ tự, mỗi tip một lần: không giữ trang nào đọc trước khi build đổi.
     expect(placements.items.map((item) => item.internalId)).toEqual(
       Array.from({ length: 700 }, (_, index) => `S8${String(index).padStart(6, "0")}`),
     );
+  });
+});
+
+describe("unpublished samples (Phase 38)", () => {
+  const SAMPLE = { displayName: "Mẫu", collectionDate: "2024", unitCode: "vn63:ha-noi", host: null, fasta: ">a\nACGT" };
+  const bodies = (fetch: ReturnType<typeof answer>) =>
+    fetch.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string));
+
+  it("keeps a sample or a batch unpublished unless the lab chose to publish it", async () => {
+    const fetch = answer(201, { items: [], submitted: 0, refused: 0 });
+    const texts = { fasta: ">a\nACGT", metadata: "name\n" };
+
+    await submitSample(SAMPLE);
+    await submitSample(SAMPLE, { publish: true });
+    await submitBatch(texts);
+    await submitBatch(texts, [], true);
+
+    expect(bodies(fetch).map((body) => body.publish)).toEqual([false, true, false, true]);
+  });
+
+  it("asks for the samples only the logged-in account may see on every page, and never for a guest", async () => {
+    const fetch = answer(200, { buildId: 7, items: [], total: 0, limit: 500, offset: 0 });
+
+    await getPlacements("dengue-denv1", true);
+    await getPlacements("dengue-denv1", false);
+
+    const scopes = fetch.mock.calls.map(([path]) => new URL(path, "http://127.0.0.1").searchParams.get("scope"));
+    expect(scopes).toEqual(["mine", null]);
+  });
+
+  it("publishes a sample by its id", async () => {
+    const fetch = answer(204);
+
+    await publishSample("S0000123");
+
+    expect(fetch.mock.calls[0][0]).toBe("/api/submissions/S0000123/publish");
+    expect((fetch.mock.calls[0][1] as RequestInit).method).toBe("POST");
   });
 });

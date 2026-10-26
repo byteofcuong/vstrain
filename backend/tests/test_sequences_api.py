@@ -249,3 +249,18 @@ def test_the_spooled_file_is_closed_even_when_the_client_stops_reading():
     # Người tải ngắt kết nối: server bỏ dở generator.
     chunks.close()
     assert spool.closed
+
+
+def test_a_sample_that_is_not_published_is_never_returned_even_from_the_current_build(session, client):
+    # Phase 38: mẫu chưa công bố không bao giờ được chọn vào build; nếu có (dữ liệu lạ), FASTA vẫn không trả nó.
+    denv1 = dataset(session, "dengue-denv1")
+    shown = sample(session, "AAAA", display_name="shown")
+    private = sample(session, "CCCC", display_name="private", source="submission", accession=None)
+    private.published_at = None
+    session.flush()
+    build(session, denv1, [shown, private])
+
+    response = ask(client, "dengue-denv1", [shown.internal_id, private.internal_id])
+
+    assert (response.status_code, response.headers["x-samples-returned"]) == (200, "1")
+    assert fasta(response) == [("shown", "AAAA")]

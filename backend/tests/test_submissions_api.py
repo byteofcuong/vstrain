@@ -80,7 +80,9 @@ def lab(session, client):
 
 
 def payload(**changes) -> dict:
+    # Các test có sẵn nói về mẫu đã công bố; mặc định "chưa công bố" được kiểm ở mục Phase 38.
     body = {
+        "publish": True,
         "displayName": "Hà_Nội/01/2024",
         "collectionDate": "2024-01-15",
         "unitCode": "vn63:ha-noi",
@@ -481,7 +483,7 @@ def with_sequence(sample: Sample, sequence: str = GENOME) -> Sample:
     return sample
 
 
-def submitted_by(session, user, *, name: str, status: str) -> Sample:
+def submitted_by(session, user, *, name: str, status: str, publish: bool = True) -> Sample:
     sample = service.submit(
         session,
         user,
@@ -492,6 +494,7 @@ def submitted_by(session, user, *, name: str, status: str) -> Sample:
         fasta=f">x\n{GENOME}\n",
         today=dt.date(2026, 1, 1),
         allow_identical=True,  # một phòng có thể có nhiều mẫu cùng chuỗi trong test
+        publish=publish,
     )
     sample.status = status
     session.flush()
@@ -523,7 +526,7 @@ def test_sending_a_sequence_again_is_stopped_with_the_sample_it_matches_and_noth
         }
     ]
     assert counts(session) == (1, 1, 1)
-    assert submissions_logged(session) == [{}]
+    assert submissions_logged(session) == [{"publish": True}]
     # Lần bị hỏi lại không chiếm chỗ trong trần mỗi ngày: với trần 2, một mẫu nữa vẫn được nhận.
     assert submit(client).status_code == 201
 
@@ -536,12 +539,12 @@ def test_a_lab_that_says_it_is_another_sample_gets_it_taken_and_the_log_keeps_th
     assert taken.status_code == 201
     assert taken.json()["status"] == "received"
     assert counts(session) == (2, 2, 2)
-    assert submissions_logged(session) == [{}, {"identical_to": 1}]
+    assert submissions_logged(session) == [{"publish": True}, {"publish": True, "identical_to": 1}]
 
 
 def test_allowing_an_identical_sequence_changes_nothing_when_there_is_none(session, client, lab):
     assert submit(client, allowIdentical=True).status_code == 201
-    assert submissions_logged(session) == [{}]
+    assert submissions_logged(session) == [{"publish": True}]
 
 
 def test_a_sequence_already_in_genbank_is_named_by_its_accession_not_by_its_internal_id(session, client, lab):
@@ -688,8 +691,8 @@ def dated_sample(session, **fields) -> Sample:
     return add_sample(session, **(day | fields))
 
 
-def submitted(session, client) -> Sample:
-    internal_id = submit(client).json()["internalId"]
+def submitted(session, client, *, publish: bool = True) -> Sample:
+    internal_id = submit(client, publish=publish).json()["internalId"]
     return session.scalars(select(Sample).where(Sample.internal_id == internal_id)).one()
 
 
@@ -1053,6 +1056,7 @@ def test_the_provisional_tips_of_a_dataset_are_public_and_carry_what_the_viewer_
         "div": 0.004,
         "privateMutations": 3,
         "clade": "DENV1/I",
+        "published": True,
     }
 
 
@@ -1353,7 +1357,7 @@ def test_the_units_list_gives_the_form_both_province_sets_with_their_dates(clien
 
 def correct(client, sample: Sample, **changes):
     """Gửi một lần sửa; không nói gì thêm thì gửi lại đúng các giá trị của lúc nộp."""
-    body = {key: value for key, value in payload(**changes).items() if key != "fasta"}
+    body = {key: value for key, value in payload(**changes).items() if key not in ("fasta", "publish")}
     return client.patch(f"/api/submissions/{sample.internal_id}", json=body, headers=BROWSER)
 
 
@@ -1653,7 +1657,7 @@ def test_correcting_the_date_changes_what_the_next_tree_is_built_from_but_correc
 HEADER = "name\tcollection_date\tprovince\thost"
 
 
-def batch(client, records, rows, *, allow=None, header=HEADER):
+def batch(client, records, rows, *, allow=None, header=HEADER, publish=None):
     """Gửi một lô: `records` là các cặp (tên, chuỗi) của file FASTA, `rows` là các dòng của file TSV."""
     body = {
         "fasta": "".join(f">{name} mô tả\n{sequence}\n" for name, sequence in records),
@@ -1661,6 +1665,8 @@ def batch(client, records, rows, *, allow=None, header=HEADER):
     }
     if allow is not None:
         body["allowIdentical"] = allow
+    if publish is not None:
+        body["publish"] = publish
     return client.post("/api/submissions/batch", json=body, headers=BROWSER)
 
 
@@ -1726,7 +1732,8 @@ def test_each_good_row_of_a_batch_becomes_a_sample_with_its_own_check_and_a_bad_
     ingest = session.scalars(select(Job).where(Job.kind == "ingest_sample")).all()
     assert len(ingest) == 2 and all(job.priority > build_job.priority for job in ingest)
     assert session.scalars(select(Submission.submitter_id)).all() == [lab.id, lab.id]
-    assert submissions_logged(session) == [{}, {}]
+    # Lô không nói gì thì chưa công bố (Phase 38).
+    assert submissions_logged(session) == [{"publish": False}, {"publish": False}]
     assert batches_logged(session) == [{"submitted": 2, "refused": 1}]
 
 
@@ -1966,7 +1973,7 @@ def test_an_identical_sequence_in_a_batch_is_asked_about_row_by_row(session, cli
     # Xác nhận chỉ cho đúng tên được nêu: "cu" được nhận, "sinh-doi-2" (không nêu) vẫn bị hỏi; tên lạ bị bỏ qua.
     again = batch(client, [("cu", GENOME), ("sinh-doi-2", twin)], rows_for(["cu", "sinh-doi-2"]), allow=["cu", "khac"])
     assert [(name, status) for name, status, _ in outcome(again)] == [("cu", "submitted"), ("sinh-doi-2", "identical")]
-    assert submissions_logged(session)[-1] == {"identical_to": 1}
+    assert submissions_logged(session)[-1] == {"publish": False, "identical_to": 1}
     assert counts(session) == (4, 4, 4)
 
 
@@ -2022,3 +2029,227 @@ def test_submissions_need_exactly_one_pathogen_that_takes_them(monkeypatch):
     monkeypatch.setattr(service, "PATHOGENS", {"a": dengue, "b": dengue})
     with pytest.raises(RuntimeError, match="2 pathogens"):
         service.submission_pathogen()
+
+
+# --- Mẫu chưa công bố (Phase 38) ---
+
+
+def unpublished(session, client, **changes) -> Sample:
+    """Một mẫu nộp không chọn công bố, đã qua kiểm tra."""
+    response = submit(client, publish=False, **changes)
+    assert response.status_code == 201, response.json()
+    sample = session.scalars(select(Sample).where(Sample.internal_id == response.json()["internalId"])).one()
+    aligned(session, sample)
+    return sample
+
+
+def placement_ids(client, slug: str = "dengue-denv1", scope: str | None = None) -> dict[str, bool]:
+    query = f"?scope={scope}" if scope else ""
+    response = client.get(f"/api/datasets/{slug}/placements{query}")
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["total"] == len(body["items"])
+    return {tip["internalId"]: tip["published"] for tip in body["items"]}
+
+
+def publish(client, sample: Sample):
+    return client.post(f"/api/submissions/{sample.internal_id}/publish", headers=BROWSER)
+
+
+def published_logged(session) -> list[tuple]:
+    rows = session.execute(
+        select(AuditLog.actor_id, AuditLog.subject, AuditLog.detail)
+        .where(AuditLog.action == "sample_published")
+        .order_by(AuditLog.id)
+    ).all()
+    return [tuple(row) for row in rows]
+
+
+def test_a_submission_is_unpublished_unless_the_lab_asks_to_publish_it(session, client, lab):
+    body = payload()
+    del body["publish"]
+    quiet = client.post("/api/submissions", json=body, headers=BROWSER)
+    loud = submit(client, publish=True)
+    stringy = submit(client, publish="false")
+
+    assert (quiet.status_code, loud.status_code) == (201, 201)
+    assert (quiet.json()["publishedAt"], loud.json()["publishedAt"] is not None) == (None, True)
+    # Chữ "false" là "không", không phải một giá trị khác rỗng bị coi là "có".
+    assert (stringy.status_code, stringy.json()["publishedAt"]) == (201, None)
+    stored = dict(session.execute(select(Sample.internal_id, Sample.published_at)).all())
+    assert stored[quiet.json()["internalId"]] is None
+    assert stored[loud.json()["internalId"]] is not None
+    assert [entry.get("publish") for entry in submissions_logged(session)] == [False, True, False]
+
+
+def test_a_batch_takes_one_publish_flag_for_every_row(session, client, lab):
+    quiet = batch(client, [("mot", fresh_genome()), ("hai", fresh_genome())], rows_for(["mot", "hai"]))
+    loud = batch(client, [("ba", fresh_genome())], rows_for(["ba"]), publish=True)
+
+    assert [item["submission"]["publishedAt"] for item in quiet.json()["items"]] == [None, None]
+    assert [item["submission"]["publishedAt"] is not None for item in loud.json()["items"]] == [True]
+
+
+def test_an_unpublished_sample_is_checked_and_placed_but_only_its_lab_and_an_admin_see_it(
+    session, client, lab, data_dir
+):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    public = accepted(session, client)
+    private = unpublished(session, client)
+    for sample in (public, private):
+        place(session, sample, build)
+    other = make_user(session, "other@example.org")
+    make_user(session, "boss@example.org", role="admin")
+
+    # Phòng nộp: mẫu của mình đã gắn tạm như mọi mẫu, kể cả khi chưa công bố.
+    assert stage_of(client, private) == "placed"
+    assert placement_ids(client, scope="mine") == {public.internal_id: True, private.internal_id: False}
+    # Đường công khai không đổi theo phiên: kể cả phòng nộp cũng chỉ thấy mẫu đã công bố ở đó.
+    assert placement_ids(client) == {public.internal_id: True}
+
+    log_in(client, other.email)
+    assert placement_ids(client, scope="mine") == {public.internal_id: True}
+    assert client.get(f"/api/samples/{private.internal_id}").status_code == 404
+    assert client.get(f"/api/submissions/{private.internal_id}").status_code == 404
+
+    log_in(client, "boss@example.org")
+    assert placement_ids(client, scope="mine") == {public.internal_id: True, private.internal_id: False}
+
+    client.post("/api/auth/logout", headers=BROWSER)
+    assert placement_ids(client) == {public.internal_id: True}
+    listing = client.get("/api/samples").json()
+    assert private.internal_id not in {item["internalId"] for item in listing["items"]}
+    assert client.get(f"/api/samples/{private.internal_id}").status_code == 404
+
+
+def test_the_tips_of_scope_mine_need_a_login_and_are_never_stored(session, client, data_dir):
+    dataset = make_dataset(session)
+    published(session, dataset, data_dir, [dated_sample(session)])
+
+    refused = client.get("/api/datasets/dengue-denv1/placements?scope=mine")
+    assert (refused.status_code, refused.json()["error"]["code"]) == (401, "NOT_AUTHENTICATED")
+    assert refused.headers.get("cache-control") == "no-store"
+
+    make_user(session, "lab@example.org")
+    log_in(client, "lab@example.org")
+    mine = client.get("/api/datasets/dengue-denv1/placements?scope=mine")
+    assert (mine.status_code, mine.headers.get("cache-control")) == (200, "no-store")
+    unknown = client.get("/api/datasets/dengue-denv1/placements?scope=all")
+    assert unknown.status_code == 422
+
+
+def test_publishing_makes_the_provisional_tip_public_at_once_and_is_logged(session, client, lab, data_dir):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = unpublished(session, client)
+    place(session, sample, build)
+
+    response = publish(client, sample)
+
+    assert response.status_code == 204
+    assert placement_ids(client) == {sample.internal_id: True}
+    assert client.get(f"/api/submissions/{sample.internal_id}").json()["publishedAt"] is not None
+    assert published_logged(session) == [(lab.id, f"sample:{sample.internal_id}", {"by": "submitter"})]
+
+
+def test_only_the_lab_that_submitted_a_sample_or_an_admin_can_publish_it(session, client, lab):
+    first = unpublished(session, client)
+    second = unpublished(session, client)
+    other = make_user(session, "other@example.org")
+    admin = make_user(session, "boss@example.org", role="admin")
+
+    log_in(client, other.email)
+    refused = publish(client, first)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (404, "SUBMISSION_NOT_FOUND")
+    client.post("/api/auth/logout", headers=BROWSER)
+    assert publish(client, first).status_code == 401
+
+    log_in(client, admin.email)
+    assert publish(client, second).status_code == 204
+
+    session.expire_all()
+    assert (first.published_at, second.published_at is not None) == (None, True)
+    assert published_logged(session) == [(admin.id, f"sample:{second.internal_id}", {"by": "admin"})]
+
+
+def test_a_sample_is_published_once_and_only_after_it_passed_the_check(session, client, lab):
+    sample = unpublished(session, client)
+    assert publish(client, sample).status_code == 204
+    again = publish(client, sample)
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "ALREADY_PUBLISHED")
+
+    for status in ("received", "rejected"):
+        waiting = submitted(session, client, publish=False)
+        waiting.status = status
+        session.flush()
+        refused = publish(client, waiting)
+        assert (refused.status_code, refused.json()["error"]["code"]) == (409, "INVALID_STATE"), status
+    for missing in ("S9999999", "khong-phai-ma"):
+        assert publish(client, Sample(internal_id=missing)).status_code == 404
+    genbank = add_sample(session)
+    assert publish(client, genbank).status_code == 404
+    assert len(published_logged(session)) == 1
+
+
+def test_a_hidden_sample_can_be_published_and_stays_hidden(session, client, lab, data_dir):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = unpublished(session, client)
+    place(session, sample, build)
+    sample.status = "hidden"
+    session.flush()
+
+    assert publish(client, sample).status_code == 204
+    assert placement_ids(client) == {}
+
+
+def test_an_unpublished_sample_can_still_be_corrected_hidden_and_unhidden_without_becoming_public(
+    session, client, lab, data_dir
+):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = unpublished(session, client)
+    place(session, sample, build)
+
+    assert correct(client, sample, displayName="Tên đã sửa").status_code == 200
+    make_user(session, "boss@example.org", role="admin")
+    log_in(client, "boss@example.org")
+    for action in ("hide", "unhide"):
+        assert client.post(f"/api/admin/samples/{sample.internal_id}/{action}", headers=BROWSER).status_code == 204
+
+    session.expire_all()
+    assert (sample.status, sample.published_at) == ("accepted", None)
+    assert placement_ids(client) == {}
+    assert placement_ids(client, scope="mine") == {sample.internal_id: False}
+
+
+def test_an_unpublished_sample_of_another_lab_is_never_named_as_identical(session, client, lab):
+    other = make_user(session, "other@example.org")
+    theirs = submitted_by(session, other, name="của phòng khác", status="accepted", publish=False)
+
+    # Phòng này nộp đúng chuỗi đó mà không bị hỏi lại: chuỗi của phòng kia chưa công bố.
+    response = submit(client, fasta=f">x\n{GENOME}\n")
+    assert response.status_code == 201
+
+    theirs.published_at = func.now()
+    session.flush()
+    again = identical(submit(client, fasta=f">x\n{GENOME}\n"))
+    assert again["matchCount"] == 2  # mẫu vừa nộp của chính mình, và mẫu nay đã công bố của phòng kia
+    assert {match["displayName"] for match in again["matches"]} == {"Hà_Nội/01/2024", "của phòng khác"}
+
+
+def test_my_own_unpublished_sample_is_named_as_identical(session, client, lab):
+    mine = submitted_by(session, lab, name="mẫu của tôi", status="accepted", publish=False)
+
+    error = identical(submit(client, fasta=f">x\n{GENOME}\n"))
+
+    assert error["matches"][0]["internalId"] == mine.internal_id
+
+
+def test_a_record_stored_without_saying_whether_it_is_published_is_public(session, client):
+    # Bản ghi GenBank và mọi mẫu có trước Phase 38 không ghi gì vào cột này: chúng là công khai.
+    record = add_sample(session)
+
+    assert record.published_at is not None
+    assert client.get(f"/api/samples/{record.internal_id}").status_code == 200

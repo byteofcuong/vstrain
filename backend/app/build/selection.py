@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 
 from app.build.metadata import input_rows, table
 from app.build.workflow import overlay
-from app.models import DatasetDef, Sample, SampleAlignment, SampleSequence, SampleStatus
+from app.models import DatasetDef, Sample, SampleAlignment, SampleSequence
 from app.pathogens import Pathogen
 from app.pathogens.registry import GENOME, PATHOGENS
+from app.samples.queries import PUBLIC
 
 ALL_SEROTYPES = "all"  # đích của workflow gộp mọi serotype
 _NUMBER = r"^[0-9]+(\.[0-9]+)?$"
@@ -84,7 +85,7 @@ def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
     submitted = Sample.source == "submission"
     conditions = [
         Sample.pathogen == dataset.pathogen,
-        Sample.status == SampleStatus.ACCEPTED.value,
+        PUBLIC,  # mẫu nộp chưa công bố không vào cây (Phase 38)
         Sample.date_min.is_not(None),  # cây theo thời gian cần ít nhất năm lấy mẫu
         SampleSequence.acgt_count >= dataset.min_length,
         # Workflow loại mẫu không có nước, không có vùng, hay là mẫu nuôi cấy (`--exclude-where`).

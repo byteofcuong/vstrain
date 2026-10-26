@@ -364,6 +364,87 @@ Thiếu bằng chứng đã bổ sung: mutant L06 cho thấy test hai lô cùng 
 - Phía trình duyệt dựng lại file cho lần nộp lại bằng `\S`, `trim` của JS; server dùng của Python. Hai định nghĩa khác nhau ở U+0085, U+001C–U+001F, U+FEFF, nhưng tên có các ký tự này đã bị từ chối.
 - Khi viết test: công cụ ghi file đã đổi chuỗi escape `\uXXXX` thành ký tự thật (BOM, dấu tổ hợp, U+202E). Các file của phase đã được kiểm và đổi lại thành escape.
 
+## Mẫu chưa công bố (Phase 38)
+
+Trạng thái: **xong** (2026-10-27). Plan: `do-dac/bao-cao/PLAN-P38-P42-TINH-NANG.md`. Có reviewer hai pha (lộ dữ liệu chưa công bố là lỗi đắt). Quyết định: ADR-012.
+
+### Objective
+
+Tới P37, mẫu nộp đạt kiểm tra là công khai ngay: ai mở cây cũng thấy tip tạm, tên, ngày, tỉnh của nó, và nó vào lần dựng cây kế tiếp. Phòng xét nghiệm thường phải giữ kết quả cho tới khi được phép công bố. Phase này làm mẫu nộp **mặc định chưa công bố**: vẫn được kiểm tra và gắn tạm như cũ, nhưng chỉ người nộp (đã đăng nhập) và admin thấy nó; người nộp hoặc admin bấm "Công bố" khi sẵn sàng. Không tự công bố, không rút công bố. Người dùng chốt ba quyết định này ngày 2026-10-27.
+
+### Thiết kế
+
+- **Dữ liệu:** cột mới `sample.published_at` (`timestamptz`, có thể rỗng), migration `0016`. Rỗng là chưa công bố. Mặc định của cột là `now()`, nên mọi dòng đã có (GenBank và mẫu nộp trước P38) và mọi bản ghi GenBank nạp sau vẫn công khai mà không phải sửa bộ nạp. Chỉ luồng nộp ghi rỗng.
+- **Vì sao không thêm giá trị `status`:** `status` là kết quả kiểm tra (`received`, `accepted`, `rejected`) cộng lệnh ẩn của admin (`hidden`). "Chưa công bố" trực giao với cả hai: mẫu chưa công bố vẫn `accepted`, vẫn bị admin ẩn được, vẫn sửa được. Thêm một trạng thái thì phép gắn tạm, việc ẩn, việc sửa và `stage` đều phải rẽ nhánh; thêm cột thì chúng giữ nguyên `== accepted`, chỉ các chỗ **công khai** thêm một điều kiện.
+- **Một điều kiện công khai duy nhất** `PUBLIC = status = 'accepted' AND published_at IS NOT NULL` (`app/samples/queries.py`), dùng ở mọi chỗ người khác có thể thấy mẫu:
+  - `GET /api/samples`, `GET /api/samples/{id}`;
+  - `GET /api/datasets/{slug}/placements` (phạm vi `public`);
+  - FASTA (`POST /api/datasets/{slug}/sequences`);
+  - chọn mẫu cho build (`_eligible`): mẫu chưa công bố không bao giờ vào cây, nên không bao giờ vào file publish;
+  - luật chuỗi giống hệt: người nộp được biết mẫu của mình (mọi tình trạng) và mẫu `PUBLIC`.
+- **Không đổi:** kiểm tra và gắn tạm (`ingest_sample`, `place_sample`, `place_pending`) vẫn chạy cho mẫu chưa công bố, và mẫu đó vẫn chiếm chỗ trong trần `max_placements_per_build`; ẩn và bỏ ẩn vẫn theo `status`; sửa mẫu vẫn chỉ cần `accepted`.
+- **Nộp:** `POST /api/submissions` và `POST /api/submissions/batch` nhận thêm `publish` (mặc định `false`). Với lô, một cờ cho cả lô (một lần tải lên là một quyết định; file TSV không đổi). Nhật ký `sample_submitted` ghi `publish`.
+- **Công bố:** `POST /api/submissions/{internal_id}/publish` → 204, ghi `published_at = now()` và nhật ký `sample_published` (`by`: `submitter` hay `admin`). Chỉ người đã nộp mẫu hoặc admin; người nộp khác nhận 404 như mẫu không tồn tại. Mẫu đã công bố nhận 409 `ALREADY_PUBLISHED`; mẫu `rejected` hoặc đang chờ kiểm tra nhận 409 `INVALID_STATE`. Mẫu chưa công bố đã có chỗ gắn thì tip tạm công khai ngay, và mẫu vào lần dựng cây kế tiếp. Lịch dựng lại cây thấy tập mẫu đổi qua `inputs_hash` như mọi mẫu mới.
+- **Không rút công bố:** mẫu đã vào một build nằm trong file bất biến của build đó tới lần dựng kế tiếp (ADR-009), nên hệ thống không hứa được việc rút lại. Khi khẩn cấp, admin ẩn mẫu (`hidden`) như trước.
+- **Tip tạm cho người nộp:** `GET /api/datasets/{slug}/placements?scope=mine` cần đăng nhập (401 nếu không). Người nộp nhận tip công khai cộng tip chưa công bố của chính mình; admin nhận tip công khai cộng mọi tip chưa công bố. Mỗi tip thêm trường `published`. Phạm vi `public` (mặc định) giữ nguyên câu trả lời cũ, cộng trường `published` luôn là `true`. Câu trả lời `scope=mine` có `Cache-Control: no-store`.
+- `SubmissionOut` thêm `publishedAt` (rỗng khi chưa công bố); tập giá trị của `stage` không đổi.
+
+### Giao diện
+
+- Form nộp lẻ và form lô: ô "Công bố ngay khi mẫu đạt kiểm tra" bỏ trống mặc định, kèm một câu giải thích ai sẽ thấy mẫu.
+- "Mẫu của tôi": nhãn "Chưa công bố" cạnh tình trạng; nút "Công bố" cho mẫu chưa công bố không bị từ chối (người nộp; admin ở chế độ xem mọi mẫu). Bấm thì hỏi xác nhận, vì không rút lại được.
+- Viewer: khi có phiên, viewer hỏi `scope=mine`. Tip chưa công bố vẽ bằng hình thoi viền đứt (tip tạm đã công bố là hình thoi viền liền); bảng rê chuột và bảng chi tiết ghi "Chưa công bố: chỉ bạn và quản trị viên thấy"; bảng chi tiết có nút "Công bố". Dòng tóm tắt tip tạm ở thanh bên thêm số tip chưa công bố.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| U1 | Nộp lẻ và lô mặc định chưa công bố; `publish: true` thì công bố ngay | pytest |
+| U2 | Mẫu chưa công bố vẫn được kiểm tra, có chỗ gắn, stage `placed` | pytest, e2e |
+| U3 | Khách và người nộp khác không thấy mẫu chưa công bố ở `/api/samples`, `placements`, FASTA, build, và câu trả lời chuỗi giống hệt | pytest, e2e |
+| U4 | Người nộp và admin thấy tip chưa công bố qua `scope=mine`, có `published: false`; `scope=mine` cần đăng nhập | pytest, e2e |
+| U5 | Công bố: 204, tip công khai ngay, có nhật ký; chỉ người nộp hoặc admin; 409 khi lặp, khi `rejected` hay đang chờ kiểm tra; không có đường rút công bố | pytest, e2e |
+| U6 | Migration 0016 lên, xuống, lên; dữ liệu cũ vẫn công khai; xuống bị từ chối khi còn mẫu chưa công bố; `inputs_hash` của dữ liệu có sẵn không đổi | pytest; so hash 12 dataset trước và sau |
+| U7 | Sửa mẫu, ẩn và bỏ ẩn vẫn chạy với mẫu chưa công bố như trước | pytest |
+| U8 | Mutation check; ảnh 1280 và 390 px; reviewer hai pha | script |
+
+### Kết quả (2026-10-27)
+
+| # | Kết quả |
+|---|---|
+| U1 | Đạt: `test_a_submission_is_unpublished_unless_the_lab_asks_to_publish_it` (kể cả chữ `"false"` là không), `test_a_batch_takes_one_publish_flag_for_every_row` |
+| U2 | Đạt: `test_an_unpublished_sample_is_checked_and_placed_but_only_its_lab_and_an_admin_see_it` (stage `placed`); e2e: mẫu nộp qua form có nhãn "chưa công bố", phòng nộp mở được bảng chi tiết trên cây |
+| U3 | Đạt: cùng test đó (khách, phòng khác, `/api/samples`, `/api/submissions/{id}`); `test_a_submitted_sample_that_is_not_published_is_not_public` (API mẫu); `test_a_sample_that_is_not_published_is_never_returned_even_from_the_current_build` (FASTA); `test_a_sample_that_is_not_published_is_never_chosen` (chọn mẫu); `test_an_unpublished_sample_of_another_lab_is_never_named_as_identical`; e2e: khách không thấy tip và không bao giờ gửi `scope=mine` |
+| U4 | Đạt: `scope=mine` của phòng nộp và của admin có tip với `published: false`, của phòng khác thì không; `test_the_tips_of_scope_mine_need_a_login_and_are_never_stored` (401, `no-store` cả với 401); e2e: admin và phòng nộp thấy tip, bảng rê chuột ghi "Chưa công bố" |
+| U5 | Đạt: `test_publishing_makes_the_provisional_tip_public_at_once_and_is_logged`, `test_only_the_lab_that_submitted_a_sample_or_an_admin_can_publish_it`, `test_a_sample_is_published_once_and_only_after_it_passed_the_check`, `test_a_sample_published_twice_at_the_same_moment_is_published_once` (session thật, hai luồng); e2e: phòng nộp bấm "Công bố", xác nhận, mẫu thành tip công khai |
+| U6 | Đạt: `test_every_sample_already_stored_stays_public_and_unpublished_ones_hold_the_schema_back`; database phát triển: 95.792 mẫu, 0 mẫu rỗng `published_at` sau migration; hash đầu vào của 12 dataset với điều kiện mới và cũ y hệt trên cùng dữ liệu (`do-dac/scripts/p38-chua-cong-bo/hash_hai_dieu_kien.py`) |
+| U7 | Đạt: `test_an_unpublished_sample_can_still_be_corrected_hidden_and_unhidden_without_becoming_public`, `test_a_hidden_sample_can_be_published_and_stays_hidden` |
+| U8 | Đạt: mutation 26/26 (`do-dac/scripts/mutation/mutants_p38.py`); ảnh 1280 và 390 px ở `do-dac/results/P38-chua-cong-bo/anh/`; reviewer hai pha (mục dưới) |
+
+Bộ test: pytest api 1.231 passed / 15 skipped, worker 1.246 passed; `ruff` sạch; vitest 576; typecheck, lint sạch; `npm run e2e` 90 passed; `npm run e2e:web` 98 passed (cả hai với `--workers=1`).
+
+### Review độc lập (2026-10-27)
+
+Reviewer hai pha: pha 1 chỉ nhận yêu cầu và viết 26 điều cần kiểm (`do-dac/results/bang-chung/review-p38-pha1.txt`); pha 2 nhận patch và bằng chứng (`review-p38-pha2.txt`). Kết luận: **chấp nhận**, không có phát hiện mức cao hay trung bình; 26/26 điều đạt.
+
+| # | Phát hiện | Xử lý |
+|---|---|---|
+| 1 (thấp) | Docstring của `place_sample` nói mẫu bị bỏ vì build đầy "vẫn vào lần dựng kế tiếp", sai với mẫu chưa công bố | Sửa docstring (người dùng không thấy câu này) |
+| 2 (thấp) | Thanh bên ghi "{count} mẫu chưa công bố, chỉ bạn thấy", sai với admin (số gồm mẫu của phòng khác) | Kiểm tra e2e hỏng trước (`evidence-p38-do-truoc-review.txt`), rồi sửa câu thành "chỉ người nộp và quản trị viên thấy" |
+| 3 (thấp) | Test vitest viết sau mã; ESLint không có plugin `react-hooks` | Đã ghi ở mục dưới; thêm plugin là thêm dependency, chưa làm |
+
+### Điều cần biết
+
+- **`None` không phải là rỗng ở lúc INSERT.** Cột có mặc định phía server, và SQLAlchemy bỏ cột khỏi câu INSERT khi giá trị là `None`, nên mẫu "chưa công bố" lại nhận `now()`. Luồng nộp ghi `null()` tường minh; test dựng dữ liệu đặt rỗng bằng UPDATE sau khi tạo. Test mặc định chưa công bố bắt được lỗi này ngay lần chạy đầu.
+- **Hash đầu vào của P36b không so trực tiếp được:** lần nạp GenBank lúc 20:02 UTC ngày 2026-10-26 thêm 359 bản ghi dengue, nên hai dataset đổi hash vì dữ liệu mới. Bằng chứng đúng là phép so hai điều kiện trên cùng dữ liệu (`evidence-p38-hash-hai-dieu-kien.txt`).
+- **Trần mẫu tạm:** mẫu chưa công bố vẫn chiếm chỗ trong trần 2.000 mẫu tạm của một build. Một phòng khác chỉ biết khi build đã đầy, và khi đó chỉ biết là có ít nhất từng ấy mẫu tạm.
+- **Hai phòng cùng một chuỗi:** phòng sau không được hỏi lại khi mẫu của phòng trước chưa công bố, như trước đây với mẫu chưa kiểm tra xong.
+- **Phiên hết hạn trong viewer:** `scope=mine` trả 401 thì viewer tải tip công khai như khách và hỏi lại phiên. Bản đầu chỉ hỏi lại phiên và để cây đứng ở "Đang tải cây…" khi phiên giả lập vẫn còn; test D4 của `mine.spec.ts` bắt được.
+- **Thứ tự hook của React:** bản đầu đặt `useState` của nút "Công bố" sau các lệnh `return` sớm của trang "Mẫu của tôi", và trang hỏng khi phiên vừa tải xong. ESLint của dự án không có plugin `react-hooks` nên lint không bắt; e2e bắt.
+- **Ô radio của `Choice` tràn trang ở 390 px:** ô radio ẩn dùng `position: absolute` mà không có khối chứa, nên khi nhãn xuống dòng ("Công bố ngay khi đạt kiểm tra") nó trôi ra ngoài trang (tràn ngang 289 px). Nay nhãn là khối chứa. Lỗi có từ trước (mọi `Choice` có nhãn dài), lộ ra khi đo trang này.
+- Test giao diện (vitest) của phase này viết sau mã; độ nhạy của chúng dựa vào mutation check (F01–F04, E01–E04 đều bị bắt).
+- Tip tạm vốn đã là hình thoi rỗng (nền trắng), nên mẫu chưa công bố được phân biệt bằng viền đứt nét, không phải bằng "rỗng" như bản đặc tả đầu.
+
 ## Chưa làm
 
 - ~~Nộp nhiều chuỗi một lần.~~ *Làm ở Phase 36.*
@@ -397,6 +478,6 @@ Reviewer không đọc frontend. Phần đó dựa vào test đầu-cuối trên
 
 ## Quyết định cho các câu hỏi mở
 
-1. **Mẫu nộp hiện công khai ngay khi đạt kiểm tra chất lượng**, gắn nhãn "tạm"; admin có nút ẩn.
+1. ~~Mẫu nộp hiện công khai ngay khi đạt kiểm tra chất lượng, gắn nhãn "tạm"; admin có nút ẩn.~~ *Từ Phase 38: mẫu nộp mặc định chưa công bố, chỉ người nộp và admin thấy, người nộp hoặc admin công bố tay; admin vẫn có nút ẩn. Xem mục "Mẫu chưa công bố (Phase 38)".*
 2. Mỗi lần nộp một chuỗi.
 3. Dữ liệu nộp trong đồ án là dữ liệu công khai dùng để thử. Khi có dữ liệu thật của phòng xét nghiệm thì cần thoả thuận chia sẻ dữ liệu; nằm ngoài phạm vi kỹ thuật này.

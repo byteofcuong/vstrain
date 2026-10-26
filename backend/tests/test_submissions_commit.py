@@ -192,3 +192,36 @@ def test_two_batches_sent_at_the_same_moment_cannot_get_past_the_limit_of_waitin
         assert len(check.scalars(select(Sample)).all()) == 3
         assert len(check.scalars(select(Job)).all()) == 3
         assert len(check.scalars(select(Submission)).all()) == 3
+
+
+def test_a_sample_published_twice_at_the_same_moment_is_published_once(real, monkeypatch):
+    # Phase 38: lần công bố khoá dòng mẫu, nên lần thứ hai thấy mẫu đã công bố. Không khoá thì cả hai cùng ghi và
+    # nhật ký có hai dòng.
+    client, sessions = real
+    log_in(client, "lab@example.org")
+    created = client.post("/api/submissions", json=submission(), headers=BROWSER).json()
+    with sessions.begin() as setup:
+        setup.execute(text("UPDATE sample SET status = 'accepted'"))
+    record = service.record
+
+    def slow_record(*args, **fields):
+        time.sleep(0.05)
+        return record(*args, **fields)
+
+    monkeypatch.setattr(service, "record", slow_record)
+    statuses: list[int] = []
+
+    def attempt():
+        path = f"/api/submissions/{created['internalId']}/publish"
+        statuses.append(client.post(path, headers=BROWSER).status_code)
+
+    threads = [threading.Thread(target=attempt) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(statuses) == [204, 409]
+    with sessions() as check:
+        logged = check.scalars(select(AuditLog).where(AuditLog.action == "sample_published")).all()
+        assert len(logged) == 1

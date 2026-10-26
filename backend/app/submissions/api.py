@@ -1,4 +1,4 @@
-"""API nộp mẫu: nộp, xem mẫu của mình, tip tạm của một dataset, và việc admin ẩn một mẫu."""
+"""API nộp mẫu: nộp, xem và công bố mẫu của mình, tip tạm của một dataset, và việc admin ẩn một mẫu."""
 
 import datetime as dt
 import functools
@@ -9,17 +9,28 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.accounts.api import AdminUser, CurrentUser
+from app.accounts.api import AdminUser, CurrentUser, SessionToken, current_user
 from app.accounts.service import record
 from app.apimodel import ApiModel
 from app.build.publish import builds_root
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
-from app.models import AppUser, Build, BuildSample, DatasetDef, Sample, SamplePlacement, SampleStatus, UserRole
+from app.models import (
+    AppUser,
+    Build,
+    BuildSample,
+    DatasetDef,
+    Sample,
+    SamplePlacement,
+    SampleStatus,
+    Submission,
+    UserRole,
+)
 from app.pathogens.registry import PATHOGENS
+from app.samples.queries import PUBLIC
 from app.submissions import service
 from app.submissions.attributes import provisional_attributes
 from app.submissions.validate import (
@@ -51,6 +62,8 @@ class SubmissionIn(ApiModel):
     fasta: str = Field(max_length=MAX_FASTA_CHARS + 1024 * 1024)
     # Người nộp đã được báo chuỗi giống hệt một mẫu đã có và xác nhận đây là một mẫu khác.
     allow_identical: bool = False
+    # Công bố ngay khi mẫu đạt kiểm tra (Phase 38). Mặc định là chưa công bố: chỉ người nộp và admin thấy mẫu.
+    publish: bool = False
 
 
 class BatchIn(ApiModel):
@@ -63,6 +76,8 @@ class BatchIn(ApiModel):
     allow_identical: list[Annotated[str, Field(max_length=MAX_NAME_LENGTH)]] = Field(
         default_factory=list, max_length=MAX_BATCH
     )
+    # Một cờ cho cả lô, như `publish` của nộp lẻ.
+    publish: bool = False
 
 
 class CorrectionIn(ApiModel):
@@ -101,6 +116,7 @@ class SubmissionOut(ApiModel):
     unit_code: str | None
     host: str | None
     status: str  # 'received' | 'accepted' | 'rejected' | 'hidden'
+    published_at: dt.datetime | None  # rỗng: chưa công bố, chỉ người nộp và admin thấy mẫu (Phase 38)
     # 'processing' | 'failed' | 'rejected' | 'hidden' | 'accepted' (đạt, chưa có cây để đặt) | 'placed' (đang là
     # tip tạm) | 'in_tree' (đã vào cây chính thức)
     stage: str
@@ -171,6 +187,8 @@ class ProvisionalTip(ApiModel):
     # Giá trị mẫu sẽ mang trong các cột của bản publish khi đã là tip chính thức (`attributes.py`): khoá là tên cột như
     # trong manifest, `None` là "thiếu"; cột không có khoá là cột mà hệ thống không biết giá trị.
     attributes: dict[str, str | None]
+    # Sai chỉ ở câu trả lời `scope=mine`: mẫu chưa công bố, của chính người hỏi (hoặc người hỏi là admin).
+    published: bool
 
 
 class PlacementList(ApiModel):
@@ -214,6 +232,7 @@ def submit(body: SubmissionIn, user: CurrentUser, session: SessionDep) -> Submis
             fasta=body.fasta,
             today=service.today_in_vietnam(),
             allow_identical=body.allow_identical,
+            publish=body.publish,
         )
     except InvalidSubmission as error:
         raise _invalid(error) from None
@@ -251,6 +270,7 @@ def submit_batch(body: BatchIn, user: CurrentUser, session: SessionDep) -> Batch
             metadata=body.metadata,
             today=service.today_in_vietnam(),
             allow_identical=body.allow_identical,
+            publish=body.publish,
         )
     except InvalidSubmission as error:
         raise _invalid(error) from None
@@ -345,21 +365,62 @@ def correct_submission(internal_id: str, body: CorrectionIn, user: CurrentUser, 
     return SubmissionOut.model_validate(service.describe(session, [sample_id])[0])
 
 
+@router.post("/{internal_id}/publish", status_code=204)
+def publish_submission(internal_id: str, user: CurrentUser, session: SessionDep) -> None:
+    """Công bố một mẫu đã nộp: tip tạm của nó công khai ngay, và nó vào lần dựng cây kế tiếp. Không rút lại được.
+
+    Người đã nộp mẫu hoặc admin; mẫu của người khác trả 404 như mẫu không tồn tại.
+    """
+    try:
+        if not _INTERNAL_ID.fullmatch(internal_id):
+            raise LookupError(internal_id)
+        service.publish(session, user, internal_id)
+    except LookupError:
+        raise _not_found(internal_id) from None
+    except service.AlreadyPublished:
+        raise ApiError(409, "ALREADY_PUBLISHED", "This sample is already published") from None
+    except service.NotPublishable:
+        raise ApiError(409, "INVALID_STATE", "Only a sample that has passed the check can be published") from None
+    session.commit()
+
+
+def _visible_tips(session: Session, scope: str, token: str | None):
+    """Mẫu nào được hiện làm tip tạm: mẫu công khai, cộng mẫu chưa công bố mà người hỏi được thấy khi `scope=mine`.
+
+    Mẫu bị admin ẩn không hiện với ai, kể cả người nộp: nó không còn là một mẫu đạt.
+    """
+    if scope == "public":
+        return PUBLIC
+    user = current_user(session, token)  # 401 khi không có phiên
+    unpublished = and_(Sample.status == SampleStatus.ACCEPTED.value, Sample.published_at.is_(None))
+    if user.role != UserRole.ADMIN.value:
+        mine = select(Submission.sample_id).where(Submission.submitter_id == user.id)
+        unpublished = and_(unpublished, Sample.id.in_(mine))
+    return or_(PUBLIC, unpublished)
+
+
 @placements_router.get("/{slug}/placements")
 def list_placements(
     slug: str,
     session: SessionDep,
+    token: SessionToken = None,
+    scope: Annotated[
+        Literal["public", "mine"], Query(description="'mine' thêm mẫu chưa công bố mà người đăng nhập được thấy")
+    ] = "public",
     limit: Annotated[int, Query(ge=1, le=500)] = 500,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PlacementList:
     """Các tip tạm của một dataset: mẫu đã qua kiểm tra, chưa nằm trong build hiện hành, đã được gắn vào cây của nó.
 
-    Công khai như chính dataset. Tên node chỉ có nghĩa với build có mã `buildId`. Phân trang như mọi danh sách; số tip
-    tạm của một build có trần (`max_placements_per_build`), nên đọc cả danh sách rồi cắt trang vẫn rẻ.
+    Công khai như chính dataset, với mẫu đã công bố. `scope=mine` cần đăng nhập và thêm mẫu chưa công bố của chính
+    người hỏi (admin: của mọi người); câu trả lời đó không được lưu ở đâu (`main.py`). Tên node chỉ có nghĩa với build
+    có mã `buildId`. Phân trang như mọi danh sách; số tip tạm của một build có trần (`max_placements_per_build`), nên
+    đọc cả danh sách rồi cắt trang vẫn rẻ.
     """
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none()
     if dataset is None:
         raise ApiError(404, "DATASET_NOT_FOUND", f"No dataset with slug {slug[:60]}")
+    visible = _visible_tips(session, scope, token)
     build = session.scalars(select(Build).where(Build.dataset_id == dataset.id, Build.is_current)).one_or_none()
     if build is None or build.path is None:
         return PlacementList(build_id=None, items=[], total=0, limit=limit, offset=offset)
@@ -371,7 +432,7 @@ def list_placements(
         .join(SamplePlacement, SamplePlacement.sample_id == Sample.id)
         .where(
             SamplePlacement.build_id == build_id,
-            Sample.status == SampleStatus.ACCEPTED.value,
+            visible,
             Sample.id.not_in(in_build),
         )
         .order_by(Sample.id)
@@ -409,6 +470,7 @@ def list_placements(
             clade=placement.clade,
             placed_at=placement.placed_at,
             attributes=attributes.get(sample.id, {}),
+            published=sample.published_at is not None,
         )
         for sample, placement in page
     ]
