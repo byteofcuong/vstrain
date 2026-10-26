@@ -765,6 +765,19 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** cột bên phải chỉ rộng khi có panel lớn (bản đồ, tần suất, đa dạng); quên thêm panel mới vào quy tắc `.context:not(:has(…))` thì panel bị ép hẹp (đã gặp, ảnh chụp bắt được). Bản publish cũ không có `alternatives`; publish lại để có (đã chạy, job 491–502).
 
+## Phase 30: đo lại các tiêu chí sau khi đưa dựng cây về workflow
+
+Không thêm dependency, không migration. Kết quả: `docs/KET-QUA.md`, mục "Đo lại sau khi đưa dựng cây về workflow của Nextstrain".
+
+- [x] T30.1 Đo lại tiêu chí 1 (2,1 s, trung vị 20 lần), 3/3b/3c (số của T29b.6), 4/4b/4c (782, 2.306, 320/331), 5/5b (qua, kể cả qua Snakemake), sửa địa danh (1,51 s); tiêu chí 2 thay bằng ADR-011 kèm thời gian dựng cây mới. Kiểm chứng: `docs/so-lieu/*_p30.json`
+- [x] T30.2 Tên nước ("Vietnam", "Viet Nam", "Việt Nam") ở chỗ của tỉnh là thiếu thông tin, không phải cách viết chưa khớp (3.298 mẫu SARS-CoV-2); tên nước không che tỉnh ở trường kia. Kiểm chứng: `tests/test_geo_resolve.py`
+- [x] T30.3 `geo-report --pathogen` để tiêu chí 4 chỉ đếm mẫu dengue. Kiểm chứng: `tests/test_geo_report.py`
+- [x] T30.4 Điền kết quả mọi dòng K, T và V7.1 của `specs/SPEC-parity.md`
+
+**Kiểm chứng (2026-10-26, mã cuối):** backend `pytest` trong image api → 1.163 passed, 15 skipped; trong image worker → 1.178 passed; `ruff` sạch. Frontend không đổi từ Phase 29b (vitest 456, e2e 79, e2e:web 87). Mutation check: 3 chỗ sửa thử, tất cả bị bắt (một mutant ban đầu tương đương vì `place_key` đã gộp "Viet Nam" với "Vietnam", nên mã rút về một khoá).
+
+**Điều cần biết:** tiêu chí 1 chậm gấp đôi mốc M7 trên cây nhỏ hơn, chưa rõ vì sao. Sửa một địa danh nay xếp một job publish cho mỗi cây chứa mẫu (cây genome và cây gen E), nên chậm hơn. Script đo sửa địa danh phải trả lại mọi dataset chứa mẫu thử, không chỉ dataset đang đo (lần chạy đầu để sót).
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

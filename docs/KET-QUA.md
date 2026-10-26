@@ -59,7 +59,9 @@ Từ Phase 20 ứng dụng dựng cây bằng chính workflow `nextstrain/dengue
 
 ## Điều ứng dụng không làm tốt hơn
 
-**Dựng cây không nhanh hơn Nextstrain.** Gióng từng mẫu một lần lúc nhập bỏ được bước gióng hàng, là bước tăng nhanh hơn tuyến tính theo số mẫu. Nhưng `augur refine`, bước chiếm phần lớn thời gian và chạy một luồng, lại chậm hơn trên đầu vào của ứng dụng, và ăn hết phần tiết kiệm được.
+Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer chậm hơn ở cây lớn (mục trên).
+
+**Dựng cây không nhanh hơn Nextstrain (mốc M7).** Gióng từng mẫu một lần lúc nhập bỏ được bước gióng hàng, là bước tăng nhanh hơn tuyến tính theo số mẫu. Nhưng `augur refine`, bước chiếm phần lớn thời gian và chạy một luồng, lại chậm hơn trên đầu vào của ứng dụng, và ăn hết phần tiết kiệm được.
 
 | Bước (giây) | Nextstrain, 2.000 | Ứng dụng, 2.000 (cùng tập mẫu, 3 lần) | Nextstrain, 5.000 | Ứng dụng, 5.000 |
 |---|---|---|---|---|
@@ -158,13 +160,14 @@ Chromium headless qua Playwright, cửa sổ 1920 × 1080, cache tắt, mỗi l�
 
 ## Kiểm thử
 
-Bản cuối: 603 test backend trong image api (17 test cần công cụ sinh học tự bỏ qua ở đó), 620 test trong image worker với công cụ thật, 277 test logic của frontend, 46 test đầu-cuối và 52 khi đi qua nginx. Ba module rủi ro nhất (đăng nhập, nộp mẫu, vận hành) còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test.
+Bản cuối (2026-10-26): 1.163 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.178 test trong image worker với công cụ thật, 456 test logic của frontend, 79 test đầu-cuối và 87 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
 
 Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một request ghi lớn hơn trần của API có lúc nhận trang 502 của nginx thay cho lời từ chối 413 của API (2 trong 160 request 4,5 MB), vì API trả lời rồi đóng kết nối khi nginx còn đang gửi thân. Sau khi sửa (API đọc bỏ thân rồi mới trả lời): 640 request liền đều nhận 413.
 
 ## Chưa đo
 
 - Nhiều người dùng cùng lúc, mạng chậm, máy khác.
-- Ba serotype còn lại, và mầm bệnh khác dengue.
 - Bộ nhớ và thời gian của viewer trên điện thoại.
-- Chất lượng khoa học của cây: cách chọn mẫu bối cảnh là một quy tắc đơn giản.
+- Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao viewer chậm hơn ở cây lớn: đã ghi số, chưa tìm nguyên nhân.
+- Chất lượng khoa học của cách chọn mẫu: workflow của Nextstrain tính phần khoa học (đối chứng K9 ở `SPEC-parity.md`), còn việc chọn mẫu đưa vào workflow vẫn là quy tắc của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm), chưa so với cách chọn theo độ gần di truyền.
+- Cây sởi và SARS-CoV-2 mới chạy thật một lần mỗi cây (P29); chưa đối chứng như K9.
