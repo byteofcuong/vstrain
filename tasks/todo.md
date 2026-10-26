@@ -759,6 +759,7 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 - [x] T29b.3 Panel "Đa dạng theo vị trí": chọn gen, entropy hay số sự kiện, phóng theo khoảng vị trí; bấm thanh tô cây theo kiểu gen (`c=gt-<gen>_<vị trí>`), legend là các allele, lọc theo allele. Kiểm chứng: `src/tree/{entropy,genotype}.test.ts`, `e2e/entropy.spec.ts`
 - [x] T29b.4 URL: `d=…,entropy`, `gmin`, `gmax`, `f_gt-…`; khoá kiểu gen sai về cách tô mặc định. Kiểm chứng: `src/state/view.test.ts`, `e2e/entropy.spec.ts`
 - [x] T29b.5 "Mẫu của tôi" → tip trên cây chính thức. Kiểm chứng: `e2e/mine.spec.ts`
+- [x] T29b.6 Đo lại C9 ở quy mô lớn (dời từ P28): DENV1 vẽ dưới 16 ms; cây tổng hợp 35.000 tip mở trong 671 ms và phóng được; 100.000 tip mở trong 1.399 ms. Chậm hơn lần đo ở M7 (418 ms ở 35k), chưa tối ưu. Kiểm chứng: `do-dac/results/P29-quy-mo/README.md`
 
 **Kiểm chứng (2026-10-26, mã cuối):** backend `pytest` trong image api → 1.157 passed, 15 skipped; trong image worker → 1.172 passed; `ruff` sạch. Frontend: `npx vitest run` → 456 passed; `typecheck`, `lint` sạch; `npm run e2e` → 79 passed; `npm run build && npm run e2e:web` → 87 passed. Mutation check: 17 chỗ sửa thử, tất cả bị bắt (1 sống ở lượt đầu, đã thêm test). Ảnh 1280/390 px: `do-dac/results/P29-mam-benh/anh-viewer-4-6/`.
 

@@ -71,3 +71,8 @@ Nhóm "Hiển thị cây" có thêm: nhãn nhánh (clade / aa / tắt), nhãn ti
 | C9 | Không chậm đi rõ rệt: vẽ một khung hình DENV1 (≈2.000 tip) dưới 16 ms trên máy phát triển; cây tổng hợp 35.000 tip vẫn mở và phóng được | `__vietstrain.drawMilliseconds`; harness W5 |
 | C10 | Mutation check | `do-dac/scripts/mutation/` (runner `.mjs`) |
 | C11 | Mọi e2e hiện có qua | `npm run e2e`, `npm run e2e:web` |
+
+## C9 ở quy mô lớn (đo ở P29, 2026-10-26)
+
+Đạt. Harness W5 qua nginx, 5 lần: mọi lần vẽ của DENV1 dưới 16 ms (lớn nhất 7,5 ms); cây tổng hợp 35.000 tip mở được (khung hình đầu 671 ms) và phóng được (8,8 ms từ input tới vẽ); 100.000 tip mở được (1.399 ms). So với lần đo ở M7 (định dạng publish 1), khung hình đầu ở 35k chậm đi từ 418 lên 671 ms và có long task lúc tải; chưa tối ưu theo quyết định "ngang Nextstrain trước, tốc độ sau". Số đo và phân tích: `do-dac/results/P29-quy-mo/README.md`.
+

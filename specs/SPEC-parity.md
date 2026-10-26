@@ -151,3 +151,5 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | Sửa địa danh thấy ngay | republish không dựng lại cây, hash `auspice.json` giữ nguyên |
 
 Tiêu chí 2 (build không gióng lại) bị thay thế bởi ADR-011.
+
+**Đo lại tiêu chí 3 ở P29 (2026-10-26): đạt, sát ngưỡng.** Khung hình đầu ở 35k tip 671 ms; 100k mở được, không lỗi; lọc và đổi màu ở 35k bận main thread tối đa 98 ms. Chậm hơn lần đo ở M7 (418 ms ở 35k), xem `do-dac/results/P29-quy-mo/README.md`. Các tiêu chí còn lại đo ở P30.
