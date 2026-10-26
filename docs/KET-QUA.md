@@ -57,9 +57,59 @@ Từ Phase 20 ứng dụng dựng cây bằng chính workflow `nextstrain/dengue
 - **Thời gian dựng cây (thay tiêu chí 2)**: job dựng cây DENV1 (2.000 mẫu được chọn, 1.705 tip sau các bộ lọc của workflow) chạy 739 giây; cây sởi N450 (2.000 mẫu, 1.817 tip) 356 giây; cây SARS-CoV-2 Việt Nam (3.000 mẫu, 2.931 tip) 1.279 giây. So khoa học với cây của workflow chạy nguyên bản: [`specs/SPEC-parity.md`](../specs/SPEC-parity.md), dòng K9.
 - Số liệu: `thoi_gian_nop_p30.json`, `sua_dia_danh_tron_luong_p30.json`, `dia_danh_dengue_p30.json`, `dia_danh_331_cach_viet_p30.json`.
 
+## Đo lại sau khi sửa viewer và tip tạm (2026-10-27)
+
+Sau Phase 33 (cây vẽ trong Web Worker), 34–36 (tip tạm qua bộ lọc và lên bản đồ, nộp nhiều chuỗi) và 36b, hai nhóm tiêu chí được đo lại trên mã cuối, cùng máy và cùng script với các lần trước. Tiêu chí 1b đo lần đầu trên cây dựng bằng workflow của Nextstrain.
+
+| # | Ngưỡng | Mốc M7 | Đo lại 2026-10-26 | Đo lại 2026-10-27 | Đạt |
+|---|---|---|---|---|---|
+| 1b | ≥ 85% | 95 trong 100 (cây dựng bằng đường build cũ) | không đo lại | **96 trong 100** (cây dựng bằng workflow) | có |
+| 3 | ≤ 1 giây ở 35 nghìn tip | 0,47 giây | 0,67 giây | 0,78 giây; 100 nghìn tip 1,67 giây | có |
+| 3b | ≤ 100 ms main thread | nhiều nhất 40 ms | nhiều nhất 98 ms | nhiều nhất 93 ms (đổi cột màu); trung vị của mọi lần lọc dưới 25 ms | có |
+
+### 1b trên cây dựng bằng workflow
+
+Cùng chỉ số và cùng cách bốc mẫu với mốc M7, nhưng mọi cây dựng bằng đường của job `build_dataset` (workflow `nextstrain/dengue` chép trong repo), và gắn tạm bằng `place_on_build`, đúng hàm của job nộp mẫu. Script: `do-dac/scripts/p37-do-lai/do_gan_tam_workflow.py`, chạy trong container worker; dataset tạm, hai build, các job và thư mục của chúng được xoá khi xong (database lại 12 dataset).
+
+1. Cây DENV1 đang phát (build 79, 1.705 tip) là cây đầy đủ. Bốc 100 tip, seed 1: 82 mẫu Việt Nam, 18 mẫu bối cảnh.
+2. Dựng cây từ 1.605 tip còn lại bằng workflow: 1.589 tip (workflow loại 16), 553 giây.
+3. Gắn tạm từng mẫu lên cây đó: cả 100 mẫu gắn được, trung vị 0,59 giây mỗi mẫu, chậm nhất 1,26 giây.
+4. So tập mẫu cũ gần nhất của mỗi mẫu trong cây đã gắn với cây đầy đủ.
+
+| | Gắn đúng |
+|---|---|
+| Cả 100 mẫu | 96 (96%) |
+| 82 mẫu Việt Nam | 79 (96,3%) |
+| 18 mẫu bối cảnh | 17 (94,4%) |
+| Trần: cây đầy đủ so với cây đầy đủ dựng lại | 99 trong 99 |
+| Cây đã gắn so với cây đầy đủ dựng lại | 97 trong 99 |
+
+- **Trần của chỉ số:** dựng lại cây từ 1.705 tip của build hiện hành bằng workflow lần nữa (1.691 tip, 595 giây). Workflow không cố định seed của IQ-TREE, nên đây là hai lần chạy độc lập như lịch dựng lại thật. Một mẫu bị loại ở lần dựng lại, nên chỉ so 99 mẫu.
+- Bốn mẫu gắn sai: ba mẫu Việt Nam ở phần cây dày đặc mẫu rất giống nhau (cách hàng xóm gần nhất khoảng 2 tới 7 đột biến), và một mẫu bối cảnh của Trung Quốc nằm trên một cành dài.
+- Giới hạn như mốc M7: một lần bốc 100 mẫu, một serotype; chỉ xét hàng xóm gần nhất.
+- Số liệu: `gan_tam_p37.json` (có kết quả của từng mẫu).
+
+### 3, 3b sau Phase 33
+
+Harness W5 như các lần trước, qua nginx, 5 lần mỗi cây; cả 15 lần chạy vẽ bằng worker, không lỗi trang. Số là trung vị, ms.
+
+| Thao tác, cây 35 nghìn tip | Mốc M7 | Đo lại 2026-10-26 | Phase 33 | Đo lại 2026-10-27 (nhiều nhất) |
+|---|---:|---:|---:|---:|
+| Khung hình đầu | 470 | 670 | 787 | 783 |
+| Đổi cột màu | 28 | 73 | 66 | 69 (93) |
+| Lọc theo giá trị | — | 33 | 18 | 22 (27) |
+| Bỏ lọc | — | 67 | 13 | 12 (14) |
+| Lọc theo ngày | 20 | 64 | 12 | 12 (18) |
+| Đổi sang toả tròn | — | 137 | 47 | 45 (49) |
+
+- Lọc theo ngày nhanh hơn mốc M7; đổi cột màu và khung hình đầu vẫn chậm hơn mốc M7, vì định dạng 2 nặng hơn và việc nạp worker vẽ cộng thêm khoảng 80 ms vào khung hình đầu (Phase 33).
+- Cây 100 nghìn tip mở trong 1,67 giây (2026-10-26: 1,40 giây), với 3 tới 4 long task 55–140 ms lúc tải. Không có ngưỡng cho cỡ này; vì sao chậm hơn lần đo trước thì **chưa tìm hiểu**.
+- Cây DENV1 thật (1.705 tip): khung hình đầu 265 ms; lần vẽ lâu nhất 4,9 ms trên 70 lần vẽ của các thao tác.
+- Số liệu: `viewer_35000_tip_p37.json`, `viewer_100000_tip_p37.json`, `viewer_denv1_p37.json`.
+
 ## Điều ứng dụng không làm tốt hơn
 
-Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer chậm hơn ở cây lớn (mục trên).
+Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer mở cây lớn chậm hơn (0,78 so với 0,47 giây ở 35 nghìn tip; các mục trên).
 
 **Dựng cây không nhanh hơn Nextstrain (mốc M7).** Gióng từng mẫu một lần lúc nhập bỏ được bước gióng hàng, là bước tăng nhanh hơn tuyến tính theo số mẫu. Nhưng `augur refine`, bước chiếm phần lớn thời gian và chạy một luồng, lại chậm hơn trên đầu vào của ứng dụng, và ăn hết phần tiết kiệm được.
 
@@ -76,7 +126,7 @@ Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên
 - Một phép thử tách nguyên nhân ở 2.000 mẫu cho thấy trong khoảng 85 giây chênh của `refine`, nhiều nhất 32 giây là do môi trường chạy, ít nhất 54 giây là do đầu vào (alignment của Nextclade và cây dựng từ nó). Vì sao đầu vào này làm `refine` chậm hơn thì **chưa tìm hiểu**.
 - Thứ giữ thời gian dựng cây trong tầm kiểm soát vì thế là trần số mẫu của mỗi bộ dữ liệu, và việc chỉ dựng lại khi tập mẫu đã đổi. Còn thứ làm người nộp không phải chờ là tip tạm, không phải build nhanh.
 
-**Mẫu gắn tạm chỉ là tạm.** 5 trong 100 mẫu thử không rơi cạnh hàng xóm gần nhất của chúng trong cây dựng lại. Cả 5 là mẫu Việt Nam, nằm ở phần cây dày đặc mẫu rất giống nhau.
+**Mẫu gắn tạm chỉ là tạm.** 5 trong 100 mẫu thử ở mốc M7, và 4 trong 100 khi đo lại trên cây dựng bằng workflow, không rơi cạnh hàng xóm gần nhất của chúng trong cây dựng lại. Phần lớn là mẫu Việt Nam, nằm ở phần cây dày đặc mẫu rất giống nhau.
 
 ## Cách đo từng tiêu chí
 
@@ -160,7 +210,7 @@ Chromium headless qua Playwright, cửa sổ 1920 × 1080, cache tắt, mỗi l�
 
 ## Kiểm thử
 
-Bản cuối (2026-10-26): 1.163 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.178 test trong image worker với công cụ thật, 519 test logic của frontend, 85 test đầu-cuối và 93 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
+Bản cuối (2026-10-27): 1.214 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.229 test trong image worker với công cụ thật, 570 test logic của frontend, 89 test đầu-cuối và 97 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
 
 Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một request ghi lớn hơn trần của API có lúc nhận trang 502 của nginx thay cho lời từ chối 413 của API (2 trong 160 request 4,5 MB), vì API trả lời rồi đóng kết nối khi nginx còn đang gửi thân. Sau khi sửa (API đọc bỏ thân rồi mới trả lời): 640 request liền đều nhận 413.
 
@@ -168,6 +218,6 @@ Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một 
 
 - Nhiều người dùng cùng lúc, mạng chậm, máy khác.
 - Bộ nhớ và thời gian của viewer trên điện thoại.
-- Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao viewer chậm hơn ở cây lớn: đã ghi số, chưa tìm nguyên nhân.
+- Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao cây 100 nghìn tip mở chậm hơn lần đo trước: đã ghi số, chưa tìm nguyên nhân. Vì sao lọc và đổi màu chậm đi sau Phase 32 thì đã tìm ra và sửa ở Phase 33 (raster canvas trên main thread).
 - Chất lượng khoa học của cách chọn mẫu: workflow của Nextstrain tính phần khoa học (đối chứng K9 ở `SPEC-parity.md`), còn việc chọn mẫu đưa vào workflow vẫn là quy tắc của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm), chưa so với cách chọn theo độ gần di truyền.
 - Cây sởi và SARS-CoV-2 mới chạy thật một lần mỗi cây (P29); chưa đối chứng như K9.

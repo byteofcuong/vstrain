@@ -156,3 +156,5 @@ Tiêu chí 2 (build không gióng lại) bị thay thế bởi ADR-011.
 **Đo lại tiêu chí 3 ở P29 (2026-10-26): đạt, sát ngưỡng.** Khung hình đầu ở 35k tip 671 ms; 100k mở được, không lỗi; lọc và đổi màu ở 35k bận main thread tối đa 98 ms. Chậm hơn lần đo ở M7 (418 ms ở 35k), xem `do-dac/results/P29-quy-mo/README.md`. Các tiêu chí còn lại đo ở P30.
 
 **Đo lại tiêu chí 3 ở P32 và P33 (2026-10-26).** P32 (cây vẽ như Auspice) vượt ngưỡng: lọc và đổi màu ở 35k bận main thread 113–252 ms. P33 vẽ cây trong một Web Worker trên `OffscreenCanvas`: 12–66 ms (lớn nhất 72 ms), đạt; khung hình đầu ở 35k 787 ms. Chi tiết: `specs/SPEC-viewer-hien-thi-auspice.md`, mục "Tốc độ ở quy mô lớn"; `do-dac/results/P33-toc-do/README.md`.
+
+**Đo lại tiêu chí 3 và 1b ở P37 (2026-10-27), trên mã sau P36b: đạt.** Khung hình đầu ở 35k 783 ms, 100k 1,67 giây; lọc và đổi màu ở 35k bận main thread trung vị 12–69 ms, lớn nhất 93 ms. Tiêu chí 1b lần đầu đo trên cây dựng bằng workflow: 96 trong 100 mẫu gắn tạm có hàng xóm gần nhất trùng cây dựng lại, trần 99 trong 99. Chi tiết: `docs/KET-QUA.md`, mục "Đo lại sau khi sửa viewer và tip tạm".

@@ -873,6 +873,16 @@ Thêm mầm bệnh thứ tư phải sửa ba hàm rẽ nhánh theo `workflow.kin
 
 **Điều cần biết:** `VS_HOME_COUNTRY` chỉ đổi phía nộp mẫu và nạp GenBank; chọn mẫu và viewer đọc `dataset_def.home_country` của từng dataset.
 
+## Phase 37: đo lại và sửa báo cáo
+
+Đo lại các tiêu chí mà Phase 32–36b có thể đã đổi, trên mã cuối, cùng máy và cùng script với các lần trước. Kết quả: `docs/KET-QUA.md`, mục "Đo lại sau khi sửa viewer và tip tạm".
+
+- [x] T37.1 Tiêu chí 1b trên cây dựng bằng workflow (script mới `do-dac/scripts/p37-do-lai/do_gan_tam_workflow.py`): 96 trong 100, trần 99 trong 99. Số liệu: `docs/so-lieu/gan_tam_p37.json`
+- [x] T37.2 Tiêu chí 3, 3b bằng harness W5 qua nginx: 35 nghìn tip khung hình đầu 783 ms, lọc và đổi màu nhiều nhất 93 ms; 100 nghìn tip 1,67 giây. Số liệu: `docs/so-lieu/viewer_*_p37.json`
+- [ ] T37.3 Sửa báo cáo đồ án theo Phase 32–37 (ngoài repo)
+
+**Điều cần biết:** dataset tạm của phép đo 1b và hai dataset tổng hợp đã xoá; database lại 12 dataset. Cây 100 nghìn tip mở chậm hơn lần đo 2026-10-26 (1,40 giây), chưa tìm nguyên nhân.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

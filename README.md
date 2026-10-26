@@ -24,7 +24,7 @@ Giai đoạn đầu của đồ án đo Nextstrain trên cùng máy và tìm ra 
 |---|---|---|
 | Thêm một mẫu là dựng lại cả cây: 771 giây ở 2.000 chuỗi | Mẫu mới được Nextclade gắn tạm vào cây có sẵn; cây được dựng lại theo lịch | 2,1 giây từ lúc nộp tới lúc mẫu hiện công khai |
 | Một cách viết địa danh lạ phải sửa file rồi chạy lại cả pipeline | Địa danh gốc lưu nguyên văn trong database; sửa là thêm một dòng rồi publish lại các cột, cây giữ nguyên | 1,51 giây, so với 739 giây của một lần dựng cây |
-| Auspice mất 4,4 giây để mở cây 35 nghìn tip và không mở được cây 100 nghìn tip | Cây nằm trong mảng phẳng, parse trong Web Worker, vẽ bằng Canvas có gộp chi tiết | 0,67 giây tới khung hình đầu ở 35 nghìn tip; lọc và đổi màu bận main thread nhiều nhất 98 ms; cây 100 nghìn tip mở trong 1,40 giây |
+| Auspice mất 4,4 giây để mở cây 35 nghìn tip và không mở được cây 100 nghìn tip | Cây nằm trong mảng phẳng, parse trong Web Worker, vẽ bằng Canvas có gộp chi tiết trong một Web Worker khác | 0,78 giây tới khung hình đầu ở 35 nghìn tip; lọc và đổi màu bận main thread nhiều nhất 93 ms; cây 100 nghìn tip mở trong 1,67 giây |
 | 2% bản ghi dengue Việt Nam ra được tỉnh | Bảng đơn vị hành chính có mã và hiệu lực theo thời gian, bảng tên thay thế, cấp vùng riêng | 782 trên 4.331 ra tỉnh, 2.306 ra tỉnh hoặc vùng (phần còn lại không có địa danh dưới cấp nước ngay từ GenBank) |
 | Tên mẫu có dấu làm hỏng `augur tree`; tham số chèn được lệnh | Công cụ chỉ thấy mã nội bộ; gọi bằng danh sách đối số, không qua shell | Tên `Hà_Nội/01/2024; touch pwned` đi trọn luồng nộp và dựng cây, kể cả qua Snakemake, không file nào được tạo |
 
@@ -34,7 +34,7 @@ Những điều ứng dụng **không** làm tốt hơn, nói rõ để khỏi h
 
 - **Dựng cây không nhanh hơn.** Cây được dựng bằng chính workflow của Nextstrain, nên mất đúng thời gian đó (DENV1, 2.000 mẫu: 739 giây). Thứ giữ thời gian dựng cây trong tầm kiểm soát là trần số mẫu của mỗi bộ dữ liệu và việc chỉ dựng lại khi đầu vào đổi.
 - **Mẫu gắn tạm chỉ là tạm.** Giấu 100 mẫu khỏi cây DENV1 rồi gắn tạm lại từng mẫu: 95 mẫu rơi cạnh đúng hàng xóm gần nhất mà chúng có trong cây dựng lại đầy đủ, 5 mẫu thì không. Vị trí chính thức chỉ có sau lần dựng cây kế tiếp, và giao diện đánh dấu mẫu tạm khác hẳn tip thường.
-- **Chậm hơn chính nó trước đây.** Sau khi thêm các chức năng xem cây, viewer mở cây 35 nghìn tip chậm hơn (0,67 so với 0,47 giây) và nộp mẫu chậm hơn (2,1 so với 1,1 giây); vẫn trong ngưỡng, chưa tối ưu.
+- **Chậm hơn chính nó trước đây.** Sau khi thêm các chức năng xem cây, viewer mở cây 35 nghìn tip chậm hơn (0,78 so với 0,47 giây) và nộp mẫu chậm hơn (2,1 so với 1,1 giây); vẫn trong ngưỡng.
 
 ## Kiến trúc
 
