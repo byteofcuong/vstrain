@@ -390,6 +390,7 @@ describe("loadMeta", () => {
       warning: "Data are preliminary",
       workflowCommit: "f6bb8a3",
       workflowRepository: "nextstrain/dengue",
+      genomeAnnotations: {},
     });
   });
 
@@ -409,7 +410,31 @@ describe("loadMeta", () => {
       warning: null,
       workflowCommit: null,
       workflowRepository: null,
+      genomeAnnotations: {},
     });
+  });
+
+  it("keeps the genes of the genome annotations in their order, and drops an entry that is not a gene (Phase 39)", async () => {
+    const { get } = server({
+      [`${BASE}meta.json`]: {
+        genomeAnnotations: {
+          nuc: { start: 1, end: 10735, strand: "+", type: "source", seqid: "reference.gb" },
+          C: { start: 95, end: 436, strand: "+", type: "CDS" },
+          E: { start: 936, end: 2420, strand: "-" },
+          broken: { start: "1", end: 9 },
+          backwards: { start: 50, end: 10, strand: "+" },
+        },
+      },
+    });
+
+    const { genomeAnnotations } = await loadMeta(get, MANIFEST_URL, manifest());
+
+    expect(genomeAnnotations).toEqual({
+      nuc: { start: 1, end: 10735, strand: "+" },
+      C: { start: 95, end: 436, strand: "+" },
+      E: { start: 936, end: 2420, strand: "-" },
+    });
+    expect(Object.keys(genomeAnnotations)).toEqual(["nuc", "C", "E"]);
   });
 
   it.each(["../evil", "nextstrain/..", "https://github.com/x", "nextstrain"])(

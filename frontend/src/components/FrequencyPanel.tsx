@@ -2,9 +2,19 @@ import { useMemo, useState } from "react";
 
 import { formatPercent } from "../i18n";
 import { useT, useUi, type FrequencyScope } from "../state/store";
-import { isoDate } from "../tree/dates";
-import { frequencyMatrix, MISSING_SLOT, stackRows, type Frequencies } from "../tree/frequencies";
+import { isoDate, niceTicks } from "../tree/dates";
+import {
+  frequencyMatrix,
+  MISSING_SLOT,
+  streamLabelAt,
+  streamSeries,
+  type Frequencies,
+  type StreamRow,
+} from "../tree/frequencies";
+import { timeTicks } from "../tree/timeTicks";
 import { Choice } from "./Choice";
+import { useDebounced } from "./useDebounced";
+import { useSize } from "./useSize";
 
 /** Giá trị của từng tip theo cách tô màu đang dùng, để gộp tần suất: mã, thứ tự legend, nhãn và màu của mỗi mã. */
 export interface FrequencyCategories {
@@ -24,50 +34,67 @@ interface Props {
   tipVisible: Uint8Array;
   /** Tip của Việt Nam; `null` khi build không có cột quốc gia (khi đó chỉ tính được trên toàn bộ). */
   home: Uint8Array | null;
+  /** Đang chạy animation: giữ hình cũ, tính lại khi dừng (Auspice không tính lại tần suất trong lúc chạy). */
+  holding?: boolean;
 }
 
-const WIDTH = 440;
-const HEIGHT = 200;
-const LEFT = 36;
-const RIGHT = 8;
-const TOP = 8;
-const BOTTOM = 22;
-/** Số dòng tối đa trong chú thích khi rê chuột; phần còn lại gộp thành một dòng đếm. */
+/** Lề của hình, như `chartGeom` của panel tần suất của Auspice. */
+const LEFT = 40;
+const RIGHT = 10;
+const TOP = 10;
+const BOTTOM = 20;
+/** Số dòng tối đa trong danh sách số; phần còn lại gộp thành một dòng đếm. */
 const LISTED = 12;
-const MISSING_COLOR = "#adb1b3";
-
-function yearTicks(first: number, last: number): number[] {
-  const span = Math.max(1, Math.floor(last) - Math.ceil(first));
-  const step = [1, 2, 5, 10, 20, 50].find((candidate) => span / candidate <= 6) ?? 100;
-  const ticks: number[] = [];
-  for (let year = Math.ceil(first / step) * step; year <= last; year += step) ticks.push(year);
-  return ticks;
-}
+const MISSING_COLOR = "#ADB1B3";
+const HOVER_COLOR = "rgba(55, 55, 55, 0.9)";
+/** Tính lại sau khi bộ lọc đứng yên chừng này (`updateFrequencyDataDebounced` của Auspice). */
+const SETTLE_MS = 500;
 
 /**
- * Tần suất theo thời gian của các giá trị của cách tô màu đang dùng, trên các tip đang hiện (như panel tần suất của
- * Auspice). Mặc định chỉ tính tip Việt Nam.
+ * Tần suất theo thời gian của các giá trị của cách tô màu đang dùng, trên các tip đang hiện, vẽ và thao tác như panel
+ * tần suất của Auspice (`specs/SPEC-viewer-panel-auspice.md`). Mặc định chỉ tính tip Việt Nam.
  */
-export function FrequencyPanel({ frequencies, failed, onRetry, categories, colorTitle, tipVisible, home }: Props) {
+export function FrequencyPanel({
+  frequencies,
+  failed,
+  onRetry,
+  categories,
+  colorTitle,
+  tipVisible,
+  home,
+  holding,
+}: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const wantedScope = useUi((state) => state.frequencyScope);
   const setScope = useUi((state) => state.setFrequencyScope);
+  const normalize = useUi((state) => state.frequencyNormalized);
   const scope: FrequencyScope = home ? wantedScope : "all";
-  const [hover, setHover] = useState<number | null>(null);
+  const [pivotHover, setPivotHover] = useState<number | null>(null);
+  const [streamHover, setStreamHover] = useState<number | null>(null);
+  const [plotRef, size] = useSize<HTMLDivElement>();
+  const [visible, pending] = useDebounced(tipVisible, SETTLE_MS, holding);
 
   const included = useMemo(() => {
-    if (scope === "all" || !home) return tipVisible;
-    return tipVisible.map((visible, tip) => (visible && home[tip] ? 1 : 0));
-  }, [scope, home, tipVisible]);
+    if (scope === "all" || !home) return visible;
+    return visible.map((shown, tip) => (shown && home[tip] ? 1 : 0));
+  }, [scope, home, visible]);
   const counted = useMemo(() => included.reduce((sum, value) => sum + value, 0), [included]);
   const matrix = useMemo(
     () =>
-      frequencies && categories ? frequencyMatrix(frequencies, categories.tipCodes, included, categories.order) : null,
-    [frequencies, categories, included],
+      frequencies && categories
+        ? frequencyMatrix(frequencies, categories.tipCodes, included, categories.order, normalize)
+        : null,
+    [frequencies, categories, included, normalize],
   );
+  const stream = useMemo(() => (matrix ? streamSeries(matrix) : null), [matrix]);
 
-  const body = () => {
+  const colorOf = (code: number) =>
+    code === MISSING_SLOT ? MISSING_COLOR : (categories?.color(code) ?? MISSING_COLOR);
+  const labelOf = (code: number) =>
+    code === MISSING_SLOT ? t("frequenciesUnassigned") : (categories?.label(code) ?? String(code));
+
+  const figure = () => {
     if (failed) {
       return (
         <div className="notice" role="alert">
@@ -79,49 +106,77 @@ export function FrequencyPanel({ frequencies, failed, onRetry, categories, color
       );
     }
     if (frequencies === null) return <p className="hint">{t("frequenciesNone")}</p>;
-    if (frequencies === undefined || !categories || !matrix) return <p className="hint">{t("frequenciesLoading")}</p>;
+    if (frequencies === undefined || !categories || !matrix || !stream) {
+      return <p className="hint">{t("frequenciesLoading")}</p>;
+    }
     if (counted === 0) return <p className="hint">{t("frequenciesEmpty")}</p>;
 
     const { pivots } = frequencies;
+    const { series, maxY } = stream;
     const first = pivots[0];
     const last = pivots[pivots.length - 1];
-    const x = (date: number) => LEFT + ((date - first) / (last - first || 1)) * (WIDTH - LEFT - RIGHT);
-    const y = (share: number) => HEIGHT - BOTTOM - share * (HEIGHT - TOP - BOTTOM);
-    const rows = stackRows(matrix);
-    // Mốc đang được trỏ tới (bỏ qua khi bản publish đổi và chỉ số cũ không còn). Chú thích luôn hiện, ở mốc cuối khi
-    // không trỏ vào đâu: nó không hiện ra rồi biến mất làm xô lệch các nút bên dưới.
-    const point = hover !== null && hover < pivots.length ? hover : null;
+    const width = Math.max(size.width, LEFT + RIGHT + 40);
+    const height = Math.max(size.height, TOP + BOTTOM + 40);
+    const plotWidth = width - LEFT - RIGHT;
+    const top = maxY || 1;
+    const x = (date: number) => LEFT + ((date - first) / (last - first || 1)) * plotWidth;
+    const y = (share: number) => height - BOTTOM - (share / top) * (height - TOP - BOTTOM);
+    const point = pivotHover !== null && pivotHover < pivots.length ? pivotHover : null;
     const at = point ?? pivots.length - 1;
     const step = (key: string) => {
       const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: pivots.length - 1 }[key];
       return next === undefined ? null : Math.min(pivots.length - 1, Math.max(0, next));
     };
-    const colorOf = (code: number) => (code === MISSING_SLOT ? MISSING_COLOR : categories.color(code));
-    const labelOf = (code: number) => (code === MISSING_SLOT ? t("frequenciesUnassigned") : categories.label(code));
-    const area = ({ lower, upper }: { lower: Float64Array; upper: Float64Array }) => {
-      const top = Array.from(upper, (share, pivot) => `${x(pivots[pivot]).toFixed(1)},${y(share).toFixed(1)}`);
-      const bottom = Array.from(lower, (share, pivot) => `${x(pivots[pivot]).toFixed(1)},${y(share).toFixed(1)}`);
-      return `M${top.join("L")}L${bottom.reverse().join("L")}Z`;
+    const area = ({ lower, upper }: StreamRow) => {
+      const upperEdge = Array.from(upper, (share, pivot) => `${x(pivots[pivot]).toFixed(1)},${y(share).toFixed(1)}`);
+      const lowerEdge = Array.from(lower, (share, pivot) => `${x(pivots[pivot]).toFixed(1)},${y(share).toFixed(1)}`);
+      return `M${upperEdge.join("L")}L${lowerEdge.reverse().join("L")}Z`;
     };
-    const pointAt = (clientX: number, box: DOMRect) => {
-      const date =
-        first + (((clientX - box.left) / box.width) * WIDTH - LEFT) / ((WIDTH - LEFT - RIGHT) / (last - first || 1));
+    // Dải và mốc dưới con trỏ: mốc gần nhất theo x, dải chứa điểm đó theo y (như `handleMouseMove` của Auspice).
+    const hoverAt = (clientX: number, clientY: number, box: DOMRect) => {
+      const date = first + ((clientX - box.left - LEFT) / plotWidth) * (last - first);
       let nearest = 0;
       pivots.forEach((pivot, index) => {
         if (Math.abs(pivot - date) < Math.abs(pivots[nearest] - date)) nearest = index;
       });
-      return nearest;
+      const share = ((height - BOTTOM - (clientY - box.top)) / (height - TOP - BOTTOM)) * top;
+      const band = series.findIndex((row) => share >= row.lower[nearest] && share <= row.upper[nearest]);
+      setPivotHover(nearest);
+      setStreamHover(band >= 0 ? band : null);
     };
-    // Chú thích liệt kê từ trên xuống, đúng thứ tự các dải trên hình.
-    const shares = matrix.categories
-      .map((code, row) => ({ code, share: matrix.values[row][at] }))
-      .filter((entry) => entry.share > 0)
-      .reverse();
+    const hovered = streamHover !== null && streamHover < series.length && point !== null ? series[streamHover] : null;
+    // Danh sách số (cho bàn phím và trình đọc màn hình): từ trên xuống, đúng thứ tự các dải trên hình.
+    const shares = [...series]
+      .reverse()
+      .map((row) => ({ code: row.code, share: row.upper[at] - row.lower[at] }))
+      .filter((entry) => entry.share > 0);
+    const tooltip = hovered && point !== null && (
+      <div
+        className="frequencies__tooltip"
+        style={{
+          [x(pivots[point]) > width / 2 ? "right" : "left"]:
+            x(pivots[point]) > width / 2 ? width - x(pivots[point]) + 25 : x(pivots[point]) + 25,
+          top: y(hovered.upper[point]) > height / 2 ? y(0) - 50 - 60 : y(hovered.upper[point]) + 25,
+        }}
+      >
+        <p>{`${colorTitle ?? ""}: ${labelOf(hovered.code)}`}</p>
+        <p>{t("frequenciesTimePoint", { date: isoDate(pivots[point]) })}</p>
+        <p>
+          {t("frequenciesShare", {
+            share:
+              hovered.upper[point] - hovered.lower[point] < 0.01
+                ? "<1%"
+                : formatPercent(lang, hovered.upper[point] - hovered.lower[point], 0),
+          })}
+        </p>
+      </div>
+    );
 
     return (
       <div className="frequencies__figure">
         {/* Rê chuột, hoặc dùng phím mũi tên, Home, End, để đọc tần suất ở một mốc. */}
         <div
+          ref={plotRef}
           className="frequencies__plot"
           role="slider"
           tabIndex={0}
@@ -134,42 +189,85 @@ export function FrequencyPanel({ frequencies, failed, onRetry, categories, color
             const next = step(event.key);
             if (next === null) return;
             event.preventDefault();
-            setHover(next);
+            setPivotHover(next);
+            setStreamHover(null);
           }}
         >
           <svg
             className="frequencies__svg"
-            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
             aria-hidden="true"
-            onMouseMove={(event) => setHover(pointAt(event.clientX, event.currentTarget.getBoundingClientRect()))}
-            onMouseLeave={() => setHover(null)}
+            onMouseMove={(event) => hoverAt(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())}
+            onMouseLeave={() => {
+              setPivotHover(null);
+              setStreamHover(null);
+            }}
           >
-            {rows.map((row, index) => (
-              <path key={matrix.categories[index]} d={area(row)} fill={colorOf(matrix.categories[index])} />
-            ))}
-            {[0, 0.5, 1].map((share) => (
+            {niceTicks(0, top, 5).map((share) => (
               <g key={share} className="frequencies__tick">
-                <line x1={LEFT} x2={WIDTH - RIGHT} y1={y(share)} y2={y(share)} />
+                <line x1={LEFT} x2={width - RIGHT} y1={y(share)} y2={y(share)} />
                 <text x={LEFT - 4} y={y(share)} textAnchor="end" dominantBaseline="middle">
                   {formatPercent(lang, share, 0)}
                 </text>
               </g>
             ))}
-            {yearTicks(first, last).map((year) => (
-              <text key={year} className="frequencies__year" x={x(year)} y={HEIGHT - 6} textAnchor="middle">
-                {year}
-              </text>
+            {timeTicks(first, last, plotWidth).major.map((tick) =>
+              tick.value < first || tick.value > last ? null : (
+                <text
+                  key={tick.value}
+                  className="frequencies__year"
+                  x={x(tick.value)}
+                  y={height - 5}
+                  textAnchor="middle"
+                >
+                  {tick.label}
+                </text>
+              ),
+            )}
+            {series.map((row, index) => (
+              <path
+                key={row.code}
+                className="frequencies__stream"
+                data-label={labelOf(row.code)}
+                d={area(row)}
+                fill={colorOf(row.code)}
+                opacity={streamHover === index ? 1 : 0.85}
+              />
             ))}
-            {point !== null && (
+            {series.map((row) => {
+              const pivot = streamLabelAt(row, maxY);
+              if (pivot < 0) return null;
+              const middle = (index: number) => (row.upper[index] + row.lower[index]) / 2;
+              return (
+                <text
+                  key={`label-${row.code}`}
+                  className="frequencies__stream-label"
+                  x={x(pivots[pivot + 1])}
+                  y={(y(middle(pivot)) + y(middle(pivot + 3))) / 2}
+                  dominantBaseline="middle"
+                >
+                  {labelOf(row.code)}
+                </text>
+              );
+            })}
+            {hovered && point !== null && (
               <line
-                className="frequencies__cursor"
+                className="frequencies__hover"
                 x1={x(pivots[point])}
                 x2={x(pivots[point])}
-                y1={TOP}
-                y2={HEIGHT - BOTTOM}
+                y1={y(hovered.upper[point])}
+                y2={y(hovered.lower[point])}
+                stroke={HOVER_COLOR}
+                strokeWidth={4}
               />
             )}
+            {point !== null && !hovered && (
+              <line className="frequencies__cursor" x1={x(pivots[point])} x2={x(pivots[point])} y1={TOP} y2={y(0)} />
+            )}
           </svg>
+          {tooltip}
         </div>
         <div className="frequencies__readout" role="status">
           <strong>{isoDate(pivots[at])}</strong>
@@ -189,21 +287,28 @@ export function FrequencyPanel({ frequencies, failed, onRetry, categories, color
   };
 
   return (
-    <section className="frequencies" aria-label={t("frequenciesTitle")}>
-      <h2>{t("frequenciesTitle")}</h2>
-      {colorTitle && <p className="frequencies__by">{t("frequenciesBy", { title: colorTitle })}</p>}
-      {home && (
-        <Choice<FrequencyScope>
-          legend={t("frequencyScope")}
-          value={scope}
-          options={[
-            ["home", t("frequencyHome")],
-            ["all", t("frequencyAll")],
-          ]}
-          onChange={setScope}
-        />
-      )}
-      {body()}
+    <section className="frequencies" aria-label={t("frequenciesTitle")} aria-busy={pending ? true : undefined}>
+      <header className="frequencies__header">
+        <h2>{t("frequenciesTitle")}</h2>
+        {colorTitle && (
+          <p className="frequencies__by">
+            {t("frequenciesBy", { title: colorTitle })}
+            {!normalize && <> · {t("frequenciesRaw")}</>}
+          </p>
+        )}
+        {home && (
+          <Choice<FrequencyScope>
+            legend={t("frequencyScope")}
+            value={scope}
+            options={[
+              ["home", t("frequencyHome")],
+              ["all", t("frequencyAll")],
+            ]}
+            onChange={setScope}
+          />
+        )}
+      </header>
+      {figure()}
       <p className="map__note">{t("frequenciesNote", { count: counted })}</p>
     </section>
   );

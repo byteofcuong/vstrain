@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { smallTree } from "./fixtures";
-import { genotypeColumn, genotypeKey, parseGenotypeKey } from "./genotype";
+import { genotypeColumn, genotypeKey, parseGenotypeKey, toggleGenotypePosition } from "./genotype";
 import { parseMutations, type MutationFile } from "./mutations";
 import { parseTree } from "./parse";
 
@@ -13,14 +13,36 @@ function mutations(nodes: MutationFile["nodes"]) {
 }
 
 describe("genotype colour keys", () => {
-  it("are written and read as Auspice writes them, one position only", () => {
+  it("are written and read as Auspice writes them, with one position or several (Phase 39)", () => {
     expect(genotypeKey("E", 123)).toBe("gt-E_123");
-    expect(parseGenotypeKey("gt-E_123")).toEqual({ gene: "E", position: 123 });
-    expect(parseGenotypeKey("gt-ORF1a_5")).toEqual({ gene: "ORF1a", position: 5 });
-    expect(parseGenotypeKey("gt-nuc_1")).toEqual({ gene: "nuc", position: 1 });
-    for (const bad of ["country", "gt-E", "gt-E_", "gt-E_0", "gt-E_12,14", "gt-_5", "gt-E_1x", "gt-E_99999999"]) {
+    expect(genotypeKey("E", [456, 123, 456])).toBe("gt-E_123,456");
+    expect(parseGenotypeKey("gt-E_123")).toEqual({ gene: "E", positions: [123] });
+    expect(parseGenotypeKey("gt-ORF1a_5")).toEqual({ gene: "ORF1a", positions: [5] });
+    expect(parseGenotypeKey("gt-nuc_1")).toEqual({ gene: "nuc", positions: [1] });
+    expect(parseGenotypeKey("gt-E_14,12")).toEqual({ gene: "E", positions: [12, 14] });
+    for (const bad of [
+      "country",
+      "gt-E",
+      "gt-E_",
+      "gt-E_0",
+      "gt-E_12,,14",
+      "gt-E_0,3",
+      "gt-_5",
+      "gt-E_1x",
+      "gt-E_99999999",
+    ]) {
       expect(parseGenotypeKey(bad), bad).toBeNull();
     }
+  });
+
+  it("add or remove a position with shift + click, only within the same gene (encodeColorByGenotypeCumulative)", () => {
+    expect(toggleGenotypePosition("country", "E", 5)).toBe("gt-E_5");
+    expect(toggleGenotypePosition("gt-E_9", "E", 5)).toBe("gt-E_5,9");
+    expect(toggleGenotypePosition("gt-E_5,9", "E", 9)).toBe("gt-E_5");
+    // Vị trí duy nhất: bấm lại không bỏ nó.
+    expect(toggleGenotypePosition("gt-E_5", "E", 5)).toBe("gt-E_5");
+    // Gen khác: thay hẳn.
+    expect(toggleGenotypePosition("gt-E_5,9", "nuc", 120)).toBe("gt-nuc_120");
   });
 });
 
@@ -59,5 +81,28 @@ describe("genotypeColumn", () => {
     expect(genotypeColumn(tree, loaded, "NS1", 2)).toBeNull();
     expect(genotypeColumn(tree, loaded, "E", 5)).toBeNull();
     expect(genotypeColumn(tree, loaded, "nuc", 9)).toBeNull();
+  });
+});
+
+describe("genotypeColumn with several positions (Phase 39)", () => {
+  it("joins the states at each position with ' / ', as Auspice does", () => {
+    const column = genotypeColumn(
+      tree,
+      mutations([
+        [1, { E: ["K2R"] }],
+        [4, { E: ["V3A"] }],
+      ]),
+      "E",
+      [3, 2],
+    )!;
+
+    expect(column.key).toBe("gt-E_2,3");
+    expect(Array.from(column.tipCodes, (code) => column.values[code])).toEqual([
+      "R / V",
+      "R / V",
+      "K / A",
+      "K / A",
+      "K / A",
+    ]);
   });
 });

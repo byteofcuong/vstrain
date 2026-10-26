@@ -896,6 +896,19 @@ Mẫu nộp đạt kiểm tra từng công khai ngay. Nay mẫu nộp mặc đ�
 
 **Điều cần biết:** với cột có mặc định phía server, `None` lúc INSERT là "dùng mặc định", nên luồng nộp ghi `null()`. Sửa kèm: ô radio của `Choice` tràn trang ở 390 px khi nhãn xuống dòng.
 
+## Phase 39: bố cục "Lai", panel tần suất và đa dạng theo Auspice
+
+Cây và bản đồ chia nhau phần trên của trang dataset (khoảng 60/40), tần suất và đa dạng theo vị trí chia đôi hàng dưới, trang không cuộn; hai biểu đồ phụ vẽ và thao tác như Auspice; panel đa dạng tính lại trên các mẫu đang hiện. Đặc tả: `specs/SPEC-viewer-panel-auspice.md` (L1–L3, F1–F4, E1–E5). Không mời reviewer (chỉ giao diện, không đụng dữ liệu hay quyền).
+
+- [x] T39.1 Bố cục lưới `stage--side`, `stage--bottom`; màn hình hẹp xếp chồng với chiều cao tự nhiên. Kiểm chứng: e2e `layout.spec.ts`
+- [x] T39.2 Biểu đồ tần suất theo kích thước panel: dải theo thứ tự legend đảo, nhãn trên dải, ô chú thích khi rê chuột, trục thời gian như Auspice (`tree/timeTicks.ts`), lựa chọn "Chuẩn hoá tần suất". Kiểm chứng: `frequencies.test.ts`, `timeTicks.test.ts`, e2e F1–F3 của `situation.spec.ts`
+- [x] T39.3 Đa dạng tính lại trong worker tải dữ liệu trên tip đang hiện (`tree/diversity.ts`), đọc chú thích gen của bản publish. Kiểm chứng: `diversity.test.ts`, `load.test.ts`, e2e E1, D2
+- [x] T39.4 Panel đa dạng có dải gen, dải điều hướng kéo vùng được (`tree/brush.ts`), tự phóng khi chọn vị trí; tô theo kiểu gen ở nhiều vị trí bằng Shift + bấm (`gt-E_a,b`). Kiểm chứng: `brush.test.ts`, `genotype.test.ts`, `view.test.ts`, e2e E2, E3, D3
+
+**Kiểm chứng (2026-10-27, mã cuối):** `npm test` 595 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 96 passed; `npm run e2e:web` 104 passed (cả hai với `--workers=1`). Backend không đổi. Mutation check: 34/34 bị bắt (`do-dac/scripts/mutation/mutants_p39.py`). Ảnh: `do-dac/results/P39-bo-cuc-lai/anh/`.
+
+**Điều cần biết:** xem ảnh mới thấy hai lỗi mà test chưa bắt: phần đầu của hai panel dưới chiếm gần nửa hàng dưới (271 px ở 1280 × 800), và ở 390 px panel đa dạng tràn ra đè lên thanh bên. Cả hai đã sửa, lỗi thứ hai có kiểm e2e và mutant (C04, C05).
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

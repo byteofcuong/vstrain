@@ -75,6 +75,8 @@ async function visibleTips(page: Page): Promise<boolean[]> {
 async function readAt(page: Page, pivot: number, pivotCount: number): Promise<Map<string, string>> {
   const panel = page.getByRole("region", { name: "Tần suất theo thời gian" });
   const slider = panel.getByRole("slider");
+  // Panel tính lại 500 ms sau khi bộ lọc đứng yên (như Auspice): đọc số khi nó đã tính xong.
+  await expect(panel).not.toHaveAttribute("aria-busy", "true");
   await slider.focus();
   await slider.press("End");
   for (let step = pivotCount - 1; step > pivot; step--) await slider.press("ArrowLeft");
@@ -219,4 +221,68 @@ test("coloring by date gives a legend of date ranges, open at both ends", async 
   // Các khoảng nối tiếp nhau: đầu của dòng sau là cuối của dòng trước.
   const bounds = texts.map((text) => text.match(/\d{4}-\d{2}-\d{2}/g)!);
   for (let i = 1; i < bounds.length; i++) expect(bounds[i][0]).toBe(bounds[i - 1].at(-1));
+});
+
+test("the frequency chart stacks the streams like Auspice, labels the thick ones, explains a stream on hover, and can show raw shares (F1–F3)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openTree(page);
+  await page.getByRole("group", { name: "Tần suất", exact: true }).getByLabel("Hiện").check();
+  const panel = page.getByRole("region", { name: "Tần suất theo thời gian" });
+  await panel.getByRole("group", { name: "Tính trên" }).getByLabel("Toàn bộ").check();
+  const streams = panel.locator("path.frequencies__stream");
+  // Dải bằng 0 (giá trị của legend không có mẫu nào trong phạm vi) vẫn được vẽ, như Auspice, nhưng không thấy được.
+  await expect.poll(() => streams.count()).toBeGreaterThan(1);
+  await expect(panel).not.toHaveAttribute("aria-busy", "true");
+
+  // F1: từ dưới lên, theo thứ tự legend đảo ngược: giá trị đầu của legend nằm trên cùng (bỏ "không gán").
+  const legend = await page.locator(".legend__label").allTextContents();
+  const drawn = (await streams.evaluateAll((paths) => paths.map((path) => path.getAttribute("data-label")!))).filter(
+    (label) => label !== "Chưa gán",
+  );
+  const order = legend.filter((label) => drawn.includes(label)).reverse();
+  expect(drawn).toEqual(order);
+  // Dải dày có nhãn chữ trắng nằm trên hình.
+  const labels = panel.locator("text.frequencies__stream-label");
+  expect(await labels.count()).toBeGreaterThan(0);
+  expect(await labels.first().evaluate((text) => getComputedStyle(text).fill)).toBe("rgb(255, 255, 255)");
+
+  // F2: rê chuột vào giữa dải dày nhất: đường dọc 4 px và ô chú thích ba dòng.
+  const thickest = await labels.first().boundingBox();
+  await page.mouse.move(thickest!.x + thickest!.width / 2, thickest!.y + thickest!.height / 2);
+  const tooltip = panel.locator(".frequencies__tooltip");
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText("Thời điểm:");
+  await expect(tooltip).toContainText("Tần suất:");
+  expect(await panel.locator("line.frequencies__hover").getAttribute("stroke-width")).toBe("4");
+
+  // F3: tắt chuẩn hoá khi đang lọc: có mốc mà tổng các dải dưới 100% (phần của mọi mẫu trong phạm vi), và lựa chọn
+  // không lên URL.
+  const filter = page.getByRole("region", { name: "Lọc theo thuộc tính" });
+  await filter.getByLabel("Lọc theo thuộc tính").selectOption({ label: "Genotype (Nextstrain)" });
+  await filter.getByPlaceholder("Tìm giá trị…").fill("DENV1/I");
+  await filter
+    .getByRole("button", { name: /^DENV1\/I\s/ })
+    .first()
+    .click();
+  await page.getByRole("group", { name: "Chuẩn hoá tần suất" }).getByLabel("Tắt").check();
+  await expect(panel).not.toHaveAttribute("aria-busy", "true");
+  const slider = panel.getByRole("slider");
+  const total = async () =>
+    (await panel.getByRole("status").locator(".frequencies__share").allTextContents())
+      .map((text) => Number(text.replace("%", "").replace(",", ".")))
+      .reduce((sum, value) => sum + value, 0);
+  await slider.focus();
+  await slider.press("End");
+  const pivots = Number(await slider.getAttribute("aria-valuemax")) + 1;
+  let below = false;
+  for (let step = 0; step < pivots && !below; step++) {
+    const sum = await total();
+    below = sum > 0 && sum < 99.5;
+    if (!below) await slider.press("ArrowLeft");
+  }
+  expect(below, "some time point shows less than 100% once frequencies are not normalised").toBe(true);
+  expect(page.url()).not.toContain("norm");
 });

@@ -48,6 +48,8 @@ interface UiState {
   entropyZoom: [number, number] | null;
   /** Panel tần suất tính trên tip Việt Nam (`home`) hay trên mọi tip đang hiện. */
   frequencyScope: FrequencyScope;
+  /** Chuẩn hoá tần suất về 100% ở mỗi mốc ("Normalize frequencies" của Auspice); không lên URL, như Auspice. */
+  frequencyNormalized: boolean;
   /** Cấp địa bàn người xem đã chọn cho bản đồ; `null` là chưa chọn, bản đồ tự lấy cấp hợp với dữ liệu. */
   mapGrain: MapGrain | null;
   /** Bộ đơn vị cấp tỉnh dùng khi xem theo tỉnh: 34 đơn vị hiện hành hoặc 63 tỉnh trước 1/7/2025. */
@@ -87,6 +89,7 @@ interface UiState {
   setEntropyGene(gene: string | null): void;
   setEntropyZoom(zoom: [number, number] | null): void;
   setFrequencyScope(scope: FrequencyScope): void;
+  setFrequencyNormalized(normalized: boolean): void;
   setMapGrain(grain: MapGrain): void;
   setProvinceSet(set: ProvinceSet): void;
   setBranchLabel(label: BranchLabel): void;
@@ -141,6 +144,7 @@ export const useUi = create<UiState>((set) => ({
   entropyGene: null,
   entropyZoom: null,
   frequencyScope: "home",
+  frequencyNormalized: true,
   mapGrain: null,
   provinceSet: "vn34",
   branchLabel: "clade",
@@ -207,6 +211,7 @@ export const useUi = create<UiState>((set) => ({
   setEntropyGene: (entropyGene) => set({ entropyGene, entropyZoom: null }),
   setEntropyZoom: (entropyZoom) => set({ entropyZoom }),
   setFrequencyScope: (frequencyScope) => set({ frequencyScope }),
+  setFrequencyNormalized: (frequencyNormalized) => set({ frequencyNormalized }),
   setMapGrain: (mapGrain) => set({ mapGrain }),
   setProvinceSet: (provinceSet) => set({ provinceSet }),
   setBranchLabel: (branchLabel) => set({ branchLabel }),

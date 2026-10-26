@@ -1,5 +1,5 @@
 import type { Column } from "../tree/columns";
-import type { Entropy } from "../tree/entropy";
+import type { Entropy, GeneEntropy } from "../tree/entropy";
 import type { Frequencies } from "../tree/frequencies";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
@@ -11,7 +11,9 @@ export type Request =
   | { type: "column"; key: string }
   | { type: "mutations" }
   | { type: "frequencies" }
-  | { type: "entropy" };
+  | { type: "entropy" }
+  /** Đa dạng của `gene` trên các tip có `tipVisible` khác 0 (Phase 39); `id` để bỏ câu trả lời của yêu cầu cũ. */
+  | { type: "diversity"; id: number; gene: string; tipVisible: Uint8Array };
 
 /**
  * Thông điệp worker gửi về. Sau "open", worker gửi lần lượt `manifest`, `tree`, rồi `tips`: cây về trước để
@@ -27,9 +29,11 @@ export type Reply =
   /** `null`: build không có tần suất. */
   | { type: "frequencies"; frequencies: Frequencies | null }
   | { type: "entropy"; entropy: Entropy }
+  /** `null`: cây không có gen đó. */
+  | { type: "diversity"; id: number; gene: string; diversity: GeneEntropy | null }
   | {
       type: "error";
-      about: "dataset" | "column" | "mutations" | "frequencies" | "entropy";
+      about: "dataset" | "column" | "mutations" | "frequencies" | "entropy" | "diversity";
       key?: string;
       message: string;
     };

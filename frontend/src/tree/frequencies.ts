@@ -52,14 +52,17 @@ export function parseFrequencies(file: FrequencyFile, tipCount: number): Frequen
 }
 
 /**
- * Cộng tần suất của các tip được tính (`included[tip]` khác 0) theo mã màu của tip, rồi chuẩn hoá để tổng ở mỗi
- * pivot là 1. Dòng theo thứ tự `order` (thứ tự legend); tip có mã ngoài `order` (kể cả thiếu) vào dòng "unassigned".
+ * Cộng tần suất của các tip được tính (`included[tip]` khác 0) theo mã màu của tip, rồi (khi `normalize`) chuẩn hoá để
+ * tổng ở mỗi pivot là 1. Không chuẩn hoá thì giá trị là phần của mọi tip của build, như khi tắt "Normalize
+ * frequencies" ở Auspice. Dòng theo thứ tự `order` (thứ tự legend); tip có mã ngoài `order` (kể cả thiếu) vào dòng
+ * "unassigned".
  */
 export function frequencyMatrix(
   frequencies: Frequencies,
   tipSlots: Int32Array,
   included: Uint8Array,
   order: readonly number[],
+  normalize = true,
 ): FrequencyMatrix {
   const count = frequencies.pivots.length;
   const rowOf = new Map(order.map((slot, row) => [slot, row]));
@@ -76,9 +79,11 @@ export function frequencyMatrix(
       totals[pivot] += value;
     }
   }
-  for (const row of rows) {
-    for (let pivot = 0; pivot < count; pivot++) {
-      row[pivot] = totals[pivot] > MIN_TOTAL ? row[pivot] / totals[pivot] : 0;
+  if (normalize) {
+    for (const row of rows) {
+      for (let pivot = 0; pivot < count; pivot++) {
+        row[pivot] = totals[pivot] > MIN_TOTAL ? row[pivot] / totals[pivot] : 0;
+      }
     }
   }
   const categories = [...order];
@@ -96,4 +101,45 @@ export function stackRows(matrix: FrequencyMatrix): { lower: Float64Array; upper
     below = upper;
     return stacked;
   });
+}
+
+export interface StreamRow {
+  /** Mã màu của dải; `MISSING_SLOT` là "unassigned". */
+  code: number;
+  lower: Float64Array;
+  upper: Float64Array;
+}
+
+/**
+ * Các dải của panel tần suất, từ dưới lên, theo thứ tự của Auspice (`getOrderedCategories`): thứ tự legend đảo
+ * ngược, nên giá trị đầu của legend nằm trên cùng, rồi tới "unassigned" ở trên cùng; kèm đỉnh cao nhất (`maxY`).
+ */
+export function streamSeries(matrix: FrequencyMatrix): { series: StreamRow[]; maxY: number } {
+  const rows = matrix.categories.map((code, index) => ({ code, values: matrix.values[index] }));
+  const ordered = [
+    ...rows.filter((row) => row.code !== MISSING_SLOT).reverse(),
+    ...rows.filter((row) => row.code === MISSING_SLOT),
+  ];
+  const stacked = stackRows({ categories: ordered.map((row) => row.code), values: ordered.map((row) => row.values) });
+  const series = stacked.map((row, index) => ({ code: ordered[index].code, ...row }));
+  const top = series[series.length - 1]?.upper ?? new Float64Array(0);
+  return { series, maxY: top.reduce((most, value) => Math.max(most, value), 0) };
+}
+
+/** Số mốc nhìn trước khi đặt nhãn lên dải (`lookahead` của Auspice). */
+const LABEL_LOOKAHEAD = 3;
+/** Dải phải dày hơn phần này của đỉnh ở cả hai mốc thì mới có nhãn. */
+const LABEL_THRESHOLD = 0.15;
+
+/**
+ * Mốc i đầu tiên mà dải dày hơn 15% đỉnh ở cả mốc i và mốc i + 3 (`calcBestXYPositionsForLabels` của Auspice): nhãn
+ * đặt ở mốc i + 1, giữa trung điểm của dải ở hai mốc đó. -1 khi dải không đủ dày để có nhãn.
+ */
+export function streamLabelAt(row: StreamRow, maxY: number): number {
+  const threshold = LABEL_THRESHOLD * maxY;
+  for (let pivot = 0; pivot < row.upper.length - LABEL_LOOKAHEAD; pivot++) {
+    const next = pivot + LABEL_LOOKAHEAD;
+    if (row.upper[pivot] - row.lower[pivot] > threshold && row.upper[next] - row.lower[next] > threshold) return pivot;
+  }
+  return -1;
 }

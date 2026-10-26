@@ -127,6 +127,16 @@ describe("parseViewQuery", () => {
     });
   });
 
+  it("tô theo kiểu gen ở nhiều vị trí và lọc theo nó đi và về qua URL (Phase 39)", () => {
+    const query = viewQuery(view({ colorKey: "gt-E_12,345", filters: [["gt-E_12,345", ["K / R"]]] }), "clade");
+
+    expect(parseViewQuery(query).colorKey).toBe("gt-E_12,345");
+    expect(parseViewQuery(query).filters).toEqual([["gt-E_12,345", ["K / R"]]]);
+    // Khoá hỏng vẫn bị bỏ như trước.
+    expect(parseViewQuery("c=gt-E_12,,3").colorKey).toBeUndefined();
+    expect(parseViewQuery("c=gt-E_12%2Cx").colorKey).toBeUndefined();
+  });
+
   it.each(["gmin=5", "gmax=9", "gmin=5&gmax=3", "gmin=0&gmax=3", "gmin=a&gmax=9", "gmin=1.5&gmax=9"])(
     "bỏ khoảng phóng hỏng: %s",
     (query) => {

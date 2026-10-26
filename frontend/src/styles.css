@@ -639,18 +639,70 @@ div.notice {
 
 /* Cây */
 
+/*
+ * Bố cục "Lai" (Phase 39): cây và cột phải (bảng tip tạm, bản đồ) cạnh nhau ở trên, tần suất và đa dạng ở hàng dưới.
+ * Hàng dưới cao 36% như panel tần suất và entropy của Auspice; trang không cuộn, mỗi panel cuộn bên trong nó.
+ */
 .stage {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "tree";
   min-width: 0;
   min-height: 0;
 }
 
+.stage--side {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas: "tree side";
+}
+
+/* Chỉ có bảng của tip tạm đang chọn thì cột phải hẹp lại, nhường chỗ cho cây. */
+.stage--side:has(.context:not(:has(.map))) {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 45%);
+}
+
+.stage--bottom {
+  grid-template-rows: minmax(0, 1fr) clamp(220px, 36%, 440px);
+  grid-template-areas:
+    "tree"
+    "bottom";
+}
+
+.stage--side.stage--bottom {
+  grid-template-areas:
+    "tree side"
+    "bottom bottom";
+}
+
 .tree {
   position: relative;
+  grid-area: tree;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
   background: var(--paper);
+}
+
+/* Hàng dưới: một panel thì chiếm cả hàng, hai panel thì mỗi cái một nửa. */
+.bottom {
+  display: grid;
+  grid-area: bottom;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.bottom > * {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.bottom > * + * {
+  border-left: 1px solid var(--line);
 }
 
 /* Như Auspice: con trỏ thường trên nền, bàn tay khi ở trên tip hay nhánh (`.tree__canvas--over`). */
@@ -1101,16 +1153,12 @@ div.notice {
 /* Cột nằm cạnh cây chứ không đè lên: các mẫu mới nhất nằm sát mép phải của cây. */
 .context {
   position: relative;
-  flex: none;
-  width: min(29rem, 44%);
+  grid-area: side;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   border-left: 1px solid var(--line);
   background: var(--paper);
-}
-
-/* Chỉ có chi tiết mẫu thì cột hẹp lại, nhường chỗ cho cây. */
-.context:not(:has(.map, .frequencies, .entropy)) {
-  width: min(22rem, 45%);
 }
 
 .sample {
@@ -1288,43 +1336,92 @@ div.notice {
 
 /* Tần suất */
 
+/* Panel tần suất (Phase 39): hình lấp đầy panel, vẽ như panel tần suất của Auspice. */
 .frequencies {
-  display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  height: 100%;
+  padding: 0.5rem 0.75rem;
+}
+
+.frequencies__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
 }
 
 .frequencies h2 {
-  font-size: var(--step-1);
+  font-size: var(--step-0);
   font-weight: 650;
 }
 
 .frequencies__by {
-  margin-top: -0.5rem;
+  flex: 1;
+  min-width: 10rem;
   color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/*
+ * Hàng dưới chỉ cao 36% (Phase 39): phần đầu của panel gọn trên một dòng để biểu đồ lớn nhất có thể. Hai nút "Mẫu
+ * Việt Nam" và "Toàn bộ" tự nói đủ, nên chữ "Tính trên" chỉ còn cho trình đọc màn hình.
+ */
+.frequencies__header .choice {
+  margin: 0;
+  font-size: var(--step--1);
+}
+
+.frequencies__header .choice legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.frequencies__header .choice__options span {
+  padding: 0.1rem 0.5rem;
 }
 
 .frequencies__figure {
-  display: grid;
-  gap: 0.5rem;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 160px;
+}
+
+.frequencies__plot {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  overflow: hidden;
 }
 
 .frequencies__svg {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: 100%;
-  height: auto;
   cursor: crosshair;
 }
 
 .frequencies__tick line {
-  stroke: var(--paper);
-  stroke-opacity: 0.6;
+  stroke: var(--line);
 }
 
 .frequencies__tick text,
 .frequencies__year {
   fill: var(--ink-soft);
-  font-size: 10px;
+  font-size: 12px;
+}
+
+.frequencies__stream-label {
+  fill: #fff;
+  font-size: 14px;
+  pointer-events: none;
 }
 
 .frequencies__cursor {
@@ -1332,10 +1429,47 @@ div.notice {
   stroke-width: 1;
 }
 
+/* Ô chú thích khi rê chuột, như `#freqinfo` của Auspice. */
+.frequencies__tooltip {
+  position: absolute;
+  z-index: 2;
+  max-width: 22rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 5px;
+  background: rgba(55, 55, 55, 0.9);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 300;
+  pointer-events: none;
+}
+
+/* Danh sách số: cho bàn phím và trình đọc màn hình; hiện ra khi thanh trượt nhận tiêu điểm bằng bàn phím. */
 .frequencies__readout {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.frequencies__plot:focus-visible + .frequencies__readout {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  z-index: 2;
   display: grid;
   gap: 0.25rem;
+  width: auto;
+  max-width: 16rem;
+  height: auto;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
   font-size: var(--step--1);
+  clip-path: none;
+  white-space: normal;
 }
 
 .frequencies__readout ul {
@@ -1403,16 +1537,45 @@ div.notice {
     grid-template-columns: 1fr;
   }
 
+  /*
+   * Màn hình hẹp vốn cuộn cả trang: cây cao cố định, bản đồ và hai biểu đồ xếp bên dưới với chiều cao tự nhiên của
+   * chúng thay vì chia nhau một khung 80vh (Phase 39: ở 390 px biểu đồ đa dạng từng bị đẩy ra ngoài khung).
+   */
   .stage {
+    display: flex;
     flex-direction: column;
-    height: 80vh;
     order: -1;
   }
 
+  .tree {
+    flex: none;
+    height: 70vh;
+  }
+
   .context,
-  .context:not(:has(.map, .frequencies, .entropy)) {
+  .bottom {
+    flex: none;
     width: 100%;
-    max-height: 45%;
+    overflow: visible;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .bottom {
+    display: block;
+  }
+
+  /* Luật của `.frequencies`, `.entropy` (cao 100%) nằm sau trong file, nên ở đây cần bộ chọn mạnh hơn. */
+  .bottom > :is(.frequencies, .entropy) {
+    height: auto;
+    overflow: visible;
+  }
+
+  .bottom :is(.frequencies__plot, .entropy__plot) {
+    min-height: 220px;
+  }
+
+  .bottom > * + * {
     border-top: 1px solid var(--line);
     border-left: 0;
   }
@@ -1965,60 +2128,151 @@ div.notice {
 }
 
 /* Panel "Đa dạng theo vị trí" (entropy). */
+/* Panel đa dạng (Phase 39): hình lấp đầy panel, như panel entropy của Auspice. */
 .entropy {
-  display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
-  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  height: 100%;
+  padding: 0.5rem 0.75rem;
 }
 
 .entropy h2 {
-  font-size: var(--step-1);
+  margin-right: auto;
+  font-size: var(--step-0);
   font-weight: 650;
 }
 
-.entropy__controls,
+/* Ô chọn gen và nút "Về cả genome" cùng dòng với tiêu đề, như phần đầu panel entropy của Auspice. */
+.entropy__gene {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--step--1);
+}
+
+.entropy__header select {
+  width: auto;
+  max-width: 11rem;
+  padding: 0.1rem 0.35rem;
+  font-size: var(--step--1);
+}
+
+.entropy__header > button:not(.entropy__tab) {
+  padding: 0.1rem 0.5rem;
+  font-size: var(--step--1);
+}
+
+.entropy__header,
+.entropy__footer,
 .entropy__zoom,
 .entropy__pick {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
+  gap: 0.35rem 0.75rem;
+}
+
+.entropy__footer {
+  font-size: var(--step--1);
 }
 
 .entropy__zoom label,
 .entropy__pick label {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
 
 .entropy__zoom input,
 .entropy__pick input {
-  width: 6.5rem;
+  width: 6rem;
+}
+
+/* Hai thẻ entropy / số sự kiện, như nút chuyển của Auspice: thẻ đang chọn màu nhấn, chữ in hoa nhỏ. */
+.entropy__tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.entropy__tab {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.entropy__tab.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.entropy__plot {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  overflow: hidden;
 }
 
 .entropy__chart {
-  width: 100%;
-  height: 140px;
-  border-bottom: 1px solid var(--line);
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.entropy__tick line {
+  stroke: var(--line);
+}
+
+.entropy__tick text,
+.entropy__axis-label {
+  fill: var(--ink-soft);
+  font-size: 11px;
+}
+
+.entropy__bars {
   cursor: pointer;
 }
 
-.entropy__bar {
-  fill: var(--ink-soft);
+.entropy__cds {
+  cursor: pointer;
 }
 
-.entropy__bar.is-selected {
-  fill: var(--accent);
-  stroke: var(--accent);
-  stroke-width: 2;
+.entropy__cds text {
+  fill: #fff;
+  font-size: 12px;
+  pointer-events: none;
 }
 
-.entropy__axis {
-  display: flex;
-  justify-content: space-between;
-  margin-top: -0.5rem;
-  color: var(--ink-soft);
-  font-size: var(--step-0);
+.entropy__nav-line {
+  fill: var(--line);
+}
+
+.entropy__nav {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.entropy__brush {
+  fill: #777;
+  fill-opacity: 0.3;
+  stroke: var(--ink);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.entropy__tooltip {
+  position: absolute;
+  z-index: 2;
+  max-width: 22rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 15%);
+  font-size: 14px;
+  pointer-events: none;
 }

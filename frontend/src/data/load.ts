@@ -164,6 +164,34 @@ export interface DatasetMeta {
   workflowCommit: string | null;
   /** Kho GitHub của workflow (`chủ/tên`); build không dựng bằng workflow nào thì `null`. */
   workflowRepository: string | null;
+  /**
+   * Chú thích gen của workflow (`genome_annotations`), theo thứ tự của file: `nuc` là cả genome, còn lại là các gen
+   * (CDS), toạ độ đếm từ 1. Rỗng khi bản publish không có.
+   */
+  genomeAnnotations: Record<string, GeneSpan>;
+}
+
+export interface GeneSpan {
+  start: number;
+  end: number;
+  strand: "+" | "-";
+}
+
+function genomeAnnotations(value: unknown): Record<string, GeneSpan> {
+  const spans: Record<string, GeneSpan> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return spans;
+  for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
+    const { start, end, strand } = (entry ?? {}) as Record<string, unknown>;
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      (start as number) < 1 ||
+      (end as number) < (start as number)
+    )
+      continue;
+    spans[name] = { start: start as number, end: end as number, strand: strand === "-" ? "-" : "+" };
+  }
+  return spans;
 }
 
 export interface Link {
@@ -199,6 +227,7 @@ export async function loadMeta(get: FetchJson, manifestUrl: string, manifest: Ma
     warning: text(meta.warning),
     workflowCommit: text((meta.workflow as { commit?: unknown } | undefined)?.commit),
     workflowRepository: repository((meta.workflow as { repository?: unknown } | undefined)?.repository),
+    genomeAnnotations: genomeAnnotations(meta.genomeAnnotations),
   };
 }
 

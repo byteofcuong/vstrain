@@ -1,5 +1,5 @@
 import type { Column } from "../tree/columns";
-import type { Entropy } from "../tree/entropy";
+import type { Entropy, GeneEntropy } from "../tree/entropy";
 import type { Frequencies } from "../tree/frequencies";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
@@ -36,6 +36,9 @@ export interface DatasetSnapshot {
   /** Đa dạng theo vị trí; `null` khi chưa được yêu cầu, đang tải, hoặc tải không được (`entropyError`). */
   entropy: Entropy | null;
   entropyError: string | null;
+  /** Đa dạng tính lại trên các tip đang hiện (Phase 39), của lần yêu cầu mới nhất; `null` khi chưa có. */
+  diversity: { gene: string; data: GeneEntropy | null } | null;
+  diversityError: string | null;
   /** Thời gian tải và dựng cây trong worker (mili giây), để hiện thị và đo. */
   milliseconds: { fetch: number; parse: number } | null;
 }
@@ -55,6 +58,8 @@ const EMPTY: DatasetSnapshot = {
   frequenciesError: null,
   entropy: null,
   entropyError: null,
+  diversity: null,
+  diversityError: null,
   milliseconds: null,
 };
 
@@ -65,6 +70,7 @@ export class DatasetSession {
   private mutationsRequested = false;
   private frequenciesRequested = false;
   private entropyRequested = false;
+  private diversityAsked = 0;
   private worker: Worker;
 
   constructor(manifestUrl: string) {
@@ -137,6 +143,18 @@ export class DatasetSession {
     this.send({ type: "entropy" });
   }
 
+  /**
+   * Yêu cầu tính đa dạng của `gene` trên các tip có `tipVisible` khác 0, trong worker. Chỉ câu trả lời của yêu cầu mới
+   * nhất được giữ. Mặt nạ được sao chép rồi chuyển đi, mảng của bên gọi giữ nguyên.
+   */
+  requestDiversity(gene: string, tipVisible: Uint8Array): void {
+    this.diversityAsked += 1;
+    const copy = tipVisible.slice();
+    this.worker.postMessage({ type: "diversity", id: this.diversityAsked, gene, tipVisible: copy } satisfies Request, [
+      copy.buffer,
+    ]);
+  }
+
   dispose(): void {
     this.worker.terminate();
     this.listeners.clear();
@@ -180,6 +198,11 @@ export class DatasetSession {
       case "entropy":
         this.update({ entropy: reply.entropy });
         break;
+      case "diversity":
+        if (reply.id === this.diversityAsked) {
+          this.update({ diversity: { gene: reply.gene, data: reply.diversity }, diversityError: null });
+        }
+        break;
       case "error":
         if (reply.about === "dataset") {
           this.update({ status: "error", error: reply.message });
@@ -193,6 +216,8 @@ export class DatasetSession {
         } else if (reply.about === "entropy") {
           this.entropyRequested = false;
           this.update({ entropyError: reply.message });
+        } else if (reply.about === "diversity") {
+          this.update({ diversityError: reply.message });
         } else if (reply.key) {
           // Cây vẫn dùng được nên không chuyển cả phiên sang trạng thái lỗi; ghi lỗi riêng cho cột này để
           // giao diện báo cho người xem và cho thử lại.

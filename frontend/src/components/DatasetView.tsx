@@ -13,7 +13,7 @@ import { colorize } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
 import { countSet, intersect, tipMask } from "../tree/filter";
-import { genotypeColumn, genotypeKey, parseGenotypeKey } from "../tree/genotype";
+import { genotypeColumn, genotypeKey, parseGenotypeKey, toggleGenotypePosition } from "../tree/genotype";
 import type { DetailContext } from "../tree/nodeDetail";
 import type { Tree } from "../tree/parse";
 import { attachProvisional, provisionalMask, unknownFilterColumns } from "../tree/provisional";
@@ -29,6 +29,7 @@ import { DownloadPanel } from "./DownloadPanel";
 import type { TreeExport } from "./TreeCanvas";
 import { Sidebar } from "./Sidebar";
 import { TreeCanvas } from "./TreeCanvas";
+import { useDebounced } from "./useDebounced";
 
 type Lookup =
   | { state: "loading" }
@@ -123,7 +124,7 @@ function OpenDataset({
   // Tô theo kiểu gen tại một vị trí (`gt-<gen>_<vị trí>`): cột dựng từ đột biến của cây, không từ bản publish.
   const genotype = useMemo(() => (colorKey ? parseGenotypeKey(colorKey) : null), [colorKey]);
   const genotypeCol = useMemo(
-    () => (genotype && mutations && tree ? genotypeColumn(tree, mutations, genotype.gene, genotype.position) : null),
+    () => (genotype && mutations && tree ? genotypeColumn(tree, mutations, genotype.gene, genotype.positions) : null),
     [genotype, mutations, tree],
   );
   const columns = useMemo(() => {
@@ -466,6 +467,19 @@ function OpenDataset({
     else if (tree.tipNames.includes(wantedTip)) selectTip(tree.tipNames.indexOf(wantedTip));
   }, [wantedTip, tree, placements.state, provisional, selectProvisional, selectTip]);
 
+  // Gen của panel đa dạng: gen người xem chọn, gen đang tô theo kiểu gen, gen E (dengue), rồi cả genome.
+  const entropyGenes = mutations ? mutations.genes : entropy ? [...entropy.keys()] : [];
+  const shownGene =
+    [entropyGene, genotype?.gene, "E", "nuc"].find((gene): gene is string => !!gene && entropyGenes.includes(gene)) ??
+    entropyGenes[0] ??
+    "nuc";
+  // Đa dạng tính lại trên các tip đang hiện, trong worker, 500 ms sau khi bộ lọc đứng yên (Phase 39).
+  const [settledVisible, diversityPending] = useDebounced(tipVisible, 500);
+  useEffect(() => {
+    if (entropyOpen && mutations && tree) session.requestDiversity(shownGene, settledVisible);
+  }, [session, entropyOpen, mutations, tree, shownGene, settledVisible]);
+  const diversity = data.diversity?.gene === shownGene ? data.diversity.data : null;
+
   if (data.status === "error") {
     return (
       <Message>
@@ -480,15 +494,23 @@ function OpenDataset({
     colorKey === NUM_DATE
       ? t("dateColoring")
       : genotype
-        ? t("genotypeAt", { gene: genotype.gene, position: genotype.position })
+        ? t("genotypeAt", { gene: genotype.gene, position: genotype.positions.join(", ") })
         : (manifest.columns.find((column) => column.key === colorKey)?.title[lang] ?? null);
-  // Gen của panel entropy: gen người xem chọn, gen đang tô theo kiểu gen, gen E (dengue), rồi nt.
-  const entropyGenes = entropy ? [...entropy.keys()] : [];
-  const shownGene =
-    [entropyGene, genotype?.gene, "E", "nuc"].find((gene): gene is string => !!gene && entropyGenes.includes(gene)) ??
-    entropyGenes[0] ??
-    "nuc";
-  const shownEntropy = entropy?.get(shownGene);
+  const shownEntropy = diversity ?? entropy?.get(shownGene) ?? null;
+  const annotations = meta?.genomeAnnotations ?? {};
+  // Chọn vị trí ở cả genome (bấm hay Shift + bấm): phóng tới các vị trí đó nếu vùng đang xem chưa chứa chúng, lề 5%
+  // genome và không quá 1.000 nt, như Auspice.
+  const pickPosition = (position: number, add: boolean) => {
+    const key = add ? toggleGenotypePosition(colorKey, shownGene, position) : genotypeKey(shownGene, position);
+    setColorKey(key);
+    const positions = parseGenotypeKey(key)?.positions ?? [];
+    if (shownGene !== "nuc" || positions.length === 0) return;
+    const low = positions[0];
+    const high = positions[positions.length - 1];
+    if (entropyZoom && low >= entropyZoom[0] && high <= entropyZoom[1]) return;
+    const pad = Math.min(1000, Math.round(geneLength * 0.05));
+    setEntropyZoom([Math.max(1, low - pad), Math.min(geneLength, high + pad)]);
+  };
   const geneLength =
     mutations?.rootSequence[shownGene]?.length ??
     (shownEntropy && shownEntropy.positions.length > 0 ? shownEntropy.positions[shownEntropy.positions.length - 1] : 1);
@@ -532,7 +554,11 @@ function OpenDataset({
           sampling={sampling}
         />
       )}
-      <main className="stage">
+      <main
+        className={`stage${provisionalIndex >= 0 || mapOpen ? " stage--side" : ""}${
+          frequenciesOpen || entropyOpen ? " stage--bottom" : ""
+        }`}
+      >
         <TreeCanvas
           title={manifest.dataset.title}
           tree={tree}
@@ -588,8 +614,8 @@ function OpenDataset({
             </>
           }
         />
-        {(provisionalIndex >= 0 || mapOpen || frequenciesOpen || entropyOpen) && (
-          // Một cột bên phải: tip tạm đang chọn nằm trên, rồi bản đồ, tần suất, entropy.
+        {(provisionalIndex >= 0 || mapOpen) && (
+          // Cột bên phải: tip tạm đang chọn nằm trên, rồi bản đồ.
           <div className="context">
             {provisional && provisionalIndex >= 0 && (
               <ProvisionalPanel
@@ -616,6 +642,11 @@ function OpenDataset({
                 provisional={mapProvisional}
               />
             )}
+          </div>
+        )}
+        {(frequenciesOpen || entropyOpen) && (
+          // Hàng dưới: tần suất và đa dạng cạnh nhau (bố cục "Lai", Phase 39).
+          <div className="bottom">
             {frequenciesOpen && (
               <FrequencyPanel
                 frequencies={frequencies}
@@ -629,16 +660,20 @@ function OpenDataset({
             )}
             {entropyOpen && (
               <EntropyPanel
-                entropy={entropy}
-                failed={entropyError !== null}
+                data={shownEntropy}
+                overAll={diversity === null}
+                pending={diversityPending}
+                failed={entropyError !== null && diversity === null}
                 onRetry={() => session.requestEntropy()}
+                genes={entropyGenes}
+                annotations={annotations}
                 gene={shownGene}
                 length={geneLength}
                 zoom={entropyZoom}
                 onZoom={setEntropyZoom}
                 onGene={setEntropyGene}
-                selected={genotype && genotype.gene === shownGene ? genotype.position : null}
-                onPick={(position) => setColorKey(genotypeKey(shownGene, position))}
+                selected={genotype && genotype.gene === shownGene ? genotype.positions : []}
+                onPick={pickPosition}
               />
             )}
           </div>

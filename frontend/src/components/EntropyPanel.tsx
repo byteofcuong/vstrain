@@ -1,35 +1,70 @@
-import { useId, useMemo, useState, type MouseEvent } from "react";
+import { useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
+import type { GeneSpan } from "../data/load";
 import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
-import { entropyBars, type Entropy, type EntropyMode } from "../tree/entropy";
-import { Choice } from "./Choice";
+import { brushMove, brushStart, type BrushDrag } from "../tree/brush";
+import { niceTicks } from "../tree/dates";
+import { entropyBars, type EntropyMode, type GeneEntropy } from "../tree/entropy";
+import { useSize } from "./useSize";
 
 /**
- * Panel "Đa dạng theo vị trí" (`specs/SPEC-viewer-du-nhap-dot-bien.md`, D2), như panel entropy của Auspice: thanh
- * theo vị trí của một gen, theo entropy hay số sự kiện đột biến; phóng vào một khoảng vị trí (`gmin`, `gmax`); bấm
- * một thanh để tô cây theo kiểu gen tại vị trí đó.
+ * Panel "Đa dạng theo vị trí" (`specs/SPEC-viewer-panel-auspice.md`), vẽ và thao tác như panel entropy của Auspice
+ * (`auspice/src/components/entropy/`): thanh theo vị trí, dải gen, dải điều hướng có vùng kéo; entropy hay số sự kiện;
+ * bấm một thanh để tô cây theo kiểu gen, Shift + bấm để thêm hay bớt vị trí.
  */
 
-const WIDTH = 600;
-const HEIGHT = 140;
-/** Bấm cách thanh gần nhất không quá chừng này (đơn vị của hình) thì coi là bấm trúng thanh đó. */
-const REACH = 6;
-
 interface Props {
-  entropy: Entropy | null;
+  /** Các thanh của gen đang xem; `null` khi chưa có. */
+  data: GeneEntropy | null;
+  /** Số liệu là của `entropy.json` (mọi tip của cây), chưa tính lại theo bộ lọc. */
+  overAll: boolean;
+  /** Đang chờ tính lại sau khi bộ lọc đổi. */
+  pending: boolean;
   failed: boolean;
   onRetry(): void;
+  /** Các gen có thể xem; `nuc` là cả genome. */
+  genes: string[];
+  annotations: Record<string, GeneSpan>;
   gene: string;
-  /** Độ dài của gen (từ chuỗi gốc, hay vị trí lớn nhất có đột biến khi chưa có chuỗi gốc). */
+  /** Độ dài của gen đang xem: số nucleotide (cả genome) hay số codon (một gen). */
   length: number;
   zoom: [number, number] | null;
   onZoom(zoom: [number, number] | null): void;
   onGene(gene: string): void;
-  /** Vị trí đang tô theo kiểu gen ở gen này; `null` khi không tô theo kiểu gen ở gen này. */
-  selected: number | null;
-  onPick(position: number): void;
+  /** Các vị trí đang tô theo kiểu gen ở gen này. */
+  selected: number[];
+  onPick(position: number, add: boolean): void;
 }
+
+/** Màu xoay vòng của các gen (`genotypeColors` của Auspice). */
+const GENE_COLORS = [
+  "#60AA9E",
+  "#D9AD3D",
+  "#5097BA",
+  "#E67030",
+  "#8EBC66",
+  "#E59637",
+  "#AABD52",
+  "#DF4327",
+  "#C4B945",
+  "#75B681",
+];
+const LEFT = 36;
+const RIGHT = 12;
+const TOP = 8;
+const AXIS = 18;
+const GENE_TRACK = 22;
+const NAV_TRACK = 26;
+const GAP = 6;
+const BAR_COLOR = "#333";
+const SELECTED_COLOR = "red";
+/** Bấm cách thanh gần nhất không quá chừng này (px) thì coi là bấm trúng thanh đó. */
+const REACH = 6;
+
+type Hover =
+  | { kind: "bar"; position: number; value: number; x: number; y: number }
+  | { kind: "gene"; name: string; x: number; y: number };
 
 export function EntropyPanel(props: Props) {
   const t = useT();
@@ -37,29 +72,81 @@ export function EntropyPanel(props: Props) {
   const id = useId();
   const [mode, setMode] = useState<EntropyMode>("entropy");
   const [typed, setTyped] = useState("");
-  const { entropy, gene, length, zoom } = props;
-  const from = zoom ? Math.max(1, zoom[0]) : 1;
-  const to = zoom ? Math.min(length, zoom[1]) : length;
+  const [hover, setHover] = useState<Hover | null>(null);
+  const [dragging, setDragging] = useState<[number, number] | null>(null);
+  const drag = useRef<BrushDrag | null>(null);
+  const [chartRef, size] = useSize<HTMLDivElement>();
+  const { data, gene, length, zoom, annotations } = props;
+  const genome = gene === "nuc";
+  const range = dragging ?? zoom;
+  const from = range ? Math.max(1, range[0]) : 1;
+  const to = range ? Math.min(length, range[1]) : length;
   const span = Math.max(1, to - from + 1);
-  const data = entropy?.get(gene) ?? null;
   const bars = useMemo(() => (data ? entropyBars(data, mode, from, to) : []), [data, mode, from, to]);
   const highest = bars.reduce((most, bar) => Math.max(most, bar.value), 0) || 1;
-  const x = (position: number) => ((position - from) / span) * WIDTH;
-  const barWidth = Math.max(1.5, WIDTH / span);
+  const selected = new Set(props.selected);
+  const cds = Object.entries(annotations).filter(([name]) => name !== "nuc");
+  const colorOf = (name: string) =>
+    GENE_COLORS[
+      Math.max(
+        0,
+        cds.findIndex(([one]) => one === name),
+      ) % GENE_COLORS.length
+    ];
 
-  const pick = (event: MouseEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const at = ((event.clientX - box.left) / box.width) * WIDTH;
-    let best: number | null = null;
+  const width = Math.max(size.width, LEFT + RIGHT + 60);
+  const height = Math.max(size.height, 140);
+  const plotWidth = width - LEFT - RIGHT;
+  const barsBottom = height - NAV_TRACK - GENE_TRACK - AXIS - GAP * 2;
+  const geneTop = barsBottom + AXIS;
+  const navTop = geneTop + GENE_TRACK + GAP;
+  const x = (position: number) => LEFT + ((position - from) / span) * plotWidth;
+  const navX = (position: number) => LEFT + ((position - 1) / Math.max(1, length)) * plotWidth;
+  const fromNavX = (px: number) => 1 + ((px - LEFT) / plotWidth) * length;
+  const y = (value: number) => barsBottom - (value / highest) * (barsBottom - TOP);
+  const barWidth = Math.max(1.5, (plotWidth / span) * 0.9);
+
+  const nearestBar = (clientX: number, box: DOMRect) => {
+    const at = clientX - box.left;
+    let best: (typeof bars)[number] | null = null;
     let distance = REACH;
     for (const bar of bars) {
-      const gap = Math.abs(x(bar.position) + barWidth / 2 - at);
+      const gap = Math.abs(x(bar.position) - at);
       if (gap <= distance) {
         distance = gap;
-        best = bar.position;
+        best = bar;
       }
     }
-    if (best !== null) props.onPick(best);
+    return best;
+  };
+
+  const onBarsMove = (event: MouseEvent<SVGGElement>) => {
+    const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    const bar = nearestBar(event.clientX, box);
+    setHover(bar ? { kind: "bar", ...bar, x: x(bar.position), y: y(bar.value) } : null);
+  };
+
+  const onBarsClick = (event: MouseEvent<SVGGElement>) => {
+    const bar = nearestBar(event.clientX, event.currentTarget.ownerSVGElement!.getBoundingClientRect());
+    if (bar) props.onPick(bar.position, event.shiftKey);
+  };
+
+  const navAt = (event: PointerEvent<SVGRectElement>) =>
+    fromNavX(event.clientX - event.currentTarget.ownerSVGElement!.getBoundingClientRect().left);
+  const onNavDown = (event: PointerEvent<SVGRectElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = brushStart(zoom, navAt(event), (length / plotWidth) * 4);
+    setDragging(brushMove(drag.current, navAt(event), length));
+  };
+  const onNavMove = (event: PointerEvent<SVGRectElement>) => {
+    if (drag.current) setDragging(brushMove(drag.current, navAt(event), length));
+  };
+  const onNavUp = (event: PointerEvent<SVGRectElement>) => {
+    if (!drag.current) return;
+    const next = brushMove(drag.current, navAt(event), length);
+    drag.current = null;
+    setDragging(null);
+    props.onZoom(next[0] <= 1 && next[1] >= length ? null : next);
   };
 
   const setEnd = (end: 0 | 1, text: string) => {
@@ -71,7 +158,111 @@ export function EntropyPanel(props: Props) {
     }
   };
 
-  const body = () => {
+  const valueText = (value: number) =>
+    mode === "entropy" ? formatNumber(lang, Number(value.toFixed(3))) : String(value);
+  const tooltip = () => {
+    if (!hover) return null;
+    const right = hover.x > width * 0.7;
+    const style = {
+      [right ? "right" : "left"]: right ? width - hover.x + 10 : hover.x + 10,
+      top: Math.min(hover.y, height - 120),
+    };
+    if (hover.kind === "gene") {
+      const span = annotations[hover.name];
+      return (
+        <div className="entropy__tooltip" style={style}>
+          <p>
+            <strong>{hover.name}</strong>
+          </p>
+          <p>{t("entropyTipGene", { start: span.start, end: span.end, length: span.end - span.start + 1 })}</p>
+          <p>{t("entropyTipGeneClick")}</p>
+        </div>
+      );
+    }
+    const position = hover.position;
+    const overlapping = genome ? cds.filter(([, one]) => position >= one.start && position <= one.end) : [];
+    const span = annotations[gene];
+    return (
+      <div className="entropy__tooltip" style={style}>
+        <p>
+          <strong>
+            {genome ? t("entropyTipNucleotide", { position }) : t("entropyTipCodon", { codon: position, gene })}
+          </strong>
+        </p>
+        {overlapping.map(([name, one]) => {
+          const nt = one.strand === "-" ? one.end - position + 1 : position - one.start + 1;
+          return <p key={name}>{t("entropyTipInGene", { gene: name, nt, codon: Math.ceil(nt / 3) })}</p>;
+        })}
+        {!genome && span && (
+          <p>
+            {t("entropyTipNucleotides", {
+              from: span.start + (position - 1) * 3,
+              to: span.start + (position - 1) * 3 + 2,
+            })}
+          </p>
+        )}
+        <p>
+          {t(mode === "entropy" ? "entropyBarEntropy" : "entropyBarEvents", {
+            position,
+            value: valueText(hover.value),
+          })}
+        </p>
+        <p>{t("entropyTipClick")}</p>
+      </div>
+    );
+  };
+
+  const geneTrack = () => {
+    if (genome) {
+      return cds
+        .filter(([, one]) => one.end >= from && one.start <= to)
+        .map(([name, one]) => {
+          const left = Math.max(LEFT, x(one.start));
+          const right = Math.min(LEFT + plotWidth, x(one.end));
+          return (
+            <g
+              key={name}
+              className="entropy__cds"
+              data-gene={name}
+              role="button"
+              aria-label={t("entropyGeneButton", { gene: name })}
+              onClick={() => props.onGene(name)}
+              onMouseEnter={() => setHover({ kind: "gene", name, x: (left + right) / 2, y: geneTop })}
+              onMouseLeave={() => setHover(null)}
+            >
+              <rect
+                x={left}
+                y={geneTop}
+                width={Math.max(1, right - left)}
+                height={GENE_TRACK - 4}
+                fill={colorOf(name)}
+                opacity={0.85}
+              />
+              {right - left > name.length * 8 + 6 && (
+                <text
+                  x={(left + right) / 2}
+                  y={geneTop + (GENE_TRACK - 4) / 2}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {name}
+                </text>
+              )}
+            </g>
+          );
+        });
+    }
+    return (
+      <g className="entropy__cds entropy__cds--whole" data-gene={gene}>
+        <rect x={LEFT} y={geneTop} width={plotWidth} height={GENE_TRACK - 4} fill={colorOf(gene)} />
+        <text x={LEFT + plotWidth / 2} y={geneTop + (GENE_TRACK - 4) / 2} textAnchor="middle" dominantBaseline="middle">
+          {gene}
+        </text>
+      </g>
+    );
+  };
+
+  const chart = () => {
     if (props.failed) {
       return (
         <div className="notice" role="alert">
@@ -82,113 +273,187 @@ export function EntropyPanel(props: Props) {
         </div>
       );
     }
-    if (!entropy) return <p className="hint">{t("loading")}</p>;
+    if (!data) return <p className="hint">{t("loading")}</p>;
+    const brushFrom = navX(range ? range[0] : 1);
+    const brushTo = navX(range ? range[1] : length);
     return (
-      <>
-        <svg
-          className="entropy__chart"
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          preserveAspectRatio="none"
-          role="img"
-          aria-label={t("entropyChart", { gene, from, to, count: bars.length })}
-          onClick={pick}
-        >
+      <svg
+        className="entropy__chart"
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={t("entropyChart", { gene, from, to, count: bars.length })}
+      >
+        {niceTicks(0, highest, 4).map((value) => (
+          <g key={value} className="entropy__tick">
+            <line x1={LEFT} x2={LEFT + plotWidth} y1={y(value)} y2={y(value)} />
+            <text x={LEFT - 4} y={y(value)} textAnchor="end" dominantBaseline="middle">
+              {mode === "entropy" ? formatNumber(lang, Number(value.toFixed(2))) : value}
+            </text>
+          </g>
+        ))}
+        {/* Rê và bấm tìm thanh gần nhất, như Auspice; lớp trong suốt nằm dưới các thanh để bắt chỗ trống giữa chúng. */}
+        <g className="entropy__bars" onMouseMove={onBarsMove} onMouseLeave={() => setHover(null)} onClick={onBarsClick}>
+          <rect
+            className="entropy__hit"
+            x={LEFT}
+            y={TOP}
+            width={plotWidth}
+            height={barsBottom - TOP}
+            fill="transparent"
+          />
           {bars.map((bar) => (
             <rect
               key={bar.position}
               data-position={bar.position}
-              className={bar.position === props.selected ? "entropy__bar is-selected" : "entropy__bar"}
-              x={x(bar.position)}
+              data-value={mode === "entropy" ? Number(bar.value.toFixed(4)) : bar.value}
+              className={selected.has(bar.position) ? "entropy__bar is-selected" : "entropy__bar"}
+              x={x(bar.position) - barWidth / 2}
               width={barWidth}
-              y={HEIGHT - (bar.value / highest) * HEIGHT}
-              height={Math.max(1, (bar.value / highest) * HEIGHT)}
-            >
-              <title>
-                {t(mode === "entropy" ? "entropyBarEntropy" : "entropyBarEvents", {
-                  position: bar.position,
-                  value: mode === "entropy" ? formatNumber(lang, Number(bar.value.toFixed(3))) : bar.value,
-                })}
-              </title>
-            </rect>
+              y={y(bar.value)}
+              height={Math.max(1, barsBottom - y(bar.value))}
+              fill={selected.has(bar.position) ? SELECTED_COLOR : BAR_COLOR}
+            />
           ))}
-        </svg>
-        <div className="entropy__axis">
-          <span>{formatNumber(lang, from)}</span>
-          <span>{formatNumber(lang, to)}</span>
-        </div>
-      </>
+        </g>
+        {niceTicks(from, to, 6)
+          .filter((value) => Number.isInteger(value) && value >= from && value <= to)
+          .map((value) => (
+            <text key={value} className="entropy__axis-label" x={x(value)} y={barsBottom + 13} textAnchor="middle">
+              {formatNumber(lang, value)}
+            </text>
+          ))}
+        {geneTrack()}
+        <g className="entropy__navigation">
+          <rect className="entropy__nav-line" x={LEFT} y={navTop + NAV_TRACK / 2 - 1} width={plotWidth} height={2} />
+          {genome &&
+            cds.map(([name, one]) => (
+              <rect
+                key={name}
+                x={navX(one.start)}
+                y={navTop + 6}
+                width={Math.max(1, navX(one.end) - navX(one.start))}
+                height={NAV_TRACK - 12}
+                fill={colorOf(name)}
+                opacity={0.6}
+              />
+            ))}
+          <rect
+            className="entropy__brush"
+            x={brushFrom}
+            y={navTop}
+            width={Math.max(2, brushTo - brushFrom)}
+            height={NAV_TRACK}
+          />
+          <rect
+            className="entropy__nav"
+            x={LEFT}
+            y={navTop}
+            width={plotWidth}
+            height={NAV_TRACK}
+            fill="transparent"
+            onPointerDown={onNavDown}
+            onPointerMove={onNavMove}
+            onPointerUp={onNavUp}
+          />
+        </g>
+      </svg>
     );
   };
 
   return (
-    <section className="entropy" aria-label={t("entropyTitle")}>
-      <h2>{t("entropyTitle")}</h2>
-      <div className="entropy__controls">
-        <label htmlFor={`${id}-gene`}>{t("entropyGene")}</label>
-        <select id={`${id}-gene`} value={gene} onChange={(event) => props.onGene(event.target.value)}>
-          {[...(entropy?.keys() ?? [gene])].map((name) => (
-            <option key={name} value={name}>
-              {name === "nuc" ? t("entropyNucleotides") : name}
-            </option>
+    <section className="entropy" aria-label={t("entropyTitle")} aria-busy={props.pending ? true : undefined}>
+      <header className="entropy__header">
+        <h2>{genome ? t("entropyTitleGenome") : t("entropyTitleGene", { gene })}</h2>
+        <div className="entropy__tabs" role="tablist" aria-label={t("entropyMode")}>
+          {(["entropy", "events"] as const).map((one) => (
+            <button
+              key={one}
+              type="button"
+              role="tab"
+              aria-selected={mode === one}
+              className={mode === one ? "entropy__tab is-active" : "entropy__tab"}
+              onClick={() => setMode(one)}
+            >
+              {t(one === "entropy" ? "entropyByEntropy" : "entropyByEvents")}
+            </button>
           ))}
-        </select>
-      </div>
-      <Choice<EntropyMode>
-        legend={t("entropyMode")}
-        value={mode}
-        options={[
-          ["entropy", t("entropyByEntropy")],
-          ["events", t("entropyByEvents")],
-        ]}
-        onChange={setMode}
-      />
-      {body()}
-      <div className="entropy__zoom">
-        <label>
-          {t("entropyFrom")}
-          <input
-            type="number"
-            min={1}
-            max={length}
-            key={`from-${from}`}
-            defaultValue={from}
-            onBlur={(event) => setEnd(0, event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && setEnd(0, event.currentTarget.value)}
-          />
-        </label>
-        <label>
-          {t("entropyTo")}
-          <input
-            type="number"
-            min={1}
-            max={length}
-            key={`to-${to}`}
-            defaultValue={to}
-            onBlur={(event) => setEnd(1, event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && setEnd(1, event.currentTarget.value)}
-          />
-        </label>
-        {zoom && (
-          <button type="button" onClick={() => props.onZoom(null)}>
-            {t("entropyWholeGene")}
+        </div>
+        <span className="entropy__gene">
+          <label htmlFor={`${id}-gene`}>{t("entropyGene")}</label>
+          <select id={`${id}-gene`} value={gene} onChange={(event) => props.onGene(event.target.value)}>
+            {props.genes.map((name) => (
+              <option key={name} value={name}>
+                {name === "nuc" ? t("entropyNucleotides") : name}
+              </option>
+            ))}
+          </select>
+        </span>
+        {annotations.nuc && (!genome || zoom) && (
+          <button type="button" onClick={() => (genome ? props.onZoom(null) : props.onGene("nuc"))}>
+            {t("entropyWholeGenome")}
           </button>
         )}
+      </header>
+      <div ref={chartRef} className="entropy__plot">
+        {chart()}
+        {tooltip()}
       </div>
-      <form
-        className="entropy__pick"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const position = Number(typed);
-          if (Number.isInteger(position) && position >= 1 && position <= length) props.onPick(position);
-        }}
-      >
-        <label>
-          {t("entropyPosition")}
-          <input type="number" min={1} max={length} value={typed} onChange={(event) => setTyped(event.target.value)} />
-        </label>
-        <button type="submit">{t("entropyColorBy")}</button>
-      </form>
-      <p className="map__note">{t("entropyNote")}</p>
+      <div className="entropy__footer">
+        <div className="entropy__zoom">
+          <label>
+            {t("entropyFrom")}
+            <input
+              type="number"
+              min={1}
+              max={length}
+              key={`from-${from}`}
+              defaultValue={from}
+              onBlur={(event) => setEnd(0, event.target.value)}
+              onKeyDown={(event) => event.key === "Enter" && setEnd(0, event.currentTarget.value)}
+            />
+          </label>
+          <label>
+            {t("entropyTo")}
+            <input
+              type="number"
+              min={1}
+              max={length}
+              key={`to-${to}`}
+              defaultValue={to}
+              onBlur={(event) => setEnd(1, event.target.value)}
+              onKeyDown={(event) => event.key === "Enter" && setEnd(1, event.currentTarget.value)}
+            />
+          </label>
+          {zoom && (
+            <button type="button" onClick={() => props.onZoom(null)}>
+              {t("entropyWholeGene")}
+            </button>
+          )}
+        </div>
+        <form
+          className="entropy__pick"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const position = Number(typed);
+            if (Number.isInteger(position) && position >= 1 && position <= length) props.onPick(position, false);
+          }}
+        >
+          <label>
+            {t("entropyPosition")}
+            <input
+              type="number"
+              min={1}
+              max={length}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </label>
+          <button type="submit">{t("entropyColorBy")}</button>
+        </form>
+      </div>
+      <p className="map__note">{props.overAll ? t("entropyNoteAll") : t("entropyNote")}</p>
     </section>
   );
 }

@@ -92,8 +92,8 @@ function colorBy(context: HoverContext, node: number, tip: number): InfoLine[] {
   if (genotype) {
     const name =
       genotype.gene === "nuc"
-        ? t("hoverGenotypeNt", { position: String(genotype.position) })
-        : t("hoverGenotypeAa", { gene: genotype.gene, position: String(genotype.position) });
+        ? t("hoverGenotypeNt", { position: genotype.positions.join(", ") })
+        : t("hoverGenotypeAa", { gene: genotype.gene, position: genotype.positions.join(", ") });
     return [{ name, value: label }];
   }
   const title = colorTitle ?? colorColumn.key;

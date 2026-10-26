@@ -1,5 +1,6 @@
 import type { MapLevel } from "../map/types";
 import type { AreaFilter } from "../tree/filter";
+import { parseGenotypeKey } from "../tree/genotype";
 import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "./store";
 
@@ -58,6 +59,11 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
 
 const NO_COLOR = "none";
 const KEY = /^[A-Za-z0-9_.-]{1,100}$/;
+
+/** Khoá của một cột, hay khoá kiểu gen nhiều vị trí `gt-E_12,345` (có dấu phẩy; Phase 39). */
+function validKey(text: string): boolean {
+  return KEY.test(text) || (text.length <= 100 && parseGenotypeKey(text) !== null);
+}
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SAMPLE = /^S[0-9]{7,18}$/;
 const POSITION = /^[1-9][0-9]{0,5}$/;
@@ -148,13 +154,13 @@ export function parseViewQuery(query: string): ViewRequest {
     if (key.startsWith("f_")) {
       const column = key.slice(2);
       const values = decodeList(raw);
-      if (KEY.test(column) && values) request.filters.push([column, values]);
+      if (validKey(column) && values) request.filters.push([column, values]);
       continue;
     }
     switch (key) {
       case "c":
         if (value === NO_COLOR) request.colorKey = null;
-        else if (value && KEY.test(value)) request.colorKey = value;
+        else if (value && validKey(value)) request.colorKey = value;
         break;
       case "dmin":
       case "dmax": {

@@ -6,6 +6,7 @@
  * transfer (đổi chủ buffer, không sao chép). Main thread chỉ còn việc vẽ.
  */
 import type { TreeShape } from "../tree/columns";
+import { computeDiversity, prepareDiversity, type PreparedDiversity } from "../tree/diversity";
 import {
   buildTree,
   columnBuffers,
@@ -29,6 +30,10 @@ let manifestUrl = "";
 let manifest: Manifest | null = null;
 /** Bản sao cấu trúc cây giữ lại ở worker, cần để dựng cột theo node sau khi cây đã được chuyển đi. */
 let shape: TreeShape | null = null;
+/** Bản sao mảng cha của cây, để tính đa dạng theo các tip đang hiện (Phase 39). */
+let parent: Int32Array | null = null;
+/** Đột biến đã gom theo gen và vị trí, giữ lại ở worker sau khi đã gửi về main thread. */
+let prepared: Promise<PreparedDiversity> | null = null;
 
 function reply(message: Reply, transfer: Transferable[] = []): void {
   self.postMessage(message, transfer);
@@ -48,6 +53,8 @@ async function open(url: string): Promise<void> {
   const fetched = performance.now();
   const tree = buildTree(file, manifest);
   shape = { nodeCount: tree.nodeCount, tipCount: tree.tipCount, tipNode: tree.tipNode.slice() };
+  parent = tree.parent.slice();
+  prepared = null;
   const milliseconds = { fetch: fetched - started, parse: performance.now() - fetched };
   reply({ type: "tree", tree, milliseconds }, treeBuffers(tree));
 
@@ -66,8 +73,23 @@ async function column(key: string): Promise<void> {
 }
 
 async function mutations(): Promise<void> {
-  if (!manifest || !shape) throw new Error("No dataset is open");
-  reply({ type: "mutations", mutations: await loadMutations(fetchJson, manifestUrl, manifest, shape.nodeCount) });
+  if (!manifest || !shape || !parent) throw new Error("No dataset is open");
+  const { tipNode } = shape;
+  const tree = parent;
+  const loading = loadMutations(fetchJson, manifestUrl, manifest, shape.nodeCount);
+  prepared = loading.then((loaded) => prepareDiversity(loaded, tree, tipNode));
+  // Một lần tải hỏng không giữ chỗ: lần yêu cầu đa dạng sau tải lại.
+  prepared.catch(() => (prepared = null));
+  reply({ type: "mutations", mutations: await loading });
+}
+
+async function diversity(id: number, gene: string, tipVisible: Uint8Array): Promise<void> {
+  if (!prepared) await mutations();
+  const result = computeDiversity(await prepared!, gene, tipVisible);
+  reply(
+    { type: "diversity", id, gene, diversity: result },
+    result ? [result.positions.buffer, result.entropy.buffer, result.events.buffer] : [],
+  );
 }
 
 async function frequencies(): Promise<void> {
@@ -91,6 +113,10 @@ self.onmessage = (event: MessageEvent<Request>) => {
     frequencies().catch((error) => reply({ type: "error", about: "frequencies", message: text(error) }));
   } else if (request.type === "entropy") {
     entropy().catch((error) => reply({ type: "error", about: "entropy", message: text(error) }));
+  } else if (request.type === "diversity") {
+    diversity(request.id, request.gene, request.tipVisible).catch((error) =>
+      reply({ type: "error", about: "diversity", message: text(error) }),
+    );
   } else {
     column(request.key).catch((error) =>
       reply({ type: "error", about: "column", key: request.key, message: text(error) }),

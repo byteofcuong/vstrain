@@ -181,7 +181,7 @@ export function Sidebar({
           <option value={NUM_DATE}>{t("dateColoring")}</option>
           {genotype && (
             <option value={ui.colorKey!}>
-              {t("genotypeAt", { gene: genotype.gene, position: genotype.position })}
+              {t("genotypeAt", { gene: genotype.gene, position: genotype.positions.join(", ") })}
             </option>
           )}
         </select>
@@ -349,6 +349,17 @@ export function Sidebar({
           ]}
           onChange={(value) => ui.setFrequenciesOpen(value === "shown")}
         />
+        {ui.frequenciesOpen && (
+          <Choice<"on" | "off">
+            legend={t("frequencyNormalize")}
+            value={ui.frequencyNormalized ? "on" : "off"}
+            options={[
+              ["on", t("frequencyNormalizeOn")],
+              ["off", t("frequencyNormalizeOff")],
+            ]}
+            onChange={(value) => ui.setFrequencyNormalized(value === "on")}
+          />
+        )}
         <Choice<"shown" | "hidden">
           legend={t("entropy")}
           value={ui.entropyOpen ? "shown" : "hidden"}
