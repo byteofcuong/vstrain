@@ -13,7 +13,12 @@ export interface ColumnFile {
   colors?: Record<string, string>;
   /** Trait suy luận (cột theo node): xác suất của giá trị được gán ở mỗi node, `null` khi không có. */
   confidence?: (number | null)[];
+  /** Trait suy luận: tối đa bốn cặp `[giá trị, xác suất]` có xác suất cao nhất ở mỗi node, `null` khi không có. */
+  alternatives?: ([string, number][] | null)[];
 }
+
+/** Một cặp giá trị và xác suất của nó. */
+export type Likelihood = readonly [string, number];
 
 /** Một thuộc tính của tip: mỗi tip một mã, mã là chỉ số trong `values`, -1 là không có giá trị. */
 export interface Column {
@@ -33,7 +38,12 @@ export interface Column {
   missing: number;
   /** Độ tin cậy theo node (NaN khi không có); `null` với cột không phải trait suy luận. */
   confidence: Float32Array | null;
+  /** Các giá trị có xác suất cao nhất theo node (như `hover.js` của Auspice); `null` với cột không có. */
+  alternatives: (readonly Likelihood[] | null)[] | null;
 }
+
+/** Số giá trị Auspice liệt kê khi rê chuột vào node có trait suy luận. */
+const MOST_ALTERNATIVES = 4;
 
 export class ColumnFormatError extends Error {}
 
@@ -92,6 +102,8 @@ export function parseColumn(file: ColumnFile, tree: TreeShape): Column {
     }
   }
 
+  const alternatives = readAlternatives(file, codes.length);
+
   const counts = new Int32Array(valueCount);
   let missing = 0;
   for (let k = 0; k < tipCodes.length; k++) {
@@ -109,7 +121,48 @@ export function parseColumn(file: ColumnFile, tree: TreeShape): Column {
     counts,
     missing,
     confidence,
+    alternatives,
   };
+}
+
+function readAlternatives(file: ColumnFile, length: number): (readonly Likelihood[] | null)[] | null {
+  if (file.alternatives === undefined) return null;
+  if (!Array.isArray(file.alternatives) || file.alternatives.length !== length) {
+    throw new ColumnFormatError(`Column ${file.key} must have ${length} lists of likeliest values`);
+  }
+  return file.alternatives.map((entry) => {
+    if (entry === null) return null;
+    const valid =
+      Array.isArray(entry) &&
+      entry.length <= MOST_ALTERNATIVES &&
+      entry.every(
+        (pair) =>
+          Array.isArray(pair) &&
+          pair.length === 2 &&
+          typeof pair[0] === "string" &&
+          typeof pair[1] === "number" &&
+          pair[1] >= 0 &&
+          pair[1] <= 1,
+      );
+    if (!valid)
+      throw new ColumnFormatError(`Column ${file.key} has a list of likeliest values that is not well formed`);
+    return entry.map(([value, probability]) => [value, probability] as const);
+  });
+}
+
+/**
+ * Các giá trị có xác suất cao nhất của một node, theo tên hiển thị, để liệt kê khi rê chuột (như `hover.js`); `null`
+ * khi không liệt kê: cột không có, node không có, hay tip chỉ có một giá trị với xác suất trên 0,99 (trạng thái đã biết,
+ * không phải suy luận).
+ */
+export function confidenceList(column: Column, node: number, isTip: boolean): Likelihood[] | null {
+  const list = column.alternatives?.[node];
+  if (!list || list.length === 0) return null;
+  if (isTip && list.length === 1 && list[0][1] > 0.99) return null;
+  return list.map(([value, probability]) => {
+    const code = column.values.indexOf(value);
+    return [code >= 0 ? column.labels[code] : value, probability] as const;
+  });
 }
 
 /**
@@ -137,5 +190,6 @@ export function columnFromValues(key: string, texts: readonly (string | null)[])
     counts,
     missing,
     confidence: null,
+    alternatives: null,
   };
 }

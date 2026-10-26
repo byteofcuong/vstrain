@@ -4,7 +4,7 @@ import type { TipInfo } from "../data/load";
 import { useT, useUi } from "../state/store";
 import { computeGuides } from "../tree/axis";
 import { UNKNOWN_COLOR, type Coloring } from "../tree/colors";
-import type { Column } from "../tree/columns";
+import { confidenceList, type Column, type Likelihood } from "../tree/columns";
 import { isoDate } from "../tree/dates";
 import {
   AXIS_BAND,
@@ -128,6 +128,11 @@ function countBelow(tree: Tree, tipVisible: Uint8Array, node: number, end: numbe
 }
 
 /** Độ phân kỳ (số thay thế mỗi vị trí) với ba chữ số có nghĩa. */
+/** Như Auspice: "Việt Nam (81%), Lào (12%)", phần trăm làm tròn tới số nguyên. */
+function likelihoodText(list: readonly Likelihood[]): string {
+  return list.map(([value, probability]) => `${value} (${(100 * probability).toFixed(0)}%)`).join(", ");
+}
+
 function formatDivergence(value: number): string {
   return Number(value.toPrecision(3)).toString();
 }
@@ -810,7 +815,13 @@ export function TreeCanvas({
         rows.push({ text: t("divergenceValue", { value: formatDivergence(tree.div[node]) }) });
       if (colorColumn?.nodeCodes) {
         const code = colorColumn.nodeCodes[node];
-        if (code >= 0) {
+        const listed = confidenceList(colorColumn, node, false);
+        if (listed) {
+          rows.push({
+            text: `${t("confidenceOf", { title: colorTitle ?? colorColumn.key })}: ${likelihoodText(listed)}`,
+            swatch: coloring && code >= 0 ? coloring.colors[coloring.slotOfValue[code]] : null,
+          });
+        } else if (code >= 0) {
           const label = colorColumn.labels[code];
           const confidence = colorColumn.confidence?.[node] ?? NaN;
           rows.push({
@@ -850,8 +861,11 @@ export function TreeCanvas({
     const shownDate = tips?.collectionDate[hover.tip] ?? (Number.isNaN(date) ? null : isoDate(date));
     const rows: TooltipRow[] = shownDate ? [{ text: shownDate }] : [];
     if (colorColumn) {
+      const listed = confidenceList(colorColumn, node, true);
       rows.push({
-        text: `${colorTitle}: ${code >= 0 ? colorColumn.labels[code] : t("missingValue")}`,
+        text: listed
+          ? `${t("confidenceOf", { title: colorTitle ?? colorColumn.key })}: ${likelihoodText(listed)}`
+          : `${colorTitle}: ${code >= 0 ? colorColumn.labels[code] : t("missingValue")}`,
         swatch: coloring && code >= 0 ? coloring.colors[coloring.slotOfValue[code]] : null,
       });
     }

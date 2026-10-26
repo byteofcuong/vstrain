@@ -14,6 +14,7 @@ import { Choice } from "./Choice";
 import { Byline, Credits, DatasetPicker, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
 import { Legend, TemporalLegend } from "./Legend";
+import { parseGenotypeKey } from "../tree/genotype";
 import { NUM_DATE, type TemporalColoring } from "../tree/temporal";
 import { Search } from "./Search";
 
@@ -65,6 +66,7 @@ export function Sidebar({
   const t = useT();
   const lang = useUi((state) => state.lang);
   const ui = useUi();
+  const genotype = ui.colorKey ? parseGenotypeKey(ui.colorKey) : null;
   const colorId = useId();
   const tipLabelId = useId();
   const fromId = useId();
@@ -171,6 +173,11 @@ export function Sidebar({
             </option>
           ))}
           <option value={NUM_DATE}>{t("dateColoring")}</option>
+          {genotype && (
+            <option value={ui.colorKey!}>
+              {t("genotypeAt", { gene: genotype.gene, position: genotype.position })}
+            </option>
+          )}
         </select>
         {colorError && (
           <div className="notice" role="alert">
@@ -325,6 +332,15 @@ export function Sidebar({
             ["hidden", t("mapHidden")],
           ]}
           onChange={(value) => ui.setFrequenciesOpen(value === "shown")}
+        />
+        <Choice<"shown" | "hidden">
+          legend={t("entropy")}
+          value={ui.entropyOpen ? "shown" : "hidden"}
+          options={[
+            ["shown", t("mapShown")],
+            ["hidden", t("mapHidden")],
+          ]}
+          onChange={(value) => ui.setEntropyOpen(value === "shown")}
         />
       </section>
       <Credits authors={tips?.authors ?? null} />

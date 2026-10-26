@@ -352,6 +352,44 @@ def test_the_confidence_is_that_of_the_assigned_value_even_when_another_is_more_
     assert country["confidence"] == [0.4, None, None]
 
 
+def test_the_four_likeliest_valid_values_of_an_inferred_trait_are_kept_as_auspice_lists_them():
+    # Như `hover.js`: bỏ giá trị không hợp lệ, xếp xác suất giảm dần, giữ tối đa bốn.
+    confidence = {
+        "Laos": 0.05,
+        "?": 0.3,
+        "Vietnam": 0.4,
+        "China": 0.1,
+        "Thailand": 0.1,
+        "unknown": 0.02,
+        "Cambodia": 0.03,
+    }
+    auspice = {
+        "meta": {"colorings": [{"key": "country", "type": "categorical", "title": "Country"}]},
+        "tree": {
+            "name": "root",
+            "node_attrs": {"country": {"value": "Vietnam", "confidence": confidence, "entropy": 1.5}},
+            "children": [
+                {"name": "A", "node_attrs": {"country": {"value": "Laos", "confidence": {"Laos": 1.0}}}},
+                {"name": "B", "node_attrs": {"country": {"value": "Laos"}}},
+            ],
+        },
+    }
+
+    (country,), _ = coloring_columns(auspice)
+
+    assert country["alternatives"] == [
+        [["Vietnam", 0.4], ["China", 0.1], ["Thailand", 0.1], ["Laos", 0.05]],
+        [["Laos", 1.0]],
+        None,
+    ]
+
+
+def test_a_tip_column_has_no_alternatives():
+    lineage = column(coloring_columns(rich_tree(TIPS))[0], "major_lineage")
+
+    assert "alternatives" not in lineage
+
+
 def test_the_genotype_column_comes_first_wherever_the_workflow_lists_it():
     # Workflow dengue liệt kê `clade_membership` sau cùng; viewer tô màu theo genotype mặc định.
     auspice = rich_tree(TIPS)

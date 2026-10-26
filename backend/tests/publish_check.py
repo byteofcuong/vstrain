@@ -67,6 +67,10 @@ def _states(order: list[tuple[dict, int]], gene: str) -> tuple[list[dict[int, st
     return tips, ancestral, events
 
 
+# Giá trị Auspice coi là không hợp lệ (`invalidStrings` của `auspice/src/util/globals.js`).
+INVALID_VALUES = frozenset({"unknown", "?", "nan", "na", "n/a", "", "unassigned"})
+
+
 def check_publication(folder: Path, frequencies_source: Path | None = None) -> dict[str, int]:
     auspice = json.loads((folder / "auspice.json").read_text(encoding="utf-8"))
     manifest = _read(folder, "manifest.json")
@@ -138,6 +142,18 @@ def check_publication(folder: Path, frequencies_source: Path | None = None) -> d
                 expected = confidence.get(attr.get("value"), 0.0) if isinstance(confidence, dict) else None
                 assert _close(content["confidence"][position], expected, TOLERANCE["confidence"]), (key, position)
                 assert _close(content["entropy"][position], attr.get("entropy"), TOLERANCE["entropy"]), (key, position)
+            if "alternatives" in content:
+                confidence = attr.get("confidence")
+                got = content["alternatives"][position]
+                if not isinstance(confidence, dict):
+                    assert got is None, (key, position)
+                else:
+                    # Như `hover.js`: bốn giá trị hợp lệ có xác suất cao nhất, giảm dần.
+                    valid = [(str(v), p) for v, p in confidence.items() if str(v).lower() not in INVALID_VALUES]
+                    expected = sorted(valid, key=lambda item: (-item[1], item[0]))[:4]
+                    assert [value for value, _ in got] == [value for value, _ in expected], (key, position)
+                    for (_, value), (_, wanted) in zip(got, expected, strict=True):
+                        assert _close(value, wanted, TOLERANCE["confidence"]), (key, position)
             count("trait values")
 
     # Tần suất.

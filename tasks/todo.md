@@ -750,6 +750,20 @@ Không sửa mã. Script và số đo nằm ngoài repo (`do-dac/scripts/p20-spi
 
 **Điều cần biết:** hash đầu vào gồm hash của file cấu hình mầm bệnh, nên thêm một dòng vào file dengue là dựng lại cả mười cây (đã gặp, đã chặn bằng test ghim hash). Nạp SARS-CoV-2 cần khoảng 2,3 GB tải và 15 phút mỗi tuần; job dựng cây SARS-CoV-2 cần mạng. Sau khi cập nhật lên phase này, chạy `python -m app.cli republish` để bản publish cũ có kho workflow. E2e không được viết cứng giá trị của dữ liệu: lịch dựng lại cây khi GenBank có dữ liệu mới.
 
+## Phase 29b: viewer việc 4–6 (du nhập, theo dõi đột biến, mẫu của tôi)
+
+Đặc tả: `specs/SPEC-viewer-du-nhap-dot-bien.md`; dòng V4.1, V5.1, V6.2 của `specs/SPEC-parity.md`. Không thêm dependency, không migration; định dạng publish vẫn là 2 (chỉ thêm trường).
+
+- [x] T29b.1 Bản publish: cột trait suy luận thêm `alternatives` (tối đa 4 giá trị hợp lệ có xác suất cao nhất mỗi node, như `hover.js`). Kiểm chứng: `tests/test_columnar.py`, `tests/publish_check.py`
+- [x] T29b.2 Tooltip nhánh và tip liệt kê các giá trị đó kèm phần trăm khi tô theo trait suy luận. Kiểm chứng: `src/tree/columns.test.ts`, `e2e/introduction.spec.ts`
+- [x] T29b.3 Panel "Đa dạng theo vị trí": chọn gen, entropy hay số sự kiện, phóng theo khoảng vị trí; bấm thanh tô cây theo kiểu gen (`c=gt-<gen>_<vị trí>`), legend là các allele, lọc theo allele. Kiểm chứng: `src/tree/{entropy,genotype}.test.ts`, `e2e/entropy.spec.ts`
+- [x] T29b.4 URL: `d=…,entropy`, `gmin`, `gmax`, `f_gt-…`; khoá kiểu gen sai về cách tô mặc định. Kiểm chứng: `src/state/view.test.ts`, `e2e/entropy.spec.ts`
+- [x] T29b.5 "Mẫu của tôi" → tip trên cây chính thức. Kiểm chứng: `e2e/mine.spec.ts`
+
+**Kiểm chứng (2026-10-26, mã cuối):** backend `pytest` trong image api → 1.157 passed, 15 skipped; trong image worker → 1.172 passed; `ruff` sạch. Frontend: `npx vitest run` → 456 passed; `typecheck`, `lint` sạch; `npm run e2e` → 79 passed; `npm run build && npm run e2e:web` → 87 passed. Mutation check: 17 chỗ sửa thử, tất cả bị bắt (1 sống ở lượt đầu, đã thêm test). Ảnh 1280/390 px: `do-dac/results/P29-mam-benh/anh-viewer-4-6/`.
+
+**Điều cần biết:** cột bên phải chỉ rộng khi có panel lớn (bản đồ, tần suất, đa dạng); quên thêm panel mới vào quy tắc `.context:not(:has(…))` thì panel bị ép hẹp (đã gặp, ảnh chụp bắt được). Bản publish cũ không có `alternatives`; publish lại để có (đã chạy, job 491–502).
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

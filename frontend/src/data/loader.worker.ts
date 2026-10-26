@@ -12,6 +12,7 @@ import {
   fetchJson,
   fileUrl,
   loadColumn,
+  loadEntropy,
   loadFrequencies,
   loadManifest,
   loadMeta,
@@ -75,6 +76,11 @@ async function frequencies(): Promise<void> {
   reply({ type: "frequencies", frequencies: loaded }, loaded ? [loaded.pivots.buffer, loaded.values.buffer] : []);
 }
 
+async function entropy(): Promise<void> {
+  if (!manifest) throw new Error("No dataset is open");
+  reply({ type: "entropy", entropy: await loadEntropy(fetchJson, manifestUrl, manifest) });
+}
+
 self.onmessage = (event: MessageEvent<Request>) => {
   const request = event.data;
   if (request.type === "open") {
@@ -83,6 +89,8 @@ self.onmessage = (event: MessageEvent<Request>) => {
     mutations().catch((error) => reply({ type: "error", about: "mutations", message: text(error) }));
   } else if (request.type === "frequencies") {
     frequencies().catch((error) => reply({ type: "error", about: "frequencies", message: text(error) }));
+  } else if (request.type === "entropy") {
+    entropy().catch((error) => reply({ type: "error", about: "entropy", message: text(error) }));
   } else {
     column(request.key).catch((error) =>
       reply({ type: "error", about: "column", key: request.key, message: text(error) }),

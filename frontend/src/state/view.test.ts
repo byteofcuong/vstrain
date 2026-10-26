@@ -79,6 +79,7 @@ describe("parseViewQuery", () => {
       showConfidence: true,
       mapOpen: false,
       frequenciesOpen: true,
+      entropyOpen: false,
       clade: "DENV1/III",
       selected: "S0000042",
       area: { level: "vn34", codes: ["79"] },
@@ -94,7 +95,13 @@ describe("parseViewQuery", () => {
       "c=&f_=x&f_country=&dmin=2015-13-01&dmax=hôm-qua&l=unrooted&m=clock&branchLabel=all&d=tree,globe" +
         "&label=lineage:X&s=../etc&area=planet:x&area2=1&tl=&%E0%A4%A=1&c2=country",
     );
-    expect(parsed).toEqual({ filters: [], showConfidence: false, mapOpen: false, frequenciesOpen: false });
+    expect(parsed).toEqual({
+      filters: [],
+      showConfidence: false,
+      mapOpen: false,
+      frequenciesOpen: false,
+      entropyOpen: false,
+    });
   });
 
   it("tham số lặp lại thì lấy lần đầu", () => {
@@ -104,4 +111,26 @@ describe("parseViewQuery", () => {
   it("c=none là không tô màu", () => {
     expect(parseViewQuery("c=none").colorKey).toBeNull();
   });
+
+  it("panel entropy, khoảng vị trí đang phóng (gmin, gmax) và tô theo kiểu gen đi và về qua URL", () => {
+    const query = viewQuery(view({ colorKey: "gt-E_123", entropyOpen: true, entropyZoom: [100, 200] }), "clade");
+
+    expect(query).toBe("c=gt-E_123&d=tree,map,entropy&gmin=100&gmax=200");
+    expect(parseViewQuery(query)).toEqual({
+      colorKey: "gt-E_123",
+      filters: [],
+      showConfidence: false,
+      mapOpen: true,
+      frequenciesOpen: false,
+      entropyOpen: true,
+      entropyZoom: [100, 200],
+    });
+  });
+
+  it.each(["gmin=5", "gmax=9", "gmin=5&gmax=3", "gmin=0&gmax=3", "gmin=a&gmax=9", "gmin=1.5&gmax=9"])(
+    "bỏ khoảng phóng hỏng: %s",
+    (query) => {
+      expect(parseViewQuery(query).entropyZoom).toBeUndefined();
+    },
+  );
 });

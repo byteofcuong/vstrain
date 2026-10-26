@@ -1,4 +1,5 @@
 import { parseColumn, type Column, type ColumnFile, type TreeShape } from "../tree/columns";
+import { parseEntropy, type Entropy, type EntropyFile } from "../tree/entropy";
 import { parseFrequencies, type Frequencies, type FrequencyFile } from "../tree/frequencies";
 import { parseMutations, type MutationFile, type Mutations } from "../tree/mutations";
 import { parseTree, type Tree, type TreeFile } from "../tree/parse";
@@ -145,6 +146,12 @@ export async function loadFrequencies(
   if (!entry) return null;
   const file = (await get(fileUrl(manifestUrl, entry.path))) as FrequencyFile;
   return parseFrequencies(file, tipCount);
+}
+
+/** Đa dạng theo vị trí (`entropy.json`), tải khi panel entropy mở lần đầu. */
+export async function loadEntropy(get: FetchJson, manifestUrl: string, manifest: Manifest): Promise<Entropy> {
+  const file = (await get(fileUrl(manifestUrl, manifest.files.entropy.path))) as EntropyFile;
+  return parseEntropy(file);
 }
 
 /** Phần của `meta.json` mà khung trang hiện (byline, footer, banner). */

@@ -23,6 +23,10 @@ export interface ViewState {
   showConfidence: boolean;
   mapOpen: boolean;
   frequenciesOpen: boolean;
+  /** Panel entropy (`d=…,entropy`). */
+  entropyOpen: boolean;
+  /** Khoảng vị trí đang phóng của panel entropy (`gmin`, `gmax`), đếm từ 1; `null` là cả gen. */
+  entropyZoom: [number, number] | null;
   /** Nhãn clade đang phóng vào. */
   clade: string | null;
   /** Mã nội bộ của tip đang chọn. */
@@ -45,6 +49,8 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   showConfidence: false,
   mapOpen: true,
   frequenciesOpen: false,
+  entropyOpen: false,
+  entropyZoom: null,
   clade: null,
   selected: null,
   area: null,
@@ -54,6 +60,7 @@ const NO_COLOR = "none";
 const KEY = /^[A-Za-z0-9_.-]{1,100}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SAMPLE = /^S[0-9]{7,18}$/;
+const POSITION = /^[1-9][0-9]{0,5}$/;
 const LEVELS: readonly MapLevel[] = ["macro", "region", "vn63", "vn34"];
 const LAYOUTS: Record<string, Layout> = { rect: "rect", radial: "radial" };
 const AXES: Record<string, Axis> = { num_date: "time", div: "div" };
@@ -79,10 +86,20 @@ export function viewQuery(state: ViewState, defaultColor: string | null): string
   if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
   if (state.tipLabel !== DEFAULT_VIEW.tipLabel) parts.push(`tl=${encode(state.tipLabel)}`);
   if (state.showConfidence) parts.push("ci");
-  if (state.mapOpen !== DEFAULT_VIEW.mapOpen || state.frequenciesOpen !== DEFAULT_VIEW.frequenciesOpen) {
-    const panels = ["tree", ...(state.mapOpen ? ["map"] : []), ...(state.frequenciesOpen ? ["frequencies"] : [])];
+  if (
+    state.mapOpen !== DEFAULT_VIEW.mapOpen ||
+    state.frequenciesOpen !== DEFAULT_VIEW.frequenciesOpen ||
+    state.entropyOpen !== DEFAULT_VIEW.entropyOpen
+  ) {
+    const panels = [
+      "tree",
+      ...(state.mapOpen ? ["map"] : []),
+      ...(state.frequenciesOpen ? ["frequencies"] : []),
+      ...(state.entropyOpen ? ["entropy"] : []),
+    ];
     parts.push(`d=${panels.join(",")}`);
   }
+  if (state.entropyZoom) parts.push(`gmin=${state.entropyZoom[0]}&gmax=${state.entropyZoom[1]}`);
   if (state.clade) parts.push(`label=clade:${encode(state.clade)}`);
   if (state.selected) parts.push(`s=${state.selected}`);
   if (state.area && state.area.codes.length > 0) parts.push(`area=${state.area.level}:${encodeList(state.area.codes)}`);
@@ -117,6 +134,7 @@ function validDate(text: string): string | null {
  */
 export function parseViewQuery(query: string): ViewRequest {
   const request: ViewRequest = { filters: [], showConfidence: false };
+  const positions: { gmin?: number; gmax?: number } = {};
   const seen = new Set<string>();
   for (const part of query.split("&")) {
     if (part === "") continue;
@@ -164,6 +182,7 @@ export function parseViewQuery(query: string): ViewRequest {
         const panels = raw.split(",");
         request.mapOpen = panels.includes("map");
         request.frequenciesOpen = panels.includes("frequencies");
+        request.entropyOpen = panels.includes("entropy");
         break;
       }
       case "label": {
@@ -181,7 +200,15 @@ export function parseViewQuery(query: string): ViewRequest {
         if (LEVELS.includes(level) && codes) request.area = { level, codes };
         break;
       }
+      case "gmin":
+      case "gmax":
+        if (POSITION.test(raw)) positions[key] = Number(raw);
+        break;
     }
+  }
+  // Khoảng phóng chỉ có nghĩa khi đủ hai đầu và đúng chiều.
+  if (positions.gmin !== undefined && positions.gmax !== undefined && positions.gmin < positions.gmax) {
+    request.entropyZoom = [positions.gmin, positions.gmax];
   }
   return request;
 }

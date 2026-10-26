@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ColumnFormatError, columnFromValues, parseColumn } from "./columns";
+import { ColumnFormatError, columnFromValues, confidenceList, parseColumn, type ColumnFile } from "./columns";
 import { smallTree } from "./fixtures";
 import { parseTree } from "./parse";
 
@@ -47,6 +47,87 @@ describe("parseColumn, confidence of inferred traits", () => {
         tree,
       ),
     ).toThrow(ColumnFormatError);
+  });
+});
+
+describe("parseColumn, the likeliest values of an inferred trait", () => {
+  const file = (alternatives: unknown): ColumnFile => ({
+    key: "country",
+    scope: "node",
+    values: ["Thailand", "Vietnam"],
+    labels: ["Thái Lan", "Việt Nam"],
+    codes: [1, 1, 1, 1, 0, 0, 0, 1],
+    alternatives: alternatives as ColumnFile["alternatives"],
+  });
+  const listed = [
+    [
+      ["Vietnam", 0.81],
+      ["Laos", 0.12],
+    ],
+    [["Vietnam", 1]],
+    [
+      ["Vietnam", 0.995],
+      ["Laos", 0.005],
+    ],
+    null,
+    null,
+    null,
+    null,
+    null,
+  ];
+
+  it("lists the likeliest values of a node with their labels, as Auspice does on hover", () => {
+    const column = parseColumn(file(listed), tree);
+
+    // Giá trị không có trong cột (một nước chỉ là khả năng, không được gán ở đâu) giữ nguyên tên.
+    expect(confidenceList(column, 0, false)).toEqual([
+      ["Việt Nam", 0.81],
+      ["Laos", 0.12],
+    ]);
+    // Node trong có một giá trị chắc chắn vẫn được liệt kê; tip thì đó là trạng thái đã biết, không liệt kê.
+    expect(confidenceList(column, 1, false)).toEqual([["Việt Nam", 1]]);
+    expect(confidenceList(column, 1, true)).toBeNull();
+    // Tip có hơn một giá trị là trạng thái suy luận, vẫn liệt kê.
+    expect(confidenceList(column, 2, true)).toEqual([
+      ["Việt Nam", 0.995],
+      ["Laos", 0.005],
+    ]);
+    expect(confidenceList(column, 3, false)).toBeNull();
+  });
+
+  it("has no list for a column without one", () => {
+    const column = parseColumn({ key: "unit", scope: "tip", values: ["A"], codes: [0, 0, 0, 0, 0] }, tree);
+
+    expect(column.alternatives).toBeNull();
+    expect(confidenceList(column, 0, true)).toBeNull();
+  });
+
+  it.each([
+    ["the wrong length", [null]],
+    [
+      "more than four values",
+      [
+        [
+          ["a", 0.1],
+          ["b", 0.1],
+          ["c", 0.1],
+          ["d", 0.1],
+          ["e", 0.1],
+        ],
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ],
+    ],
+    ["a probability above one", [[["a", 1.5]], null, null, null, null, null, null, null]],
+    ["a value that is not text", [[[3, 0.5]], null, null, null, null, null, null, null]],
+    ["an entry that is not a list", ["Vietnam", null, null, null, null, null, null, null]],
+  ])("rejects a list of likeliest values with %s", (_name, alternatives) => {
+    expect(() => parseColumn(file(alternatives), tree)).toThrow(ColumnFormatError);
   });
 });
 

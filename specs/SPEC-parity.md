@@ -113,10 +113,10 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | V3.4 | 3. Chia sẻ | Tải FASTA của phần đang lọc (`POST /api/datasets/{slug}/sequences`, có trần, chỉ mẫu công khai) | — (Auspice không có) | must | P28 | test API + e2e kịch bản 3 | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
 | V3.5 | 3. Chia sẻ | Byline (nguồn, ngày cập nhật, người duy trì), tóm tắt dataset, footer ghi công, banner `meta.warning`, đơn vị trục độ phân kỳ | byline, footer | must | P27, P28 | e2e + ảnh | một phần | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
 | V3.6 | 3. Chia sẻ | Chọn dataset ngay trong viewer, sidebar thu gọn, hướng dẫn thao tác hiện trên màn hình | dataset selector, sidebar | should | P28 | e2e | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
-| V4.1 | 4. Du nhập | Tô nhánh theo nước suy luận, hiện độ tin cậy | trait của node trong, `confidence` | should | P29 | test + ảnh | không | |
-| V5.1 | 5. Theo dõi đột biến | Panel entropy nt/aa, chọn gen (mặc định E); bấm vị trí để tô theo genotype tại đó (`gt`, `gmin`, `gmax`) | panel entropy | should | P29 | e2e | không | |
+| V4.1 | 4. Du nhập | Tô nhánh theo nước suy luận, hiện độ tin cậy | trait của node trong, `confidence` | should | P29 | test + ảnh | không | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
+| V5.1 | 5. Theo dõi đột biến | Panel entropy nt/aa, chọn gen (mặc định E); bấm vị trí để tô theo genotype tại đó (`gt`, `gmin`, `gmax`) | panel entropy | should | P29 | e2e | không | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
 | V6.1 | 6. Mẫu của tôi | Tìm theo mọi trait; chọn kết quả thì cuộn và phóng tới tip | search | must | P28 | e2e kịch bản 4 | tìm theo tên, accession | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
-| V6.2 | 6. Mẫu của tôi | Từ trang "Mẫu của tôi" có lối tắt tới tip trên cây | — | should | P29 | e2e | tip tạm đã có | |
+| V6.2 | 6. Mẫu của tôi | Từ trang "Mẫu của tôi" có lối tắt tới tip trên cây | — | should | P29 | e2e | tip tạm đã có | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
 | V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | |
 
 **Đã có, giữ nguyên:** phóng và kéo; bố cục chữ nhật / toả tròn; trục thời gian / độ phân kỳ; lọc theo khoảng ngày; bản đồ lọc theo miền/vùng/tỉnh (63 và 34 tỉnh); bảng chi tiết mẫu; song ngữ; tip tạm.

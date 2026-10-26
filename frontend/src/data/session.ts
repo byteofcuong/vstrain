@@ -1,4 +1,5 @@
 import type { Column } from "../tree/columns";
+import type { Entropy } from "../tree/entropy";
 import type { Frequencies } from "../tree/frequencies";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
@@ -32,6 +33,9 @@ export interface DatasetSnapshot {
    */
   frequencies: Frequencies | null | undefined;
   frequenciesError: string | null;
+  /** Đa dạng theo vị trí; `null` khi chưa được yêu cầu, đang tải, hoặc tải không được (`entropyError`). */
+  entropy: Entropy | null;
+  entropyError: string | null;
   /** Thời gian tải và dựng cây trong worker (mili giây), để hiện thị và đo. */
   milliseconds: { fetch: number; parse: number } | null;
 }
@@ -49,6 +53,8 @@ const EMPTY: DatasetSnapshot = {
   mutationsError: null,
   frequencies: undefined,
   frequenciesError: null,
+  entropy: null,
+  entropyError: null,
   milliseconds: null,
 };
 
@@ -58,6 +64,7 @@ export class DatasetSession {
   private requested = new Set<string>();
   private mutationsRequested = false;
   private frequenciesRequested = false;
+  private entropyRequested = false;
   private worker: Worker;
 
   constructor(manifestUrl: string) {
@@ -122,6 +129,14 @@ export class DatasetSession {
     this.send({ type: "frequencies" });
   }
 
+  /** Yêu cầu tải đa dạng theo vị trí (lần đầu panel entropy mở); chỉ tải một lần. */
+  requestEntropy(): void {
+    if (this.entropyRequested) return;
+    this.entropyRequested = true;
+    if (this.snapshot.entropyError) this.update({ entropyError: null });
+    this.send({ type: "entropy" });
+  }
+
   dispose(): void {
     this.worker.terminate();
     this.listeners.clear();
@@ -162,6 +177,9 @@ export class DatasetSession {
       case "frequencies":
         this.update({ frequencies: reply.frequencies });
         break;
+      case "entropy":
+        this.update({ entropy: reply.entropy });
+        break;
       case "error":
         if (reply.about === "dataset") {
           this.update({ status: "error", error: reply.message });
@@ -172,6 +190,9 @@ export class DatasetSession {
         } else if (reply.about === "frequencies") {
           this.frequenciesRequested = false;
           this.update({ frequenciesError: reply.message });
+        } else if (reply.about === "entropy") {
+          this.entropyRequested = false;
+          this.update({ entropyError: reply.message });
         } else if (reply.key) {
           // Cây vẫn dùng được nên không chuyển cả phiên sang trạng thái lỗi; ghi lỗi riêng cho cột này để
           // giao diện báo cho người xem và cho thử lại.

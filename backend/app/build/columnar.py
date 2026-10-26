@@ -19,6 +19,10 @@ _DIV_DECIMALS = 7
 # và TreeTime đặt tip vào giữa ngày lấy mẫu. Viewer đổi sang ngày lịch bằng cách lấy ngày chứa thời điểm đó.
 _DATE_DECIMALS = 4
 _CONFIDENCE_DECIMALS = 3
+# Giá trị Auspice coi là không hợp lệ (`invalidStrings`, `auspice/src/util/globals.js`), không phân biệt hoa thường.
+_INVALID_VALUES = frozenset({"unknown", "?", "nan", "na", "n/a", "", "unassigned"})
+# Số giá trị Auspice liệt kê khi rê chuột vào một node có trait suy luận (`hover.js`).
+_ALTERNATIVES = 4
 _ENTROPY_DECIMALS = 4
 _FREQUENCY_DECIMALS = 4
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -116,6 +120,19 @@ def _number(value: Any) -> float | None:
         return None
 
 
+def _alternatives(confidence: Any) -> list[list[Any]] | None:
+    """Tối đa bốn giá trị hợp lệ có xác suất cao nhất của một node, như Auspice liệt kê khi rê chuột."""
+    if not isinstance(confidence, dict):
+        return None
+    valid = [
+        (str(value), probability)
+        for value, probability in confidence.items()
+        if str(value).lower() not in _INVALID_VALUES and isinstance(probability, int | float)
+    ]
+    valid.sort(key=lambda item: (-item[1], item[0]))
+    return [[value, _rounded(probability, _CONFIDENCE_DECIMALS)] for value, probability in valid[:_ALTERNATIVES]]
+
+
 def coloring_columns(auspice: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """Một cột cho mỗi coloring của workflow, theo thứ tự của nó; và tên các coloring bị bỏ vì kiểu lạ.
 
@@ -161,6 +178,7 @@ def coloring_columns(auspice: dict[str, Any]) -> tuple[list[dict[str, Any]], lis
                 for attr in attrs
             ]
             column["entropy"] = [_rounded(attr.get("entropy"), _ENTROPY_DECIMALS) for attr in attrs]
+            column["alternatives"] = [_alternatives(attr.get("confidence")) for attr in attrs]
         columns.append(column)
     # Genotype đứng đầu, như định dạng 1 (viewer tô màu theo nó mặc định); các cột khác giữ thứ tự của workflow.
     columns.sort(key=lambda column: column["key"] != "clade")

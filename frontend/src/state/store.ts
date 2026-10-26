@@ -40,6 +40,12 @@ interface UiState {
   sidebarOpen: boolean;
   /** Panel tần suất có đang mở không; `frequencies.json` chỉ được tải khi panel mở lần đầu. */
   frequenciesOpen: boolean;
+  /** Panel entropy có đang mở không; `entropy.json` chỉ được tải khi panel mở lần đầu. */
+  entropyOpen: boolean;
+  /** Gen người xem chọn trong panel entropy; `null` là mặc định (gen của màu kiểu gen, gen E, hay nt). */
+  entropyGene: string | null;
+  /** Khoảng vị trí đang phóng của panel entropy; `null` là cả gen. */
+  entropyZoom: [number, number] | null;
   /** Panel tần suất tính trên tip Việt Nam (`home`) hay trên mọi tip đang hiện. */
   frequencyScope: FrequencyScope;
   /** Cấp địa bàn người xem đã chọn cho bản đồ; `null` là chưa chọn, bản đồ tự lấy cấp hợp với dữ liệu. */
@@ -77,6 +83,9 @@ interface UiState {
   setMapOpen(open: boolean): void;
   setSidebarOpen(open: boolean): void;
   setFrequenciesOpen(open: boolean): void;
+  setEntropyOpen(open: boolean): void;
+  setEntropyGene(gene: string | null): void;
+  setEntropyZoom(zoom: [number, number] | null): void;
   setFrequencyScope(scope: FrequencyScope): void;
   setMapGrain(grain: MapGrain): void;
   setProvinceSet(set: ProvinceSet): void;
@@ -128,6 +137,9 @@ export const useUi = create<UiState>((set) => ({
   mapOpen: true,
   sidebarOpen: initialSidebar(),
   frequenciesOpen: false,
+  entropyOpen: false,
+  entropyGene: null,
+  entropyZoom: null,
   frequencyScope: "home",
   mapGrain: null,
   provinceSet: "vn34",
@@ -190,6 +202,10 @@ export const useUi = create<UiState>((set) => ({
     set({ sidebarOpen });
   },
   setFrequenciesOpen: (frequenciesOpen) => set({ frequenciesOpen }),
+  setEntropyOpen: (entropyOpen) => set({ entropyOpen }),
+  // Đổi gen thì khoảng phóng của gen cũ không còn nghĩa.
+  setEntropyGene: (entropyGene) => set({ entropyGene, entropyZoom: null }),
+  setEntropyZoom: (entropyZoom) => set({ entropyZoom }),
   setFrequencyScope: (frequencyScope) => set({ frequencyScope }),
   setMapGrain: (mapGrain) => set({ mapGrain }),
   setProvinceSet: (provinceSet) => set({ provinceSet }),
@@ -225,6 +241,8 @@ export const useUi = create<UiState>((set) => ({
       showConfidence: false,
       zoomClade: null,
       cladeRequest: null,
+      entropyGene: null,
+      entropyZoom: null,
     }),
 }));
 

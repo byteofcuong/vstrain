@@ -1,4 +1,5 @@
 import type { Column } from "../tree/columns";
+import type { Entropy } from "../tree/entropy";
 import type { Frequencies } from "../tree/frequencies";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
@@ -9,7 +10,8 @@ export type Request =
   | { type: "open"; manifestUrl: string }
   | { type: "column"; key: string }
   | { type: "mutations" }
-  | { type: "frequencies" };
+  | { type: "frequencies" }
+  | { type: "entropy" };
 
 /**
  * Thông điệp worker gửi về. Sau "open", worker gửi lần lượt `manifest`, `tree`, rồi `tips`: cây về trước để
@@ -24,4 +26,10 @@ export type Reply =
   | { type: "mutations"; mutations: Mutations }
   /** `null`: build không có tần suất. */
   | { type: "frequencies"; frequencies: Frequencies | null }
-  | { type: "error"; about: "dataset" | "column" | "mutations" | "frequencies"; key?: string; message: string };
+  | { type: "entropy"; entropy: Entropy }
+  | {
+      type: "error";
+      about: "dataset" | "column" | "mutations" | "frequencies" | "entropy";
+      key?: string;
+      message: string;
+    };

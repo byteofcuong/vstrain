@@ -12,8 +12,10 @@ import { colorize } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
 import { countSet, hasFilters, intersect, tipMask } from "../tree/filter";
+import { genotypeColumn, genotypeKey, parseGenotypeKey } from "../tree/genotype";
 import { changesFromRoot } from "../tree/mutations";
 import { attachProvisional, provisionalMask } from "../tree/provisional";
+import { EntropyPanel } from "./EntropyPanel";
 import { FrequencyPanel, type FrequencyCategories } from "./FrequencyPanel";
 import { rangeLabel } from "./Legend";
 import { MapPanel } from "./MapPanel";
@@ -95,6 +97,11 @@ function OpenDataset({
   const selectProvisional = useUi((state) => state.selectProvisional);
   const mapWanted = useUi((state) => state.mapOpen);
   const frequenciesOpen = useUi((state) => state.frequenciesOpen);
+  const entropyOpen = useUi((state) => state.entropyOpen);
+  const entropyGene = useUi((state) => state.entropyGene);
+  const entropyZoom = useUi((state) => state.entropyZoom);
+  const setEntropyGene = useUi((state) => state.setEntropyGene);
+  const setEntropyZoom = useUi((state) => state.setEntropyZoom);
   const branchLabel = useUi((state) => state.branchLabel);
   const tipLabel = useUi((state) => state.tipLabel);
   const showConfidence = useUi((state) => state.showConfidence);
@@ -102,15 +109,22 @@ function OpenDataset({
   const selectTip = useUi((state) => state.selectTip);
   const data = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { manifest, tree, tips, columns: published, columnErrors, mutations, mutationsError } = data;
-  const { frequencies, frequenciesError, meta } = data;
+  const { frequencies, frequenciesError, meta, entropy, entropyError } = data;
   const sidebarOpen = useUi((state) => state.sidebarOpen);
   const setSidebarOpen = useUi((state) => state.setSidebarOpen);
   // Các cột của bản publish cộng cột "Tác giả" dựng từ `tips.json`, để lọc và tìm theo tác giả như theo một cột.
   const authors = useMemo(() => (tips ? columnFromValues(AUTHORS_KEY, tips.authors) : null), [tips]);
-  const columns = useMemo(
-    () => (authors ? new Map([...published, [AUTHORS_KEY, authors]]) : published),
-    [published, authors],
+  // Tô theo kiểu gen tại một vị trí (`gt-<gen>_<vị trí>`): cột dựng từ đột biến của cây, không từ bản publish.
+  const genotype = useMemo(() => (colorKey ? parseGenotypeKey(colorKey) : null), [colorKey]);
+  const genotypeCol = useMemo(
+    () => (genotype && mutations && tree ? genotypeColumn(tree, mutations, genotype.gene, genotype.position) : null),
+    [genotype, mutations, tree],
   );
+  const columns = useMemo(() => {
+    const all = authors ? new Map([...published, [AUTHORS_KEY, authors]]) : new Map(published);
+    if (genotypeCol) all.set(genotypeCol.key, genotypeCol);
+    return all;
+  }, [published, authors, genotypeCol]);
   const needColumn = useCallback((key: string) => session.requestColumn(key), [session]);
 
   // Vừa có manifest: áp trạng thái xem của URL, kiểm theo manifest; phần nào không khớp thì dùng mặc định. Bộ lọc
@@ -123,7 +137,11 @@ function OpenDataset({
     const keys = new Set(manifest.columns.map((column) => column.key));
     const ui = useUi.getState();
     const color = request.colorKey;
-    const known = color === undefined ? false : color === null || color === NUM_DATE || keys.has(color);
+    // Khoá kiểu gen chỉ kiểm được gen và vị trí khi đột biến đã tải; sai thì về cách tô mặc định (xem dưới).
+    const known =
+      color === undefined
+        ? false
+        : color === null || color === NUM_DATE || keys.has(color) || parseGenotypeKey(color) !== null;
     setColorKey(known ? (color ?? null) : defaultColorKey(manifest));
     if (request.layout) ui.setLayout(request.layout);
     if (request.axis) ui.setAxis(request.axis);
@@ -135,10 +153,14 @@ function OpenDataset({
     if (fromLink) {
       ui.setMapOpen(request.mapOpen ?? DEFAULT_VIEW.mapOpen);
       ui.setFrequenciesOpen(request.frequenciesOpen ?? DEFAULT_VIEW.frequenciesOpen);
+      ui.setEntropyOpen(request.entropyOpen ?? DEFAULT_VIEW.entropyOpen);
     }
+    if (request.entropyZoom) ui.setEntropyZoom(request.entropyZoom);
     if (request.dateFrom || request.dateTo) ui.setDateRange(request.dateFrom ?? null, request.dateTo ?? null);
     if (request.area) ui.setArea(request.area);
-    pendingFilters.current = request.filters.filter(([key]) => key === AUTHORS_KEY || keys.has(key));
+    pendingFilters.current = request.filters.filter(
+      ([key]) => key === AUTHORS_KEY || keys.has(key) || parseGenotypeKey(key) !== null,
+    );
   }, [manifest, request, fromLink, setColorKey]);
 
   // Bản đồ chỉ có nghĩa với dataset có cột địa bàn. Bộ lọc theo địa bàn chỉ đặt được từ bản đồ đã tải xong, nên
@@ -159,13 +181,21 @@ function OpenDataset({
       if (key && known.has(key)) session.requestColumn(key);
     }
     if (frequenciesOpen) session.requestFrequencies();
-  }, [session, manifest, tree, colorKey, tipLabel, filters.values, mapOpen, frequenciesOpen]);
+    if (entropyOpen) session.requestEntropy();
+    // Tô theo kiểu gen cần đột biến của cây; panel entropy cần độ dài của gen (chuỗi gốc).
+    if (entropyOpen || genotype) session.requestMutations();
+  }, [session, manifest, tree, colorKey, tipLabel, filters.values, mapOpen, frequenciesOpen, entropyOpen, genotype]);
+
+  // Khoá kiểu gen của URL chỉ ra gen hay vị trí cây không có: về cách tô mặc định.
+  useEffect(() => {
+    if (genotype && mutations && tree && !genotypeCol) setColorKey(defaultColor);
+  }, [genotype, mutations, tree, genotypeCol, defaultColor, setColorKey]);
 
   useEffect(() => {
     const pending = pendingFilters.current;
     if (!pending || !tree) return;
     // Worker chỉ dựng được cột khi đã có cây, nên các cột của bộ lọc chờ được xin từ lúc này.
-    for (const [key] of pending) if (key !== AUTHORS_KEY) session.requestColumn(key);
+    for (const [key] of pending) if (key !== AUTHORS_KEY && !parseGenotypeKey(key)) session.requestColumn(key);
     const left = pending.filter(([key, values]) => {
       const column = columns.get(key);
       if (column) {
@@ -173,11 +203,13 @@ function OpenDataset({
         useUi.getState().setColumnFilter(key, codes);
         return false;
       }
+      // Bộ lọc theo kiểu gen chỉ áp được khi cây đang tô theo đúng kiểu gen đó và đột biến tải được.
+      if (parseGenotypeKey(key)) return key === colorKey && mutationsError === null;
       return !columnErrors.has(key);
     });
     pendingFilters.current = left;
     if (left.length === 0) setRestored(true);
-  }, [columns, columnErrors, tree, session]);
+  }, [columns, columnErrors, tree, session, colorKey, mutationsError]);
 
   // Mẫu đang chọn và clade đang phóng của URL: áp khi cây đã về.
   useEffect(() => {
@@ -212,6 +244,8 @@ function OpenDataset({
         showConfidence,
         mapOpen: mapWanted,
         frequenciesOpen,
+        entropyOpen,
+        entropyZoom,
         clade: zoomClade,
         selected: selectedTip >= 0 && selectedTip < tree.tipCount ? tree.tipNames[selectedTip] : null,
         area: filters.area,
@@ -235,6 +269,8 @@ function OpenDataset({
     showConfidence,
     mapWanted,
     frequenciesOpen,
+    entropyOpen,
+    entropyZoom,
     zoomClade,
     selectedTip,
     selectedProvisional,
@@ -350,7 +386,19 @@ function OpenDataset({
   const colorTitle =
     colorKey === NUM_DATE
       ? t("dateColoring")
-      : (manifest.columns.find((column) => column.key === colorKey)?.title[lang] ?? null);
+      : genotype
+        ? t("genotypeAt", { gene: genotype.gene, position: genotype.position })
+        : (manifest.columns.find((column) => column.key === colorKey)?.title[lang] ?? null);
+  // Gen của panel entropy: gen người xem chọn, gen đang tô theo kiểu gen, gen E (dengue), rồi nt.
+  const entropyGenes = entropy ? [...entropy.keys()] : [];
+  const shownGene =
+    [entropyGene, genotype?.gene, "E", "nuc"].find((gene): gene is string => !!gene && entropyGenes.includes(gene)) ??
+    entropyGenes[0] ??
+    "nuc";
+  const shownEntropy = entropy?.get(shownGene);
+  const geneLength =
+    mutations?.rootSequence[shownGene]?.length ??
+    (shownEntropy && shownEntropy.positions.length > 0 ? shownEntropy.positions[shownEntropy.positions.length - 1] : 1);
   const selected = selectedTip >= 0 && selectedTip < tree.tipCount ? selectedTip : -1;
 
   return (
@@ -427,7 +475,7 @@ function OpenDataset({
             </>
           }
         />
-        {(selected >= 0 || provisionalIndex >= 0 || mapOpen || frequenciesOpen) && (
+        {(selected >= 0 || provisionalIndex >= 0 || mapOpen || frequenciesOpen || entropyOpen) && (
           // Một cột bên phải cho cả hai: chi tiết của mẫu đang chọn nằm trên, bản đồ nằm dưới.
           <div className="context">
             {selected >= 0 && (
@@ -476,6 +524,20 @@ function OpenDataset({
                 colorTitle={colorTitle}
                 tipVisible={tipVisible}
                 home={home}
+              />
+            )}
+            {entropyOpen && (
+              <EntropyPanel
+                entropy={entropy}
+                failed={entropyError !== null}
+                onRetry={() => session.requestEntropy()}
+                gene={shownGene}
+                length={geneLength}
+                zoom={entropyZoom}
+                onZoom={setEntropyZoom}
+                onGene={setEntropyGene}
+                selected={genotype && genotype.gene === shownGene ? genotype.position : null}
+                onPick={(position) => setColorKey(genotypeKey(shownGene, position))}
               />
             )}
           </div>
