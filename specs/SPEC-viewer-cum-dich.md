@@ -76,3 +76,28 @@ Nhóm "Hiển thị cây" có thêm: nhãn nhánh (clade / aa / tắt), nhãn ti
 
 Đạt. Harness W5 qua nginx, 5 lần: mọi lần vẽ của DENV1 dưới 16 ms (lớn nhất 7,5 ms); cây tổng hợp 35.000 tip mở được (khung hình đầu 671 ms) và phóng được (8,8 ms từ input tới vẽ); 100.000 tip mở được (1.399 ms). So với lần đo ở M7 (định dạng publish 1), khung hình đầu ở 35k chậm đi từ 418 lên 671 ms và có long task lúc tải; chưa tối ưu theo quyết định "ngang Nextstrain trước, tốc độ sau". Số đo và phân tích: `do-dac/results/P29-quy-mo/README.md`.
 
+## Nhãn nhánh không chồng nhau (sau P30, 2026-10-26)
+
+Ảnh cây SARS-CoV-2 ở P29 (`do-dac/results/P29-mam-benh/anh/02-sars-cov-2-genotype-rong.png`) có nhãn clade đè lên nhau khi chưa phóng ("21A (Delta)" với "21I (Delta)", "22B (BA.5)" với "21L (BA.2)", ba nhãn quanh 2023) và nhãn gần gốc bị cắt ở mép trái của canvas. Auspice (`createBranchLabelVisibility`) cũng không tránh chồng; đây là chỗ viewer làm hơn Auspice một chút, không đổi quy tắc 3%.
+
+**Thiết kế** (`drawBranchLabels` trong `tree/draw.ts`, dùng chung cho canvas và file SVG xuất ra):
+
+- Các nhãn qua quy tắc 3% và nằm trong khung nhìn được xét theo thứ tự: nhánh có nhiều tip đang hiện hơn trước; bằng nhau thì node gần gốc hơn (chỉ số nhỏ hơn, cha đứng trước con).
+- Hộp của một nhãn: rộng bằng `measureText` của chữ, cao bằng cỡ chữ (14 px clade, 10 px aa), kết thúc ở điểm neo cũ (5 px trái, 5 px trên đầu cuối nhánh). Nhãn có hộp giao (kể cả khoảng cách dưới 2 px) với hộp của một nhãn đã vẽ thì không vẽ. Phóng to làm các nhánh xa nhau ra, nên nhãn bị ẩn hiện lại.
+- Nhãn có điểm neo trong canvas nhưng chữ tràn qua mép trái được dời sang phải cho mép trái của chữ cách mép canvas 2 px.
+- Hàng nút của cây (`.tree__bar`) nằm đè lên canvas, và lề trên của cây cố định 52 px chỉ đủ cho một dòng nút: ở 390 px nút xuống ba dòng và che khoảng một phần tư phía trên của cây, gồm cả nhãn gốc "19A" của cây SARS-CoV-2. `TreeCanvas` đo đáy hàng nút bằng `ResizeObserver` (cùng observer với khung cây) và đặt lề trên là max(lề cũ, đáy hàng nút + 20 px), cho cả hai bố cục.
+- `Surface` có thêm `measureText`. `SvgSurface` đo bằng `OffscreenCanvas` khi có (trình duyệt), không có thì ước lượng 0,6 × cỡ chữ mỗi ký tự.
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| L1 | Hai nhãn có hộp giao nhau: chỉ nhãn của nhánh nhiều tip đang hiện hơn được vẽ, không phụ thuộc thứ tự trong `branchLabels` | test `draw.parity.test.ts` |
+| L2 | Nhãn không giao nhau vẫn được vẽ đủ; phóng to cho hai nhãn rời nhau thì cả hai hiện | test |
+| L3 | Chữ tràn mép trái được dời vào, mép trái cách canvas 2 px; điểm neo ngoài canvas vẫn không vẽ như trước | test |
+| L4 | `SvgSurface.measureText` ước lượng theo cỡ chữ khi không có canvas | test `svg.test.ts` |
+| L5 | Hàng nút của cây không che cây: khi nó xuống nhiều dòng (390 px; 1280 px khi bản đồ mở), lề trên của cây là đáy hàng nút + 20 px, nên tip cao nhất cách đáy hàng nút ít nhất 19 px (chỗ cho nhãn clade) | e2e `viewer.spec.ts` ở 390 và 1280 px |
+| L6 | Ảnh cây SARS-CoV-2 và DENV1 ở 1280/390 px không còn nhãn đè nhau | ảnh `do-dac/results/P31-nhan-nhanh/` |
+| L7 | Mutation check; mọi bộ test và e2e hiện có qua | `do-dac/scripts/mutation/`; `npm test`, `npm run e2e`, `npm run e2e:web` |
+
+**Kết quả (2026-10-26): đạt.** L1–L4: test bộ vẽ và `SvgSurface` (461 test đơn vị qua). L5: e2e ở 390, 1280, 640 px và sau khi đổi sang tiếng Anh ở 640 px. L6: ảnh ở `do-dac/results/P31-nhan-nhanh/anh/` (script `do-dac/scripts/p31-nhan-nhanh/chup_nhan_nhanh.mjs`): không còn nhãn đè nhau; nhãn gốc "19A" của cây SARS-CoV-2 hiện ra dưới hàng nút. L7: mutation 18/18 (`do-dac/scripts/mutation/mutants_p31.py`, `do-dac/results/bang-chung/evidence-p31-mutation.txt`); `npm run e2e` 80, `npm run e2e:web` 88.
+
+**Điều cần biết:** khi chỉ lề trên đổi (hàng nút xuống dòng), vùng đang xem phải đo theo lề cũ; đo theo lề mới thì phần trên của cây bị cắt khỏi khung. Nhãn bị bỏ chỉ là nhãn trên canvas; legend và bộ lọc vẫn liệt kê mọi clade. Nhãn aa dài vẫn có thể tràn qua mép phải của canvas, như Auspice.

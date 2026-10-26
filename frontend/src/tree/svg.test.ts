@@ -60,6 +60,14 @@ describe("SvgSurface: bộ vẽ của cây ghi ra SVG thay cho canvas", () => {
     );
   });
 
+  it("không có canvas để đo thì độ rộng chữ ước lượng 0,6 × cỡ chữ mỗi ký tự", () => {
+    const svg = new SvgSurface();
+    svg.font = "700 14px sans-serif";
+    expect(svg.measureText("21I (Delta)").width).toBeCloseTo(11 * 14 * 0.6);
+    svg.font = "500 10px sans-serif";
+    expect(svg.measureText("E: K5R").width).toBeCloseTo(6 * 10 * 0.6);
+  });
+
   it("cả cây vẽ qua drawTree: mỗi tip một vòng tròn, mỗi nhánh một đoạn", () => {
     const svg = new SvgSurface();
     const tree = parseTree(smallTree());

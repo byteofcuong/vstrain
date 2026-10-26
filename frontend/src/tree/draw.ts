@@ -82,6 +82,7 @@ export type Surface = Pick<
   | "fill"
   | "fillRect"
   | "fillText"
+  | "measureText"
   | "fillStyle"
   | "strokeStyle"
   | "lineWidth"
@@ -167,6 +168,8 @@ const WIDTH_STEPS = 2;
 const WIDTH_BUCKETS = 10 * WIDTH_STEPS + 1;
 /** Nhãn nhánh hiện khi nhánh có hơn tỉ lệ này của số tip đang hiện trong khung nhìn (Auspice: 0,03). */
 const BRANCH_LABEL_SHARE = 0.03;
+/** Khoảng cách nhỏ nhất giữa hai nhãn nhánh, và giữa nhãn với mép trái của canvas. */
+const BRANCH_LABEL_GAP = 2;
 /** Nhãn tip hiện khi số tip đang hiện trong khung nhìn ít hơn mức này (Auspice: `tipLabelBreakL1`). */
 const TIP_LABEL_LIMIT = 75;
 
@@ -751,15 +754,20 @@ function fontFamily(theme: Theme): string {
   return theme.font.replace(/^\s*\d+(\.\d+)?px\s+/, "");
 }
 
-/** Nhãn nhánh như `createBranchLabelVisibility` của Auspice; chỉ ở bố cục chữ nhật. */
+/**
+ * Nhãn nhánh như `createBranchLabelVisibility` của Auspice; chỉ ở bố cục chữ nhật. Khác Auspice: nhãn đè lên một nhãn
+ * đã vẽ thì bị bỏ, nhánh nhiều tip đang hiện được vẽ trước (`specs/SPEC-viewer-cum-dich.md`).
+ */
 function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, visibleInView: number): void {
   const { branchLabels, branchLabelKind, positions, view, width, height, theme } = scene;
   if (branchLabels === null || positions.layout !== "rect") return;
   const aa = branchLabelKind === "aa";
-  ctx.font = `${aa ? 500 : 700} ${aa ? 10 : 14}px ${fontFamily(theme)}`;
+  const size = aa ? 10 : 14;
+  ctx.font = `${aa ? 500 : 700} ${size}px ${fontFamily(theme)}`;
   ctx.fillStyle = theme.highlight;
   ctx.textAlign = "right";
   ctx.textBaseline = "alphabetic";
+  const shown: { node: number; label: string; px: number; py: number }[] = [];
   for (const [node, label] of branchLabels) {
     // Auspice còn luôn hiện nhãn clade ở gốc cây; ở đây gốc luôn qua ngưỡng (nó chứa mọi tip đang hiện), và node bị
     // lọc ra có 0 tip đang hiện nên không bao giờ qua, nên một phép so là đủ.
@@ -767,7 +775,28 @@ function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, 
     const px = view.offsetX + positions.x[node] * view.scaleX - 5;
     const py = view.offsetY + positions.y[node] * view.scaleY - 5;
     if (px < 0 || py < 0 || px > width + 5 || py > height) continue;
-    ctx.fillText(label, px, py);
+    shown.push({ node, label, px, py });
+  }
+  // Bằng số tip thì node gần gốc hơn trước: cha có chỉ số nhỏ hơn con.
+  shown.sort((a, b) => visibleBelow[b.node] - visibleBelow[a.node] || a.node - b.node);
+  // Hộp của các nhãn đã vẽ, mỗi hộp bốn số: trái, trên, phải, dưới.
+  const boxes: number[] = [];
+  for (const { label, px, py } of shown) {
+    const textWidth = ctx.measureText(label).width;
+    const right = Math.max(px, textWidth + BRANCH_LABEL_GAP);
+    const left = right - textWidth;
+    const top = py - size;
+    let overlaps = false;
+    for (let k = 0; k < boxes.length && !overlaps; k += 4) {
+      overlaps =
+        left < boxes[k + 2] + BRANCH_LABEL_GAP &&
+        boxes[k] < right + BRANCH_LABEL_GAP &&
+        top < boxes[k + 3] + BRANCH_LABEL_GAP &&
+        boxes[k + 1] < py + BRANCH_LABEL_GAP;
+    }
+    if (overlaps) continue;
+    boxes.push(left, top, right, py);
+    ctx.fillText(label, right, py);
   }
 }
 

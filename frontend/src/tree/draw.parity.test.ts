@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { branchWidths, TIP_RADIUS, TIP_RADIUS_EMPHASIS } from "./draw";
-import { draw, scene, type Line } from "./draw.testkit";
+import { draw, scene, textWidth, type Line } from "./draw.testkit";
 import { randomTree, smallTree } from "./fixtures";
 import { parseTree } from "./parse";
 
@@ -178,7 +178,8 @@ describe("nhãn nhánh", () => {
     // 40 tip, một nhãn trên một tip (1 tip = 2,5% < 3%) và một trên cụm hai tip (5%).
     const big = parseTree(randomTree(40, 2));
     const tip = big.tipNode[0];
-    const pair = big.parent[big.tipNode[0]];
+    // Cụm hai tip đầu tiên; cha của tip 0 ở cây này là gốc, nên không dùng được.
+    const pair = big.descendants.findIndex((count, node) => count === 2 && big.tipOfNode[node] < 0);
     // Lề 20 px như canvas thật, để nhãn của các nhánh gần gốc không rơi ra ngoài mép.
     const padded = { view: { scaleX: 400, scaleY: 400, offsetX: 20, offsetY: 20 }, width: 440, height: 440 };
     const shown = (kind: "clade" | "aa") =>
@@ -249,6 +250,105 @@ describe("nhãn nhánh", () => {
     );
     expect(filtered.recorder.texts.map((text) => text.text)).not.toContain("1I");
     expect(draw(scene(tree, "radial", 100, { branchLabels: labels })).recorder.texts).toEqual([]);
+  });
+});
+
+describe("nhãn nhánh không chồng nhau", () => {
+  // Nhãn của A (2 tip) neo ở (45; 7,5); nhãn của tip a2 (1 tip) neo ở (95; 20). Cao 14 px, nên hai hộp giao nhau theo
+  // chiều dọc; theo chiều ngang thì giao khi nhãn của a2 dài hơn 50 px.
+  const long = "xxxxxxxx";
+  const texts = (overrides: Parameters<typeof scene>[3]) =>
+    draw(scene(tree, "rect", 100, overrides)).recorder.texts.map((text) => text.text);
+
+  it("hai nhãn giao nhau: chỉ nhãn của nhánh nhiều tip đang hiện hơn, ở thứ tự nào cũng vậy", () => {
+    expect(
+      texts({
+        branchLabels: [
+          [3, long],
+          [1, "A"],
+        ],
+      }),
+    ).toEqual(["A"]);
+    expect(
+      texts({
+        branchLabels: [
+          [1, "A"],
+          [3, long],
+        ],
+      }),
+    ).toEqual(["A"]);
+  });
+
+  it("nhãn không giao nhau vẫn vẽ đủ; phóng to cho hai nhãn rời nhau thì cả hai hiện", () => {
+    expect(
+      texts({
+        branchLabels: [
+          [3, "x"],
+          [1, "A"],
+        ],
+      }).sort(),
+    ).toEqual(["A", "x"]);
+    const taller = { view: { scaleX: 100, scaleY: 400, offsetX: 0, offsetY: 0 }, height: 401 };
+    expect(
+      texts({
+        ...taller,
+        branchLabels: [
+          [3, long],
+          [1, "A"],
+        ],
+      }).sort(),
+    ).toEqual(["A", long]);
+    // Nhãn của B (3 tip, neo ở (20; 70)) vẽ trước; nhãn dài của A nằm trên nó, cùng khoảng ngang, không giao.
+    expect(
+      texts({
+        branchLabels: [
+          [4, "B"],
+          [1, long],
+        ],
+      }).sort(),
+    ).toEqual(["B", long]);
+  });
+
+  it("hai nhánh cùng số tip: giữ nhãn của node gần gốc hơn", () => {
+    // Cảnh thấp 40 px: tip b1 (node 5) neo ở (55; 15), b2 (node 6) ở (85; 25).
+    const low = { view: { scaleX: 100, scaleY: 40, offsetX: 0, offsetY: 0 }, height: 41 };
+    expect(
+      texts({
+        ...low,
+        branchLabels: [
+          [6, "b2 dài dài"],
+          [5, "b1 dài dài"],
+        ],
+      }),
+    ).toEqual(["b1 dài dài"]);
+    // Tip a2 (node 3) neo ở (95; 5) nên vẽ trước; nhãn ngắn của b1 nằm hẳn bên trái nó, cùng khoảng dọc.
+    expect(
+      texts({
+        ...low,
+        branchLabels: [
+          [5, "y"],
+          [3, "x"],
+        ],
+      }),
+    ).toEqual(["x", "y"]);
+  });
+
+  it("chữ tràn mép trái được dời vào, cách mép 2 px; điểm neo ngoài canvas vẫn không vẽ", () => {
+    // Nhãn của B neo ở x = 20, rộng hơn 20 px; gốc neo ở x = -5.
+    const label = "B dài dài";
+    const { recorder } = draw(
+      scene(tree, "rect", 100, {
+        branchLabels: [
+          [0, "gốc"],
+          [4, label],
+        ],
+      }),
+    );
+
+    expect(recorder.texts.map((text) => text.text)).toEqual([label]);
+    const [b] = recorder.texts;
+    expect(close(b.x - textWidth(label, b.font))).toBe(2);
+    expect(b.y).toBe(70);
   });
 });
 

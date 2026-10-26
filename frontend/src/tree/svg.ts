@@ -111,10 +111,23 @@ export class SvgSurface implements Surface {
     );
   }
 
+  /** Đo bằng canvas của trình duyệt để nhãn tránh nhau như trên màn hình; không có canvas (test) thì ước lượng. */
+  measureText(text: string): TextMetrics {
+    measuring ??= typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
+    if (measuring) {
+      measuring.font = this.font;
+      return measuring.measureText(text);
+    }
+    const size = Number(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1] ?? 10);
+    return { width: text.length * size * 0.6 } as TextMetrics;
+  }
+
   body(): string {
     return this.parts.join("");
   }
 }
+
+let measuring: OffscreenCanvasRenderingContext2D | null | undefined;
 
 export interface LegendEntry {
   label: string;

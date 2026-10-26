@@ -368,3 +368,29 @@ test("on a short screen the side panel scrolls by itself and the page stays put"
   expect(scrolled).toMatchObject({ page: 0, app: 0, workspace: 0 });
   expect(scrolled.sidebar).toBeGreaterThan(0);
 });
+
+test("the zoom and share buttons never cover the tree, even when they wrap onto several rows", async ({ page }) => {
+  // Ở 390 px hàng nút xuống ba dòng; ở 1280 px khi bản đồ mở nó xuống hai dòng; ở 640 px nó một dòng trong tiếng
+  // Việt và hai dòng trong tiếng Anh, nên đổi ngôn ngữ làm hàng nút cao lên mà khung cây không đổi cỡ.
+  const room = () =>
+    page.evaluate(() => {
+      const hook = window.__vietstrain!;
+      let top = Infinity;
+      for (let tip = 0; tip < hook.tipCount; tip++) {
+        const point = hook.tipPoint(tip);
+        if (point) top = Math.min(top, point.y);
+      }
+      const bar = document.querySelector(".tree__bar")!.getBoundingClientRect();
+      return top - bar.bottom;
+    });
+  // Chỗ cho một nhãn clade phía trên hàng tip cao nhất: chữ 14 px, cao hơn node 5 px.
+  for (const width of [390, 1280, 640]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openTree(page);
+    await expect.poll(room, { message: `${width} px` }).toBeGreaterThanOrEqual(19);
+  }
+  const before = (await page.locator(".tree__bar").boundingBox())!.height;
+  await page.getByRole("button", { name: "English" }).click();
+  await expect.poll(async () => (await page.locator(".tree__bar").boundingBox())!.height).toBeGreaterThan(before);
+  await expect.poll(room, { message: "640 px, English" }).toBeGreaterThanOrEqual(19);
+});

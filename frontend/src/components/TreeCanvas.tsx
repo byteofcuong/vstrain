@@ -58,9 +58,11 @@ const THEME: Theme = {
   font: '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
 };
 
-// Lề trên chừa chỗ cho hàng nút phóng to ở góc trên bên trái, nơi nhánh của gốc cây đi qua.
+// Lề trên chừa chỗ cho hàng nút phóng to ở góc trên bên trái, nơi nhánh của gốc cây đi qua. Hàng nút xuống nhiều
+// dòng (khung cây hẹp) thì lề trên nới ra tới đáy của nó cộng BAR_GAP: đủ cho nhãn clade (14 px, cao hơn node 5 px).
 const RECT_PADDING: Padding = { top: 52, right: 28, bottom: AXIS_BAND + 12, left: 16 };
 const RADIAL_PADDING: Padding = { top: 28, right: 28, bottom: 28, left: 28 };
+const BAR_GAP = 20;
 /** Bán kính (pixel) quanh con trỏ trong đó một tip được coi là "dưới con trỏ". */
 const HIT_RADIUS = 8;
 /** Bán kính (pixel) quanh con trỏ trong đó một thân nhánh được coi là "dưới con trỏ", khi không có tip nào. */
@@ -201,11 +203,14 @@ export function TreeCanvas({
   const legendHover = useUi((state) => state.legendHover);
 
   const frameRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scratchRef = useRef(createScratch());
   const viewRef = useRef<View | null>(null);
   const fitRef = useRef<View | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
+  /** Lề của khung nhìn đang có; lề trên đổi theo hàng nút. */
+  const paddingRef = useRef<Padding>(RECT_PADDING);
   /** Cây và bố cục của khung nhìn hiện tại, để biết một lần đổi kích thước có kèm đổi dữ liệu hay không. */
   const shownRef = useRef<{ tree: Tree | null; positions: Positions | null }>({ tree: null, positions: null });
   const hoverRef = useRef(-1);
@@ -223,6 +228,8 @@ export function TreeCanvas({
   const dragRef = useRef<{ x: number; y: number; moved: boolean; pointer: number } | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  /** Đáy của hàng nút, tính từ mép trên của khung cây. */
+  const [barBottom, setBarBottom] = useState(0);
 
   // Vị trí và lưới tìm tip chỉ phụ thuộc cây, bố cục và trục; phóng to hay lọc không tính lại chúng.
   // Trục chừa chỗ cho mọi tip tạm đã tải, dù đang hiện hay ẩn: bật tắt chúng không làm cây co giãn.
@@ -237,7 +244,10 @@ export function TreeCanvas({
   const ends = useMemo(() => subtreeEnd(tree.parent), [tree]);
   const cladeOf = useMemo(() => new Map(tree.branchLabels.clade), [tree]);
   const nodeVisible = useMemo(() => nodeMask(tree, tipVisible), [tree, tipVisible]);
-  const padding = layout === "rect" ? RECT_PADDING : RADIAL_PADDING;
+  const padding = useMemo(() => {
+    const base = layout === "rect" ? RECT_PADDING : RADIAL_PADDING;
+    return barBottom + BAR_GAP > base.top ? { ...base, top: barBottom + BAR_GAP } : base;
+  }, [layout, barBottom]);
 
   /** Số lần được phóng tối đa theo từng chiều, so với mức vừa khít cả cây. */
   const maxZoom = useCallback((): [number, number] => {
@@ -354,12 +364,15 @@ export function TreeCanvas({
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
+    const bar = barRef.current;
     const observer = new ResizeObserver(() => {
       const width = Math.floor(frame.clientWidth);
       const height = Math.floor(frame.clientHeight);
       setSize((previous) => (previous.width === width && previous.height === height ? previous : { width, height }));
+      if (bar) setBarBottom(Math.ceil(bar.offsetTop + bar.offsetHeight));
     });
     observer.observe(frame);
+    if (bar) observer.observe(bar);
     return () => observer.disconnect();
   }, []);
 
@@ -371,18 +384,21 @@ export function TreeCanvas({
     canvas.width = Math.round(size.width * ratio);
     canvas.height = Math.round(size.height * ratio);
     const previous = sizeRef.current;
+    const before = paddingRef.current;
     const view = viewRef.current;
     const sameTree = shownRef.current.tree === tree && shownRef.current.positions === positions;
     sizeRef.current = size;
+    paddingRef.current = padding;
     shownRef.current = { tree, positions };
     fitRef.current = fitView(size.width, size.height, padding, layout);
     if (sameTree && view && previous.width > 0) {
-      // Chỉ kích thước đổi (mở bảng chi tiết, đổi cỡ cửa sổ): giữ nguyên vùng của cây đang được xem.
+      // Chỉ kích thước hay lề đổi (mở bảng chi tiết, đổi cỡ cửa sổ, hàng nút xuống dòng): giữ nguyên vùng của cây
+      // đang được xem, đo theo lề cũ.
       const box = {
-        x0: toWorldX(view, padding.left),
-        x1: toWorldX(view, previous.width - padding.right),
-        y0: toWorldY(view, padding.top),
-        y1: toWorldY(view, previous.height - padding.bottom),
+        x0: toWorldX(view, before.left),
+        x1: toWorldX(view, previous.width - before.right),
+        y0: toWorldY(view, before.top),
+        y1: toWorldY(view, previous.height - before.bottom),
       };
       viewRef.current = clampView(fitView(size.width, size.height, padding, layout, box), fitRef.current, ...maxZoom());
     } else {
@@ -931,7 +947,7 @@ export function TreeCanvas({
       />
 
       {/* Một hàng cho nút phóng (trái) và nút chia sẻ (phải); khung cây hẹp thì xuống dòng thay vì đè lên nhau. */}
-      <div className="tree__bar">
+      <div className="tree__bar" ref={barRef}>
         <div className="tree__zoom" role="group" aria-label={t("zoomReset")}>
           <button type="button" onClick={() => zoomBy(1.6)} aria-label={t("zoomIn")} title={t("zoomIn")}>
             +

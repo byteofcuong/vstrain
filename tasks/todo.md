@@ -779,6 +779,19 @@ Không thêm dependency, không migration. Kết quả: `docs/KET-QUA.md`, mục
 
 **Điều cần biết:** tiêu chí 1 chậm gấp đôi mốc M7 trên cây nhỏ hơn, chưa rõ vì sao. Sửa một địa danh nay xếp một job publish cho mỗi cây chứa mẫu (cây genome và cây gen E), nên chậm hơn. Script đo sửa địa danh phải trả lại mọi dataset chứa mẫu thử, không chỉ dataset đang đo (lần chạy đầu để sót).
 
+## Phase 31: nhãn nhánh không chồng nhau, hàng nút không che cây
+
+Chỉ giao diện; không thêm dependency, không đụng backend. Đặc tả: `specs/SPEC-viewer-cum-dich.md`, mục "Nhãn nhánh không chồng nhau".
+
+- [x] T31.1 Nhãn nhánh đè lên một nhãn đã vẽ thì bị bỏ; nhánh nhiều tip đang hiện hơn được vẽ trước, bằng nhau thì node gần gốc; chữ tràn mép trái được dời vào. Kiểm chứng: `src/tree/draw.parity.test.ts`
+- [x] T31.2 `Surface.measureText`; `SvgSurface` đo bằng `OffscreenCanvas`, không có thì ước lượng. Kiểm chứng: `src/tree/svg.test.ts`
+- [x] T31.3 Lề trên của cây theo đáy hàng nút (`ResizeObserver`), kể cả khi hàng nút cao lên mà khung không đổi cỡ (đổi ngôn ngữ ở 640 px). Kiểm chứng: e2e `viewer.spec.ts` "the zoom and share buttons never cover the tree"
+- [x] T31.4 Ảnh 1280/390 px: SARS-CoV-2 (clade, aa), sởi N450, DENV1, dengue tổng. Kiểm chứng: `do-dac/results/P31-nhan-nhanh/anh/`
+
+**Kiểm chứng (2026-10-26, mã cuối):** `npm test` 461 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 80 passed; `npm run build` rồi `npm run e2e:web` 88 passed. Mutation check: 18 chỗ sửa thử (12 ở bộ vẽ nhãn, 6 ở lề trên), tất cả bị bắt. Backend không đổi.
+
+**Điều cần biết:** test cũ "chỉ hiện ở nhánh có hơn 3%…" đặt nhãn "cụm hai tip" lên cha của tip 0, mà ở cây ngẫu nhiên đó cha ấy là gốc, nên hai nhãn nằm cùng node; nay test chọn một cụm hai tip thật. Khi chỉ lề trên đổi, vùng đang xem phải đo theo lề cũ, nếu không phần trên của cây bị cắt khỏi khung (test e2e bắt được ở bước đổi ngôn ngữ). Nhãn aa dài vẫn có thể tràn qua mép phải của canvas, như Auspice.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

@@ -105,6 +105,15 @@ export class Recorder implements Surface {
   fillText(text: string, x: number, y: number): void {
     this.texts.push({ text, x, y, font: this.font, align: this.textAlign });
   }
+  measureText(text: string): TextMetrics {
+    return { width: textWidth(text, this.font) } as TextMetrics;
+  }
+}
+
+/** Độ rộng chữ mà `Recorder` báo: 0,6 × cỡ chữ mỗi ký tự, để test tính trước được hộp của nhãn. */
+export function textWidth(text: string, font: string): number {
+  const size = Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 10);
+  return text.length * size * 0.6;
 }
 
 /** Một cảnh trong đó cây phủ đúng hình vuông [0, size] × [0, size], mọi tip đều hiện, không tô màu. */
