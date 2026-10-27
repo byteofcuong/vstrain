@@ -934,6 +934,19 @@ Ngày theo trục ngang, độ phân kỳ theo trục dọc, nhánh thẳng từ
 
 **Điều cần biết:** nhãn tốc độ ở góc trái (không giữa như Auspice) vì đường hồi quy cắt ngang nhãn đặt giữa; nhánh chéo chưa gom theo pixel, đo ở P42.
 
+## Phase 42: đo lại viewer, sửa lưới tìm nhánh, sửa báo cáo
+
+Đo lại viewer sau P38–P41 bằng harness W5 cộng ba phép đo mới (bố cục clock, nhịp animation, panel đa dạng khi lọc); sửa lưới tìm nhánh khi đo thấy đổi sang clock ở 100 nghìn tip bận 306 ms. Kết quả: `docs/KET-QUA.md`, mục "Đo lại sau bố cục Lai, animation và bố cục clock"; chi tiết `do-dac/results/P42-do-lai/README.md`. Không mời reviewer (đo và một chỗ sửa hiệu năng của giao diện).
+
+- [x] T42.1 Harness `do-dac/scripts/p42-do-lai/do_viewer_p42.mjs` (dựng từ W5 bằng `tao_harness_p42.py`); đo 35 nghìn, 100 nghìn tip và DENV1 qua nginx, 5 lần mỗi cây. Kiểm chứng: `tom_tat.txt`, các tiêu chí 3, 3b, 3d (A5), 3e (E4) đạt
+- [x] T42.2 Lưới tìm nhánh ghi đoạn chéo vào đúng các ô nó đi qua (`tree/grid.ts`). Kiểm chứng: `grid.test.ts` (số mục không quá số ô các đoạn đi qua; tìm nhánh khớp phép tìm vét cạn ở clock và toả tròn), đổi sang clock ở 100 nghìn tip 306 thành 168 ms
+- [x] T42.3 Ghi số vào `KET-QUA.md`, `SPEC-parity.md` (V1.9, V2.6, V2.7, V5.2, V6.3; V7.1 cắt kèm lý do), `SPEC-viewer-{animation,panel-auspice,clock}.md`, README (tính năng, giới hạn)
+- [x] T42.4 Báo cáo đồ án: `do-dac/bao-cao/ban-chuyen-nghiep/p42_bao_cao.py`; bản đầy đủ dựng lại (165 trang), bản gọn dựng lại; các bước kiểm không lỗi
+
+**Kiểm chứng (2026-10-27, mã cuối):** pytest api 1.231 passed / 15 skipped, worker 1.246 passed, `ruff` sạch; `npm test` 643 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 106 passed; `npm run e2e:web` 114 passed (cả hai với `--workers=1`). Mutation check: 4/4 bị bắt (`do-dac/scripts/mutation/mutants_p42.py`).
+
+**Điều cần biết:** đo mỗi lần bằng một tiến trình riêng cho trình duyệt nguội ở mọi lần (khung hình đầu chậm thêm khoảng 200 ms, trông như vượt ngưỡng); đo như P37, 5 lần trong một tiến trình. Cây 100 nghìn tip mở trong 1,45 và 1,72 giây ở hai lượt đo với cùng mã ở phần tải: dao động chưa tìm hiểu.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

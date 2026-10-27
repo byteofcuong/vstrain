@@ -107,6 +107,34 @@ Harness W5 như các lần trước, qua nginx, 5 lần mỗi cây; cả 15 lầ
 - Cây DENV1 thật (1.705 tip): khung hình đầu 265 ms; lần vẽ lâu nhất 4,9 ms trên 70 lần vẽ của các thao tác.
 - Số liệu: `viewer_35000_tip_p37.json`, `viewer_100000_tip_p37.json`, `viewer_denv1_p37.json`.
 
+## Đo lại sau bố cục Lai, animation và bố cục clock (2026-10-27)
+
+Sau Phase 38–41 (mẫu chưa công bố, bố cục "Lai" với hai panel theo Auspice, animation theo thời gian, bố cục clock), viewer được đo lại bằng harness W5 cộng ba phép đo mới, qua nginx, 5 lần mỗi cây. Script `do-dac/scripts/p42-do-lai/do_viewer_p42.mjs` (dựng từ harness W5, các thao tác cũ không đổi); chi tiết ở `do-dac/results/P42-do-lai/README.md`.
+
+| # | Ngưỡng | Đo lại 2026-10-27 (P37) | Đo lại sau Phase 41 | Đạt |
+|---|---|---|---|---|
+| 3 | ≤ 1 giây ở 35 nghìn tip | 0,78 giây | 0,80 giây | có |
+| 3b | ≤ 100 ms main thread | nhiều nhất 93 ms | nhiều nhất 71 ms (đổi cột màu); đổi sang clock 57 ms (nhiều nhất 63) | có |
+| 3d (mới, A5) | ≤ 30 ms main thread mỗi nhịp animation, 35 nghìn tip | — | 6,4 ms (nhiều nhất 6,9) | có |
+| 3e (mới, E4) | ≤ 50 ms main thread khi lọc lúc panel đa dạng mở, 35 nghìn tip | — | 31 ms (nhiều nhất 33), task dài nhất 14 ms | có |
+
+| Thao tác, trung vị ms (nhiều nhất) | 35 nghìn tip, P37 | 35 nghìn tip | 100 nghìn tip | DENV1 |
+|---|---:|---:|---:|---:|
+| Khung hình đầu | 783 | 798 | 1.723 | 261 |
+| Đổi cột màu | 69 (93) | 66 (71) | 124 (134) | 16 (17) |
+| Lọc theo giá trị | 22 (27) | 23 (30) | 24 (31) | 16 (19) |
+| Lọc theo ngày | 12 (18) | 12 (18) | 15 (18) | 9 (13) |
+| Đổi sang toả tròn | 45 (49) | 39 (41) | 96 (99) | 11 (26) |
+| Đổi sang clock | — | 57 (63) | 168 (169) | 13 (16) |
+| Một nhịp animation | — | 6,4 (6,9) | 8,1 (8,9) | 5,4 (6,0) |
+| Lọc khi panel đa dạng mở | — | 31 (33) | 42 (92) | 31 (35) |
+
+- **Panel đa dạng tính lại theo bộ lọc trong worker:** panel đổi khoảng 518 ms sau khi bấm lọc, trong đó 500 ms là chờ bộ lọc yên (như Auspice chờ trước khi tính lại); worker tính và gửi lại trong 4–6 ms ở 35 nghìn tip, 6 ms ở 100 nghìn tip.
+- **Animation:** worker vẽ khoảng 20 khung hình mỗi giây; ở 35 nghìn tip có một task 36,5 ms trong một lần đo, các lần khác dưới 11 ms.
+- **Sửa khi đo:** lần đo đầu cho đổi sang clock ở 100 nghìn tip bận 306 ms, vì lưới tìm nhánh ghi mỗi nhánh chéo vào mọi ô của hộp bao của nó (14,7 triệu mục). Nay đoạn chéo chỉ được ghi vào các ô nó đi qua (3,2 triệu mục): đổi sang clock 168 ms, đổi sang toả tròn 195 thành 96 ms ở 100 nghìn tip; bố cục chữ nhật không đổi. Test viết trước, mutation 4/4.
+- Cây 100 nghìn tip mở trong 1,72 giây ở lượt này và 1,45 giây ở lượt trước khi sửa lưới, với cùng mã ở phần tải; khoảng dao động này **chưa tìm hiểu**.
+- Số liệu: `viewer_35000_tip_p42.json`, `viewer_100000_tip_p42.json`, `viewer_denv1_p42.json`.
+
 ## Điều ứng dụng không làm tốt hơn
 
 Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer mở cây lớn chậm hơn (0,78 so với 0,47 giây ở 35 nghìn tip; các mục trên).
@@ -210,7 +238,7 @@ Chromium headless qua Playwright, cửa sổ 1920 × 1080, cache tắt, mỗi l�
 
 ## Kiểm thử
 
-Bản cuối (2026-10-27): 1.214 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.229 test trong image worker với công cụ thật, 570 test logic của frontend, 89 test đầu-cuối và 97 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
+Bản cuối (2026-10-27, sau Phase 42): 1.231 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1246 test trong image worker với công cụ thật, 643 test logic của frontend, 106 test đầu-cuối và 114 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
 
 Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một request ghi lớn hơn trần của API có lúc nhận trang 502 của nginx thay cho lời từ chối 413 của API (2 trong 160 request 4,5 MB), vì API trả lời rồi đóng kết nối khi nginx còn đang gửi thân. Sau khi sửa (API đọc bỏ thân rồi mới trả lời): 640 request liền đều nhận 413.
 
@@ -218,6 +246,6 @@ Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một 
 
 - Nhiều người dùng cùng lúc, mạng chậm, máy khác.
 - Bộ nhớ và thời gian của viewer trên điện thoại.
-- Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao cây 100 nghìn tip mở chậm hơn lần đo trước: đã ghi số, chưa tìm nguyên nhân. Vì sao lọc và đổi màu chậm đi sau Phase 32 thì đã tìm ra và sửa ở Phase 33 (raster canvas trên main thread).
+- Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao cây 100 nghìn tip mở chậm hơn lần đo trước (và dao động khoảng 300 ms giữa hai lượt đo của Phase 42): đã ghi số, chưa tìm nguyên nhân. Vì sao lọc và đổi màu chậm đi sau Phase 32 thì đã tìm ra và sửa ở Phase 33 (raster canvas trên main thread).
 - Chất lượng khoa học của cách chọn mẫu: workflow của Nextstrain tính phần khoa học (đối chứng K9 ở `SPEC-parity.md`), còn việc chọn mẫu đưa vào workflow vẫn là quy tắc của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm), chưa so với cách chọn theo độ gần di truyền.
 - Cây sởi và SARS-CoV-2 mới chạy thật một lần mỗi cây (P29); chưa đối chứng như K9.

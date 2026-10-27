@@ -94,7 +94,7 @@ Tới P38, bản đồ, tần suất và đa dạng xếp chồng trong một c�
 | E1 | Đạt: vitest `diversity.test.ts` (số tính tay, lọc một nhánh, bỏ N và X, so với cách tính ngây thơ trên cây ngẫu nhiên 400 tip); e2e E1 (lọc Việt Nam, số sự kiện khớp phép tính độc lập từ `mutations.json`); e2e D2 (không lọc thì khớp `entropy.json`) |
 | E2 | Đạt: e2e E2 (kéo ở dải điều hướng ghi `gmin`, `gmax`; bấm gen E ở dải gen thì sang amino acid của E; "Về cả genome"; bấm một vị trí ở cả genome thì tự phóng, lề không quá 1.000 nt); vitest `brush.test.ts` |
 | E3 | Đạt: vitest `genotype.test.ts`, `view.test.ts`; e2e E3 (bấm rồi Shift + bấm cho `c=gt-E_a,b`, hai thanh được chọn, legend ghép " / ", mở lại link đúng) |
-| E4 | Đo ở P42 |
+| E4 | Đạt (P42): lọc lúc panel đa dạng mở ở cây 35 nghìn tip bận main thread 31 ms (nhiều nhất 33), task dài nhất 14 ms; panel đổi 518 ms sau khi bấm (500 ms chờ, worker 4–6 ms); `do-dac/results/P42-do-lai/README.md` |
 | E5 | Đạt: mutation 34/34 (`do-dac/scripts/mutation/mutants_p39.py`, danh sách `mutants_p39_list.py`; mọi mutant giao diện biên dịch được, `kiem_bien_dich_p39.py`); ảnh 1280 và 390 px ở `do-dac/results/P39-bo-cuc-lai/anh/` |
 
 Lượt mutation đầu có ba mutant sống sót, mỗi cái chỉ ra một chỗ test chưa kiểm: nhãn trên dải không nhìn trước ba mốc (Q05), trục rộng từ 1.000 px vẫn dùng 130 px (T02; ca 1.000 px trong test cho cùng kết quả với cả hai khoảng), hàng dưới không giới hạn chiều cao (C03). Đã thêm kiểm cho cả ba; lượt sau bắt được cả ba. Hai mutant C04, C05 thêm sau khi sửa bố cục màn hình hẹp, cùng kiểm mới của L2.

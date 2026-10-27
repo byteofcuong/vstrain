@@ -63,7 +63,7 @@ Người xem cho một cửa sổ thời gian trượt qua dữ liệu để th�
 | A2 | Đạt: vitest `view.test.ts` (`animate=…` đi và về, không có `dmin`, `dmax` khi chạy, năm dạng hỏng bị bỏ, thời lượng hỏng thành 30 s); e2e (URL khi chạy; link có `animate` tự chạy với đúng lặp, tích luỹ, tốc độ) |
 | A3 | Đạt: e2e (trong 2 giây, tức 40 nhịp, `history.replaceState` được gọi không quá 2 lần; địa chỉ không đổi giữa các nhịp; biểu đồ tần suất `aria-busy` khi chạy và tính lại sau khi dừng) |
 | A4 | Đạt: e2e (kéo thanh trượt hay gõ ngày thì dừng; hai đầu không vượt qua nhau; thanh trượt và ô ngày cùng một ngày); vitest `dates.test.ts` (`dateExtent` là `null` khi không có ngày nào hay mọi tip cùng một ngày, và khi đó không có điều khiển) |
-| A5 | Đo ở P42 |
+| A5 | Đạt (P42): một nhịp ở cây 35 nghìn tip bận main thread 6,4 ms (nhiều nhất 6,9), 100 nghìn tip 8,1 ms, DENV1 5,4 ms; `do-dac/results/P42-do-lai/README.md`. Nhãn tip và bản đồ vẫn cập nhật mỗi nhịp, không cần bỏ |
 | A6 | Đạt: mutation 17/17 (`do-dac/scripts/mutation/mutants_p40.py`, danh sách `mutants_p40_list.py`, mọi mutant biên dịch được, `kiem_bien_dich_p40.py`); ảnh 1280 và 390 px ở `do-dac/results/P40-animation/anh/` |
 
 Lượt mutation đầu có một mutant sống sót: ghi cửa sổ hiện tại vào `animate` (U03). Test link dùng chế độ tích luỹ, nên đầu trái đứng yên và địa chỉ không đổi. Đã thêm kiểm "địa chỉ không đổi giữa các nhịp" vào test không tích luỹ; lượt sau bắt được.

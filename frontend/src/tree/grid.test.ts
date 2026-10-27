@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { randomTree, smallTree } from "./fixtures";
-import { buildBranchGrid, nearestBranch } from "./grid";
+import { buildBranchGrid, gridSize, nearestBranch } from "./grid";
 import { computePositions } from "./layout";
 import { parseTree } from "./parse";
 
@@ -139,5 +139,118 @@ describe("nearestBranch, clock layout (Phase 41)", () => {
   it("has no tee: nothing where the rectangular layout puts one", () => {
     expect(Number.isNaN(grid.x0[tree.nodeCount + 1])).toBe(true);
     expect(nearestBranch(grid, 0.5, 0.01, 0.02, 0.02, everything)).toBe(-1);
+  });
+});
+
+describe("buildBranchGrid, slanted branches (Phase 42)", () => {
+  const big = parseTree(randomTree(3000, 9));
+  const clock = computePositions(big, "clock", "time");
+  const bigGrid = buildBranchGrid(big, clock);
+  const size = gridSize(big.tipCount);
+  const cellOf = (value: number) => Math.min(size - 1, Math.max(0, Math.floor(value * size)));
+
+  it("records each branch only in the cells it crosses, not in its whole bounding box", () => {
+    // Một đoạn thẳng đi qua nhiều nhất (số cột + số hàng − 1) ô; hộp bao thì là (số cột × số hàng).
+    let crossed = 0;
+    for (let i = 1; i < big.nodeCount; i++) {
+      const columns = Math.abs(cellOf(clock.x[i]) - cellOf(clock.x[big.parent[i]])) + 1;
+      const rows = Math.abs(cellOf(clock.y[i]) - cellOf(clock.y[big.parent[i]])) + 1;
+      crossed += columns + rows - 1;
+    }
+    expect(bigGrid.items.length).toBeLessThanOrEqual(crossed);
+  });
+
+  it("still agrees with a search over every branch", () => {
+    const shown = new Uint8Array(big.nodeCount).fill(1);
+    let state = 11;
+    const random = () => {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      return (state >>> 0) / 4294967296;
+    };
+    const [rx, ry] = [0.01, 0.01];
+    /** Khoảng cách (đã chia cho bán kính) từ điểm tới đoạn cha → node. */
+    const distanceOf = (i: number, x: number, y: number) => {
+      const ax = (clock.x[big.parent[i]] - x) / rx;
+      const ay = (clock.y[big.parent[i]] - y) / ry;
+      const dx = (clock.x[i] - x) / rx - ax;
+      const dy = (clock.y[i] - y) / ry - ay;
+      const length = dx * dx + dy * dy;
+      const t = length > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length)) : 0;
+      return (ax + t * dx) ** 2 + (ay + t * dy) ** 2;
+    };
+    let hits = 0;
+    for (let n = 0; n < 400; n++) {
+      const x = random();
+      const y = random();
+      const found = nearestBranch(bigGrid, x, y, rx, ry, shown);
+      let best = -1;
+      let bestDistance = 1;
+      for (let i = 1; i < big.nodeCount; i++) {
+        const distance = distanceOf(i, x, y);
+        if (distance <= bestDistance) {
+          bestDistance = distance;
+          best = i;
+        }
+      }
+      expect(found === -1, `point ${n}`).toBe(best === -1);
+      if (best !== -1) {
+        expect(distanceOf(found, x, y)).toBeCloseTo(distanceOf(best, x, y), 6);
+        hits++;
+      }
+    }
+    expect(hits).toBeGreaterThan(50);
+  });
+});
+
+describe("buildBranchGrid, stems of the radial layout (Phase 42)", () => {
+  it("finds stems that run in every direction, as a search over every stem does", () => {
+    // Toả tròn: thân ở nửa trái đi từ phải sang trái, ở nửa trên đi từ dưới lên.
+    const big = parseTree(randomTree(3000, 5));
+    const radial = computePositions(big, "radial", "time");
+    const grid = buildBranchGrid(big, radial);
+    const shown = new Uint8Array(big.nodeCount).fill(1);
+    let state = 13;
+    const random = () => {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      return (state >>> 0) / 4294967296;
+    };
+    const r = 0.004;
+    const distanceOf = (i: number, x: number, y: number) => {
+      const ax = (grid.x0[i] - x) / r;
+      const ay = (grid.y0[i] - y) / r;
+      const dx = (grid.x1[i] - x) / r - ax;
+      const dy = (grid.y1[i] - y) / r - ay;
+      const length = dx * dx + dy * dy;
+      const t = length > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length)) : 0;
+      return (ax + t * dx) ** 2 + (ay + t * dy) ** 2;
+    };
+    const quadrants = new Set<string>();
+    for (let n = 0; n < 400; n++) {
+      // Điểm gần một thân nhánh ngẫu nhiên, để phép thử chạm tới thân ở mọi hướng.
+      const node = 1 + Math.floor(random() * (big.nodeCount - 1));
+      const t = random();
+      const x = grid.x0[node] + t * (grid.x1[node] - grid.x0[node]) + (random() - 0.5) * r;
+      const y = grid.y0[node] + t * (grid.y1[node] - grid.y0[node]) + (random() - 0.5) * r;
+      const found = nearestBranch(grid, x, y, r, r, shown);
+      let best = -1;
+      let bestDistance = 1;
+      for (let i = 1; i < big.nodeCount; i++) {
+        const distance = distanceOf(i, x, y);
+        if (distance <= bestDistance) {
+          bestDistance = distance;
+          best = i;
+        }
+      }
+      expect(found === -1, `point ${n}`).toBe(best === -1);
+      if (best !== -1) {
+        expect(distanceOf(found, x, y)).toBeCloseTo(distanceOf(best, x, y), 6);
+        quadrants.add(`${grid.x1[best] < grid.x0[best]}-${grid.y1[best] < grid.y0[best]}`);
+      }
+    }
+    expect(quadrants.size).toBe(4);
   });
 });

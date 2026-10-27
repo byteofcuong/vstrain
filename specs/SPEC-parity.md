@@ -103,11 +103,14 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | V1.6 | 1. Cụm dịch | Thanh CI ở node | `ci` | should | P28 | test + ảnh | dữ liệu có (`numDateLower/Upper`), chưa vẽ | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
 | V1.7 | 1. Cụm dịch | Nhãn tip khi phóng đủ lớn, chọn cột làm nhãn | `tl` | should | P28 | test + ảnh | không | đạt (2026-10-24), `SPEC-viewer-cum-dich.md` |
 | V1.8 | 1. Cụm dịch | Cây vẽ và thao tác như Auspice: đoạn nối dưới thân nhánh, màu nhánh và tip của Auspice, rê nhánh thấy nhánh đậm lên, bảng rê chuột như `hover.js`, bấm tip hay shift + bấm nhánh mở bảng chi tiết (bảng đột biến bấm được, chép TSV), bấm nhánh gốc của khung để lùi ra | `phyloTree`, `infoPanels` | must | P32 (thêm, theo yêu cầu 2026-10-26) | test bộ vẽ + e2e `auspice.spec.ts` | nhánh trông đứt đoạn; tooltip riêng; bảng "Mẫu" ở cột phải | đạt (2026-10-26), `SPEC-viewer-hien-thi-auspice.md` |
+| V1.9 | 1. Cụm dịch | Bố cục clock: ngày × độ phân kỳ, nhánh thẳng, hồi quy qua gốc trên tip đang hiện kèm tốc độ ước lượng, lưới hai trục (`l=clock`, `branches`, `regression`) | layout clock | should | P41 (thêm, plan P38–P42) | vitest + e2e `clock.spec.ts` | không | đạt (2026-10-27), `SPEC-viewer-clock.md` |
 | V2.1 | 2. Tình hình | Tô theo mọi coloring của build (kể cả `num_date`, `major_lineage`, `minor_lineage`), thang liên tục và thời gian | `c` | must | P27, P28 | e2e kịch bản 2 | 6 cột phân loại | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V2.2 | 2. Tình hình | Bảng màu đủ nhóm, lấy scale của upstream; không gộp "Khác" | `colors.tsv`, `color_schemes` | must | P28 | test `colors.ts` | gộp xám khi > 8 nhóm | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V2.3 | 2. Tình hình | Lọc theo mọi trait, nhiều giá trị, kể cả `authors` | `f_<key>` | must | P28 | e2e kịch bản 2 | ngày, cột, bản đồ | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V2.4 | 2. Tình hình | Panel tần suất xếp chồng theo màu đang chọn, mặc định trên tip Việt Nam, có công tắc "toàn bộ", theo bộ lọc | panel frequencies | must | P27, P28 | e2e kịch bản 2 | không | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V2.5 | 2. Tình hình | Rê chuột vào dòng legend thì phóng to tip khớp | legend hover | should | P28 | test | không | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
+| V2.6 | 2. Tình hình | Bố cục "Lai": cây và bản đồ ở trên, tần suất và đa dạng ở dưới; tần suất vẽ như Auspice (dải theo thứ tự legend đảo, nhãn trên dải, rê ra đường và bảng, chuẩn hoá bật tắt) | panel frequencies | must | P39 (thêm) | vitest + e2e `layout.spec.ts`, `situation.spec.ts` | panel xếp chồng ở cột phải | đạt (2026-10-27), `SPEC-viewer-panel-auspice.md` |
+| V2.7 | 2. Tình hình | Animation theo thời gian (cửa sổ 7,5% trượt mỗi 50 ms, ba tốc độ, lặp, tích luỹ; `animate=`) và thanh trượt ngày hai đầu | animation controls | should | P40 (thêm) | vitest + e2e `animation.spec.ts` | không | đạt (2026-10-27), `SPEC-viewer-animation.md` |
 | V3.1 | 3. Chia sẻ | Trạng thái xem trên URL (`c`, `f_<key>`, `dmin`, `dmax`, `l`, `m`, `label`, `tl`, `ci`, `p`), mở link ra đúng góc nhìn | query string | must | P28 | e2e kịch bản 2 | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
 | V3.2 | 3. Chia sẻ | Xuất SVG và PNG của cây kèm legend | "Download data" → SVG | must | P28 | e2e | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
 | V3.3 | 3. Chia sẻ | Tải Newick (thời gian, độ phân kỳ), Nexus, metadata TSV, authors TSV, acknowledgements, Auspice JSON — **của phần đang lọc** khi có nghĩa | "Download data" | must | P28 | e2e kịch bản 3: số dòng = số tip đang hiện | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
@@ -116,9 +119,11 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | V3.6 | 3. Chia sẻ | Chọn dataset ngay trong viewer, sidebar thu gọn, hướng dẫn thao tác hiện trên màn hình | dataset selector, sidebar | should | P28 | e2e | không | đạt (2026-10-24), `SPEC-viewer-chia-se.md` |
 | V4.1 | 4. Du nhập | Tô nhánh theo nước suy luận, hiện độ tin cậy | trait của node trong, `confidence` | should | P29 | test + ảnh | không | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
 | V5.1 | 5. Theo dõi đột biến | Panel entropy nt/aa, chọn gen (mặc định E); bấm vị trí để tô theo genotype tại đó (`gt`, `gmin`, `gmax`) | panel entropy | should | P29 | e2e | không | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
+| V5.2 | 5. Theo dõi đột biến | Panel đa dạng tính lại trên mẫu đang hiện (trong worker), dải gen, dải điều hướng kéo chọn vùng, Shift + bấm tô theo kiểu gen nhiều vị trí (`gt-E_a,b`) | panel entropy | should | P39 (thêm) | vitest + e2e `entropy.spec.ts` | tính trên toàn cây, một vị trí | đạt (2026-10-27), `SPEC-viewer-panel-auspice.md` |
 | V6.1 | 6. Mẫu của tôi | Tìm theo mọi trait; chọn kết quả thì cuộn và phóng tới tip | search | must | P28 | e2e kịch bản 4 | tìm theo tên, accession | đạt (2026-10-24), `SPEC-viewer-tinh-hinh.md` |
 | V6.2 | 6. Mẫu của tôi | Từ trang "Mẫu của tôi" có lối tắt tới tip trên cây | — | should | P29 | e2e | tip tạm đã có | đạt (2026-10-26), `SPEC-viewer-du-nhap-dot-bien.md` |
-| V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | cắt vì hạn, ghi là hạn chế |
+| V6.3 | 6. Mẫu của tôi | Mẫu nộp mặc định chưa công bố: vẫn kiểm tra và gắn tạm, chỉ người nộp và admin thấy, công bố tay, không rút lại | — (Nextstrain không có mẫu nộp) | must | P38 (thêm) | test API + e2e `submission.spec.ts`; reviewer hai pha | mẫu công khai ngay | đạt (2026-10-27), `SPEC-submission.md` |
+| V7.1 | 7. Lây lan trên bản đồ | Đường lây giữa nước/tỉnh từ traits | `transmissions` | should | — | — | không; **cắt đầu tiên** | cắt (quyết định 2026-10-27): workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam; ghi là hạn chế |
 
 **Đã có, giữ nguyên:** phóng và kéo; bố cục chữ nhật / toả tròn; trục thời gian / độ phân kỳ; lọc theo khoảng ngày; bản đồ lọc theo miền/vùng/tỉnh (63 và 34 tỉnh); bảng chi tiết mẫu; song ngữ; tip tạm.
 
@@ -137,7 +142,7 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | Tanglegram (so hai cây) | Không việc nào của người dùng Việt Nam cần so hai cây cạnh nhau |
 | Stream trees | Còn thử nghiệm ở Auspice |
 
-**Cắt vì hạn, ghi là hạn chế** (không phải "không áp dụng"): bố cục clock, unrooted, scatter; animation theo thời gian; đường lây trên bản đồ (V7.1); lịch sử build theo ngày; chọn mẫu theo độ gần di truyền.
+**Cắt vì hạn, ghi là hạn chế** (không phải "không áp dụng"): bố cục unrooted, scatter; đường lây trên bản đồ (V7.1); lịch sử build theo ngày; chọn mẫu theo độ gần di truyền. Bố cục clock và animation theo thời gian từng nằm trong danh sách này, đã làm ở P40, P41.
 
 **Mầm bệnh thứ hai** (trước đây nằm trong danh sách cắt): làm ở P29, sởi chỉ cây N450, thêm SARS-CoV-2 làm dataset demo (dengue vẫn là mầm bệnh lõi, nộp mẫu chỉ cho dengue); kết quả ở `specs/SPEC-nhieu-mam-benh.md`.
 

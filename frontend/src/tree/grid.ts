@@ -132,14 +132,32 @@ export function buildBranchGrid(tree: Tree, positions: Positions, size = gridSiz
   }
   // Hai lượt: đếm số đoạn của mỗi ô, rồi ghi. Đoạn không có (gốc, tip, cung) mang NaN và được bỏ qua.
   const start = new Int32Array(size * size + 1);
+  // Đoạn được ghi vào đúng các ô nó đi qua. Đoạn ngang hay dọc (bố cục chữ nhật) chiếm đúng hộp bao của nó. Đoạn chéo
+  // (bố cục clock, thân nhánh của bố cục toả tròn) thì đi theo từng cột mà đoạn chạm tới, trong mỗi cột ghi các hàng
+  // nằm giữa độ cao của đoạn ở hai mép cột: ghi cả hộp bao thì một nhánh dài của clock chiếm hàng nghìn ô (cây 100
+  // nghìn tip: 14,7 triệu mục thay vì 3,2 triệu).
   const visit = (s: number, record: (index: number) => void) => {
     if (Number.isNaN(x0[s])) return;
-    const column0 = cell(Math.min(x0[s], x1[s]), size);
-    const column1 = cell(Math.max(x0[s], x1[s]), size);
-    const row0 = cell(Math.min(y0[s], y1[s]), size);
-    const row1 = cell(Math.max(y0[s], y1[s]), size);
-    for (let row = row0; row <= row1; row++) {
-      for (let column = column0; column <= column1; column++) record(row * size + column);
+    const forward = x0[s] <= x1[s];
+    const ax = forward ? x0[s] : x1[s];
+    const ay = forward ? y0[s] : y1[s];
+    const bx = forward ? x1[s] : x0[s];
+    const by = forward ? y1[s] : y0[s];
+    const column0 = cell(ax, size);
+    const column1 = cell(bx, size);
+    if (ax === bx || ay === by) {
+      const row1 = cell(Math.max(ay, by), size);
+      for (let row = cell(Math.min(ay, by), size); row <= row1; row++) {
+        for (let column = column0; column <= column1; column++) record(row * size + column);
+      }
+      return;
+    }
+    const slope = (by - ay) / (bx - ax);
+    for (let column = column0; column <= column1; column++) {
+      const fromY = column === column0 ? ay : ay + (column / size - ax) * slope;
+      const toY = column === column1 ? by : ay + ((column + 1) / size - ax) * slope;
+      const row1 = cell(Math.max(fromY, toY), size);
+      for (let row = cell(Math.min(fromY, toY), size); row <= row1; row++) record(row * size + column);
     }
   };
   for (let s = 1; s < segments; s++) visit(s, (index) => start[index + 1]++);

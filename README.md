@@ -8,7 +8,7 @@
 
 ## Ứng dụng làm được gì
 
-- **Xem:** danh sách bộ dữ liệu theo mầm bệnh; cây vẽ bằng Canvas (bố cục chữ nhật và toả tròn, trục thời gian hoặc độ phân kỳ); rê chuột vào nhánh để thấy đột biến và ngày suy luận kèm khoảng tin cậy; tô màu và lọc theo mọi thuộc tính của workflow; tần suất theo thời gian; đa dạng theo vị trí và tô theo kiểu gen; bản đồ theo miền, vùng, tỉnh (bộ 63 tỉnh cũ và bộ 34 đơn vị từ 1/7/2025); chia sẻ góc nhìn bằng link; xuất ảnh; tải cây, metadata và FASTA của phần đang lọc; tiếng Việt và tiếng Anh.
+- **Xem:** danh sách bộ dữ liệu theo mầm bệnh; cây vẽ bằng Canvas trong Web Worker (bố cục chữ nhật, toả tròn và clock với đường hồi quy qua gốc, trục thời gian hoặc độ phân kỳ); cây, bản đồ và hai biểu đồ xếp chung một màn hình; animation theo thời gian với thanh trượt ngày; rê chuột vào nhánh để thấy đột biến và ngày suy luận kèm khoảng tin cậy; tô màu và lọc theo mọi thuộc tính của workflow; tần suất theo thời gian; đa dạng theo vị trí tính lại trên các mẫu đang hiện, tô theo kiểu gen ở một hay nhiều vị trí; bản đồ theo miền, vùng, tỉnh (bộ 63 tỉnh cũ và bộ 34 đơn vị từ 1/7/2025); chia sẻ góc nhìn bằng link; xuất ảnh; tải cây, metadata và FASTA của phần đang lọc; tiếng Việt và tiếng Anh.
 - **Nộp mẫu (dengue):** người nộp đăng nhập, gửi một file FASTA kèm ngày và nơi lấy mẫu. Hệ thống tự tìm serotype, kiểm tra chất lượng, rồi gắn tạm mẫu vào cây đang phát. Mẫu thành tip chính thức ở lần dựng cây kế tiếp. Người nộp sửa được tên, ngày, tỉnh và vật chủ của mẫu mình đã nộp.
 - **Vận hành:** dữ liệu GenBank tự nạp theo lịch; cây được dựng lại theo lịch và chỉ khi đầu vào đã đổi; sao lưu mỗi ngày; admin theo dõi các việc nền (kể cả từng rule của workflow), chạy lại việc hỏng, và gán các cách viết địa danh chưa khớp ngay trên giao diện.
 
@@ -194,10 +194,10 @@ backups/            bản sao lưu; không nằm trong git
 - Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản mới làm cho DENV1; cây sởi và SARS-CoV-2 mới qua `augur validate`.
 - Mẫu nộp mặc định chưa công bố: chỉ người nộp và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Chưa có phân quyền theo phòng xét nghiệm. Chỉ dengue nhận mẫu nộp.
 - Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh.
-- Chưa có đường lây trên bản đồ, bố cục clock, animation theo thời gian như Auspice.
+- Chưa có đường lây trên bản đồ như Auspice: workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam. Chưa có bố cục unrooted và scatter.
 - Giới hạn đăng nhập theo địa chỉ IP nằm ở nginx (30 lần liền nhau, sau đó một lần mỗi 2 giây). Trên Docker Desktop mọi người dùng tới nginx với cùng một địa chỉ, nên ở máy phát triển giới hạn này là chung.
 - Không có tự đăng ký và không có "quên mật khẩu" qua email (hệ thống không gửi thư): tài khoản do admin tạo, người quên mật khẩu nhờ admin đặt lại. Mật khẩu admin đặt không bị ép đổi ở lần đăng nhập đầu.
-- Mỗi lần nộp một chuỗi, và chuỗi của mẫu đã nộp không sửa được (chuỗi khác là mẫu khác).
+- Mỗi lần nộp tới 20 chuỗi; chuỗi của mẫu đã nộp không sửa được (chuỗi khác là mẫu khác).
 - Vùng của 34 đơn vị hành chính mới chưa có nguồn chính thức nên chưa được gán; mã đơn vị là mã nội bộ.
 - Cách chọn mẫu bối cảnh thế giới cho mỗi cây là một quy tắc đơn giản (luân phiên theo nước và năm), chưa theo độ gần di truyền.
 

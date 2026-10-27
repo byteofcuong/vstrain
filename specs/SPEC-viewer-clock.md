@@ -62,7 +62,7 @@ Người xem đặt mỗi node ở (ngày, độ phân kỳ) để thấy virus 
 - **Nhãn tốc độ ở góc trên bên trái của vùng vẽ, căn trái** (Auspice: bắt đầu ở giữa trừ 75 px, cách mép trên 50 px). Ảnh đầu tiên cho thấy đường hồi quy, vốn đi lên về bên phải, cắt ngang nhãn đặt giữa; ở 390 px nhãn còn bị cắt cả hai đầu. Nhãn rộng hơn chỗ trống thì thu nhỏ tới 12 px.
 - **Tên hai trục ghi bằng một dòng chữ HTML dưới cây** ("Trục ngang: ngày lấy mẫu. Trục dọc: độ phân kỳ.", như dòng đơn vị của trục phân kỳ ở bố cục chữ nhật), thay cho chữ "Date" và chữ xoay dọc "Divergence" của Auspice: bề mặt vẽ (canvas và SVG xuất ra) không có phép xoay.
 - **Tip không có ngày bị bỏ khỏi hồi quy.** Auspice cộng cả chúng nên ra NaN và không vẽ đường nào.
-- **Nhánh chéo không được gom theo pixel** như thân nhánh và đoạn nối của hai bố cục kia; cây 35 nghìn tip đo ở P42.
+- **Nhánh chéo không được gom theo pixel** như thân nhánh và đoạn nối của hai bố cục kia. Đo ở P42: lần vẽ ở cây 35 nghìn tip 10 ms (bố cục chữ nhật 14 ms), nên không cần gom.
 - **Phóng đều hai chiều, giới hạn 60 lần mỗi chiều**, không ép tỉ lệ vuông.
 - **Tip bị lọc không được vẽ**, như ở bố cục chữ nhật của webapp.
 - **Không có e2e cho tip tạm ở bố cục clock:** database phát triển không có mẫu nộp nào. Vị trí và nét nối có vitest (`provisional.test.ts`).
@@ -90,3 +90,15 @@ Bộ test: vitest 641; typecheck, lint sạch; `npm run e2e` 105 passed (cả b�
 - **Độ phân kỳ lưu dạng Float32:** so độ dốc tới khoảng tám chữ số; mốc ở đúng mép vùng vẽ lệch một phần nhỏ của pixel.
 - **Lượt `npm run e2e:web` đầu tiên hỏng một test bản đồ ở `page.goto` với `net::ERR_NO_BUFFER_SPACE`** (Windows cạn bộ đệm socket khi máy thiếu tài nguyên; 20 test sau đó không chạy). Chạy lại cả bộ: 114 passed.
 - Mutant viết `false && …` trước một phép thu hẹp kiểu (`guides.kind === "grid"`) làm `tsc` báo lỗi ở dòng sau; viết điều kiện luôn sai ở cuối (`&& width < 0`).
+
+## Đo ở Phase 42
+
+Harness W5 cộng ba phép đo mới (`do-dac/results/P42-do-lai/README.md`), qua nginx, 5 lần mỗi cây:
+
+| | 35 nghìn tip | 100 nghìn tip | DENV1 |
+|---|---:|---:|---:|
+| Đổi sang clock, main thread bận (nhiều nhất) | 57 ms (63) | 168 ms (169) | 13 ms (16) |
+| Lọc theo ngày ở clock | 11 ms (12) | 14 ms (18) | 8 ms (10) |
+| Lần vẽ của clock | 10 ms | 17 ms | 4 ms |
+
+Lượt đo đầu cho đổi sang clock ở 100 nghìn tip bận 306 ms: lưới tìm nhánh ghi mỗi nhánh chéo vào mọi ô của hộp bao của nó (14,7 triệu mục, dựng mất 142–212 ms). Sửa ở P42 (`tree/grid.ts`): đoạn chéo được ghi vào đúng các ô nó đi qua, theo từng cột (3,2 triệu mục, 96–111 ms); đoạn ngang hay dọc vẫn như cũ. Test viết trước (số mục không quá số ô các đoạn đi qua; tìm nhánh khớp phép tìm vét cạn ở bố cục clock và toả tròn), mutation 4/4 (`do-dac/scripts/mutation/mutants_p42.py`). Bố cục toả tròn cũng nhanh lên (100 nghìn tip: 195 thành 96 ms) vì thân nhánh của nó cũng chéo.
