@@ -35,8 +35,7 @@ async function openClock(page: Page, extra = ""): Promise<void> {
   await page.goto("about:blank");
   await page.goto(`${TREE}?l=clock${extra}`);
   await page.waitForFunction(
-    () =>
-      window.__vietstrain?.layout === "clock" && window.__vietstrain.frames > 0 && window.__vietstrain.stats !== null,
+    () => window.__vstrain?.layout === "clock" && window.__vstrain.frames > 0 && window.__vstrain.stats !== null,
   );
 }
 
@@ -49,19 +48,19 @@ test("choosing the clock layout draws straight branches and a root-to-tip regres
   await page.getByRole("group", { name: "Bố cục" }).getByLabel("Đồng hồ").check();
 
   await expect(page).toHaveURL(/[?&]l=clock(&|$)/);
-  await page.waitForFunction(() => window.__vietstrain?.layout === "clock");
+  await page.waitForFunction(() => window.__vstrain?.layout === "clock");
   // Trục do bố cục quyết định: không còn lựa chọn trục; hai lựa chọn của clock hiện ra.
   await expect(page.getByRole("group", { name: "Trục", exact: true })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Nhánh", exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: "Đường hồi quy" })).toBeVisible();
   await expect(page.locator(".tree__unit")).toHaveText("Trục ngang: ngày lấy mẫu. Trục dọc: độ phân kỳ.");
 
-  const fit = await page.evaluate(() => window.__vietstrain!.regression());
+  const fit = await page.evaluate(() => window.__vstrain!.regression());
   const slope = slopeOf(tree, () => true);
   expect(Math.abs(fit!.slope - slope) / slope).toBeLessThan(1e-5);
   expect(Math.abs(fit!.intercept + tree.numDate[0]! * slope) / (tree.numDate[0]! * slope)).toBeLessThan(1e-5);
   // Mỗi node trừ gốc một đoạn thẳng: không có đoạn nối dọc nào trong số đoạn đã vẽ.
-  const stats = await page.evaluate(() => window.__vietstrain!.stats!);
+  const stats = await page.evaluate(() => window.__vstrain!.stats!);
   expect(stats.branchesDrawn).toBeGreaterThan(0);
   expect(stats.branchesDrawn).toBeLessThanOrEqual(tree.parent.length - 1);
   expect(stats.tipsDrawn).toBeGreaterThan(0);
@@ -72,11 +71,11 @@ test("the regression is fitted again on the tips that pass the filter (K2)", asy
   await openClock(page, "&dmin=2010-01-01");
 
   const shown = await page.evaluate((count) => {
-    const hook = window.__vietstrain!;
+    const hook = window.__vstrain!;
     return Array.from({ length: count }, (_, tip) => hook.isTipVisible(tip));
   }, tree.tipNode.length);
   expect(shown.filter(Boolean).length).toBeLessThan(tree.tipNode.length);
-  const fit = await page.evaluate(() => window.__vietstrain!.regression());
+  const fit = await page.evaluate(() => window.__vstrain!.regression());
   const slope = slopeOf(tree, (tip) => shown[tip]);
   expect(Math.abs(fit!.slope - slope) / slope).toBeLessThan(1e-5);
   expect(Math.abs(fit!.slope - slopeOf(tree, () => true))).toBeGreaterThan(1e-7);
@@ -88,12 +87,12 @@ test("hiding branches and the regression goes on the link, only in the clock lay
 }) => {
   const tree = await (await publishedFiles(request))<TreeFile>("tree.json");
   await openClock(page);
-  const frames = await page.evaluate(() => window.__vietstrain!.frames);
+  const frames = await page.evaluate(() => window.__vstrain!.frames);
   await page.getByRole("group", { name: "Nhánh", exact: true }).getByLabel("Ẩn").check();
   await expect(page).toHaveURL(/l=clock&branches=hide/);
-  await page.waitForFunction((before) => window.__vietstrain!.frames > before, frames);
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.branchesDrawn)).toBe(0);
-  expect(await page.evaluate(() => window.__vietstrain!.stats!.tipsDrawn)).toBeGreaterThan(0);
+  await page.waitForFunction((before) => window.__vstrain!.frames > before, frames);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.branchesDrawn)).toBe(0);
+  expect(await page.evaluate(() => window.__vstrain!.stats!.tipsDrawn)).toBeGreaterThan(0);
   // Nhánh không vẽ thì không chọn được: rê vào giữa các nhánh lớn không ra bảng của nhánh nào.
   const big = tree.descendants
     .map((count, node) => [node, count])
@@ -101,7 +100,7 @@ test("hiding branches and the regression goes on the link, only in the clock lay
     .slice(0, 15)
     .map(([node]) => node);
   for (const node of big) {
-    const at = await page.evaluate((one) => window.__vietstrain!.branchPoint(one), node);
+    const at = await page.evaluate((one) => window.__vstrain!.branchPoint(one), node);
     if (!at) continue;
     await page.mouse.move(at.x, at.y);
     await expect(page.locator(".hover-panel", { hasText: "Số con cháu" })).toHaveCount(0);
@@ -110,7 +109,7 @@ test("hiding branches and the regression goes on the link, only in the clock lay
 
   await page.getByRole("group", { name: "Đường hồi quy" }).getByLabel("Ẩn").check();
   await expect(page).toHaveURL(/l=clock&branches=hide&regression=hide/);
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.regression())).toBeNull();
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.regression())).toBeNull();
 
   // Bố cục khác không ghi hai tham số này, nhưng vẫn nhớ chúng.
   await page.getByRole("group", { name: "Bố cục" }).getByLabel("Chữ nhật").check();
@@ -121,7 +120,7 @@ test("hiding branches and the regression goes on the link, only in the clock lay
   // Link mang hai tham số đó mở ra đúng như vậy.
   await openClock(page, "&branches=hide&regression=hide");
   await expect(page.getByRole("group", { name: "Nhánh", exact: true }).getByLabel("Ẩn")).toBeChecked();
-  expect(await page.evaluate(() => window.__vietstrain!.regression())).toBeNull();
+  expect(await page.evaluate(() => window.__vstrain!.regression())).toBeNull();
 });
 
 test("a slanted branch shows its panel on hover, zooms on click, and opens its details on shift + click (K4)", async ({
@@ -141,7 +140,7 @@ test("a slanted branch shows its panel on hover, zooms on click, and opens its d
   let node = -1;
   let point = { x: 0, y: 0 };
   for (const candidate of candidates.slice(0, 15)) {
-    const at = await page.evaluate((one) => window.__vietstrain!.branchPoint(one), candidate);
+    const at = await page.evaluate((one) => window.__vstrain!.branchPoint(one), candidate);
     if (!at) continue;
     await page.mouse.move(at.x, at.y);
     const text = await panel.textContent({ timeout: 1000 }).catch(() => null);
@@ -155,14 +154,14 @@ test("a slanted branch shows its panel on hover, zooms on click, and opens its d
 
   const everyTip = Array.from({ length: tree.tipNode.length }, (_, tip) => tip);
   const onScreen = (tips: number[]) =>
-    page.evaluate((list) => list.filter((tip) => window.__vietstrain!.tipPoint(tip) !== null).length, tips);
-  const clade = await page.evaluate((one) => window.__vietstrain!.tipsBelow(one), node);
+    page.evaluate((list) => list.filter((tip) => window.__vstrain!.tipPoint(tip) !== null).length, tips);
+  const clade = await page.evaluate((one) => window.__vstrain!.tipsBelow(one), node);
   const before = await onScreen(everyTip);
   await page.mouse.click(point.x, point.y);
   await expect.poll(() => onScreen(everyTip)).toBeLessThan(before);
   expect(await onScreen(clade)).toBe(clade.length);
 
-  const again = (await page.evaluate((one) => window.__vietstrain!.branchPoint(one), node))!;
+  const again = (await page.evaluate((one) => window.__vstrain!.branchPoint(one), node))!;
   await page.keyboard.down("Shift");
   await page.mouse.click(again.x, again.y);
   await page.keyboard.up("Shift");
@@ -176,7 +175,7 @@ test("the zoom buttons zoom both ways at once in the clock layout (K1)", async (
   // Tip đang hiện xa tâm khung theo cả hai chiều nhất mà vẫn còn trên màn hình sau khi phóng 1,6 lần.
   const pick = await page.evaluate(
     ({ x, y, width, height }) => {
-      const hook = window.__vietstrain!;
+      const hook = window.__vstrain!;
       let best = -1;
       let score = 0;
       for (let tip = 0; tip < hook.tipCount; tip++) {
@@ -195,16 +194,16 @@ test("the zoom buttons zoom both ways at once in the clock layout (K1)", async (
     { ...middle, width: frame.width, height: frame.height },
   );
   expect(pick).toBeGreaterThanOrEqual(0);
-  const before = (await page.evaluate((tip) => window.__vietstrain!.tipPoint(tip), pick))!;
+  const before = (await page.evaluate((tip) => window.__vstrain!.tipPoint(tip), pick))!;
 
   await page.getByRole("button", { name: "Phóng to" }).click();
 
   await expect
     .poll(async () => {
-      const after = await page.evaluate((tip) => window.__vietstrain!.tipPoint(tip), pick);
+      const after = await page.evaluate((tip) => window.__vstrain!.tipPoint(tip), pick);
       return after ? Math.abs(after.x - middle.x) / Math.abs(before.x - middle.x) : 0;
     })
     .toBeGreaterThan(1.3);
-  const after = (await page.evaluate((tip) => window.__vietstrain!.tipPoint(tip), pick))!;
+  const after = (await page.evaluate((tip) => window.__vstrain!.tipPoint(tip), pick))!;
   expect(Math.abs(after.y - middle.y) / Math.abs(before.y - middle.y)).toBeGreaterThan(1.3);
 });

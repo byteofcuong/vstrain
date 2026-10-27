@@ -55,7 +55,7 @@ test("a sample already in the official tree links straight to its tip (D4)", asy
   await page.getByRole("link", { name: `Xem trên cây ${title}` }).click();
 
   await expect(page).toHaveURL(new RegExp(`${TREE}/t/${internalId}`));
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   // Mẫu đã thành tip chính thức: bảng chi tiết của tip đó mở sẵn.
   await expect(page.getByRole("dialog", { name: tips.displayName[tip] })).toBeVisible();
   await page.unrouteAll({ behavior: "ignoreErrors" });

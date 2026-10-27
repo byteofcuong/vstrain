@@ -13,7 +13,7 @@ async function shown(page: Page): Promise<string> {
 
 async function onScreen(page: Page): Promise<number> {
   return page.evaluate(() => {
-    const hook = window.__vietstrain!;
+    const hook = window.__vstrain!;
     let count = 0;
     for (let tip = 0; tip < hook.tipCount; tip++) if (hook.tipPoint(tip) !== null) count++;
     return count;
@@ -56,11 +56,11 @@ test("a copied link opens the same view in another page", async ({ page, context
   await page.getByRole("group", { name: "Tần suất", exact: true }).getByLabel("Hiện").check();
   // Chọn một mẫu đang hiện, tìm theo accession của nó.
   const visible = await page.evaluate(() => {
-    const hook = window.__vietstrain!;
+    const hook = window.__vstrain!;
     return Array.from({ length: hook.tipCount }, (_, k) => hook.isTipVisible(k));
   });
   const tip = visible.findIndex((shownTip, k) => shownTip && tips.accession[k] !== null);
-  const name = await page.evaluate((k) => window.__vietstrain!.tipName(k), tip);
+  const name = await page.evaluate((k) => window.__vstrain!.tipName(k), tip);
   await page.getByLabel("Tìm mẫu").fill(tips.accession[tip]!);
   await page
     .getByRole("button", { name: new RegExp(tips.accession[tip]!) })
@@ -84,7 +84,7 @@ test("a copied link opens the same view in another page", async ({ page, context
 
   const other = await context.newPage();
   await other.goto(link);
-  await other.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await other.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(other.getByLabel("Tô màu theo")).toHaveValue("country");
   await expect.poll(() => shown(other)).toBe(before);
   await expect(other.getByLabel("Từ ngày")).toHaveValue("2005-01-01");
@@ -106,13 +106,13 @@ test("a copied link opens the same view in another page", async ({ page, context
   await expect(page.getByRole("group", { name: "Nhãn nhánh" }).getByLabel("Đột biến aa")).toBeChecked();
   await expect(page.getByRole("group", { name: "Khoảng tin cậy của ngày" }).getByLabel("Hiện")).toBeChecked();
   await page.getByRole("button", { name: "Xem cả cây" }).click();
-  const point = await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node);
+  const point = await page.evaluate((at) => window.__vstrain!.branchPoint(at), node);
   expect(point, "the clade is on screen").not.toBeNull();
   await page.mouse.click(point!.x, point!.y);
   await expect.poll(() => page.url()).toContain(`label=clade:${encodeURIComponent(label)}`);
   const zoomed = await context.newPage();
   await zoomed.goto(page.url());
-  await zoomed.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await zoomed.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect.poll(() => onScreen(zoomed)).toBeLessThan(tree.tipNode.length);
 });
 
@@ -121,9 +121,9 @@ test("a link with broken or unknown parts still opens, ignoring just those parts
     `${TREE}?c=nope&f_country=Atlantis&f_nope=x&dmin=2015-99-01&l=globe&m=clock&branchLabel=all` +
       "&label=clade:none&s=S9999999999&area=planet:x&tl=nope&zzz=1&d=tree,map",
   );
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue("clade");
-  const total = await page.evaluate(() => window.__vietstrain!.tipCount);
+  const total = await page.evaluate(() => window.__vstrain!.tipCount);
   await expect(page.getByText(`Đang hiện ${vi(total)} trong ${vi(total)} mẫu`)).toBeVisible();
   await expect(page.getByRole("group", { name: "Bố cục" }).getByLabel("Chữ nhật")).toBeChecked();
   await expect(page.getByRole("dialog")).toHaveCount(0);

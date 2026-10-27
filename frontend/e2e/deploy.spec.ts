@@ -134,7 +134,7 @@ test("nothing but the page, its assets, published files and the API can be fetch
 test("a request as large as the API accepts reaches the API, which refuses a larger one in its own words", async ({
   request,
 }) => {
-  const headers = { "X-Requested-With": "vietstrain" };
+  const headers = { "X-Requested-With": "vstrain" };
   // nginx mặc định chặn thân request trên 1 MB bằng một trang HTML. Một file FASTA được phép tới 2 MB, nên request
   // cỡ này phải tới được API (ở đây API trả 401 vì người gửi là khách).
   const allowed = await request.post("/api/submissions", { headers, data: { fasta: "A".repeat(3 * 1024 * 1024) } });

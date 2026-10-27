@@ -48,7 +48,7 @@ Không (để sau hoặc không làm): bản đồ (module `map`), panel entropy
 - **Bộ lọc ngày giữ hai ngày dạng chữ, tính cả hai ngày.** Việc đổi sang khoảng thời điểm trên cây nằm ở một hàm (`dayRange`), dùng cùng quy tắc với hàm gọi tên ngày của một tip, nên tip hiện ngày nào thì lọc đúng ngày đó sẽ giữ nó.
 - **Tên node trong không được giữ ở trình duyệt**, chỉ giữ mã nội bộ của tip.
 - **Không dùng thư viện router.** Hai trang phân biệt bằng phần `#` của URL.
-- **Cửa nhìn cho test:** `window.__vietstrain` (chỉ đọc: số khung hình, số tip đã vẽ, toạ độ của một tip) để test đầu-cuối và harness đo hiệu năng dùng.
+- **Cửa nhìn cho test:** `window.__vstrain` (chỉ đọc: số khung hình, số tip đã vẽ, toạ độ của một tip) để test đầu-cuối và harness đo hiệu năng dùng.
 - **Ngoài danh sách dependency đã nêu** có thêm `@types/react` và `@types/react-dom` (khai báo kiểu của hai gói đã được đồng ý, chỉ dùng lúc biên dịch).
 
 ## Tiêu chí nghiệm thu

@@ -126,7 +126,7 @@ test("the side panel folds away, stays folded after a reload, and opens again", 
   await expect.poll(() => page.evaluate(() => document.querySelector(".stage")!.clientWidth)).toBeGreaterThan(width);
 
   await page.reload();
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0);
   await expect(page.locator(".sidebar")).toHaveCount(0);
   await page.getByRole("button", { name: "Mở thanh bên" }).click();
   await expect(page.locator(".sidebar")).toBeVisible();
@@ -161,13 +161,13 @@ test("another tree opens from the viewer by serotype and gene, keeping the color
   const gene = page.getByRole("group", { name: "Gen", exact: true });
   await gene.getByText("Gen E", { exact: true }).click();
   await page.waitForURL(/\/dengue\/denv1\/e\?c=country$/);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue("country");
 
   // Đổi serotype thì giữ gen đang xem.
   await picker.selectOption("dengue/denv2");
   await page.waitForURL(/\/dengue\/denv2\/e\?c=country$/);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(picker).toHaveValue("dengue/denv2");
   await expect(gene.getByLabel("Gen E", { exact: true })).toBeChecked();
 });

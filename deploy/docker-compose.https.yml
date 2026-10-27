@@ -22,7 +22,7 @@ services:
     # là một mount chỉ đọc.
     volumes: !override
       - ./nginx-https.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./nginx:/etc/nginx/vietstrain:ro
+      - ./nginx:/etc/nginx/vstrain:ro
       - ./certs:/etc/nginx/certs:ro
       - ../frontend/dist:/usr/share/nginx/html:ro
       - ../data/builds:/srv/builds:ro

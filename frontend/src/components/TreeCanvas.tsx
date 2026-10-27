@@ -163,7 +163,7 @@ export interface DebugHook {
 
 declare global {
   interface Window {
-    __vietstrain?: DebugHook;
+    __vstrain?: DebugHook;
   }
 }
 
@@ -363,9 +363,9 @@ export function TreeCanvas({
       drawnAtRef.current = report.drawnAt;
       framesRef.current += 1;
       if (framesRef.current === 1) {
-        performance.mark("vietstrain:first-frame");
+        performance.mark("vstrain:first-frame");
         // Khung hình kế tiếp bắt đầu nghĩa là khung hình đầu đã được trình duyệt đưa lên màn hình.
-        requestAnimationFrame(() => performance.mark("vietstrain:first-frame-presented"));
+        requestAnimationFrame(() => performance.mark("vstrain:first-frame-presented"));
       }
     };
     rendererRef.current = acquireRenderer(canvas, onDrawn);
@@ -721,7 +721,7 @@ export function TreeCanvas({
       if (point.x < leftEdge || point.y < 0 || point.x > box.width || point.y > box.height - AXIS_BAND) return null;
       return { x: box.left + point.x, y: box.top + point.y };
     };
-    window.__vietstrain = {
+    window.__vstrain = {
       get frames() {
         return framesRef.current;
       },
@@ -778,7 +778,7 @@ export function TreeCanvas({
       regression: () => regression,
     };
     return () => {
-      delete window.__vietstrain;
+      delete window.__vstrain;
     };
   }, [
     tree,

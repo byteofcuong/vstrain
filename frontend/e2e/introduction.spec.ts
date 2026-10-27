@@ -26,11 +26,11 @@ test("hovering a branch coloured by an inferred country lists its likeliest coun
   expect(candidates.length, "some branch has more than one likely country").toBeGreaterThan(0);
 
   await page.goto(`${TREE}?c=country`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   const tooltip = page.getByRole("status");
   let checked = false;
   for (const { node, list } of candidates.slice(0, 20)) {
-    const point = await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node);
+    const point = await page.evaluate((at) => window.__vstrain!.branchPoint(at), node);
     if (!point) continue;
     await page.mouse.move(point.x, point.y);
     await tooltip.waitFor();

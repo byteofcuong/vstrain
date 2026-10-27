@@ -124,12 +124,20 @@ interface UiState {
   resetForDataset(): void;
 }
 
-const LANG_STORAGE_KEY = "vietstrain.lang";
-const SIDEBAR_STORAGE_KEY = "vietstrain.sidebar";
+const LANG_STORAGE_KEY = "vstrain.lang";
+const SIDEBAR_STORAGE_KEY = "vstrain.sidebar";
+// Tiền tố của khoá trước khi sản phẩm đổi tên (ADR-014), ghép từ hai nửa như trong `name.test.ts`.
+const LEGACY_PREFIX = "viet" + "strain.";
+
+/** Giá trị đã lưu của một khoá; chưa có thì lấy giá trị lưu dưới tên cũ của sản phẩm. */
+export function readStored(storage: Pick<Storage, "getItem"> | undefined, name: "lang" | "sidebar"): string | null {
+  if (!storage) return null;
+  return storage.getItem(`vstrain.${name}`) ?? storage.getItem(LEGACY_PREFIX + name);
+}
 
 function initialSidebar(): boolean {
   try {
-    return globalThis.localStorage?.getItem(SIDEBAR_STORAGE_KEY) !== "closed";
+    return readStored(globalThis.localStorage, "sidebar") !== "closed";
   } catch {
     return true;
   }
@@ -137,7 +145,7 @@ function initialSidebar(): boolean {
 
 function initialLang(): Lang {
   try {
-    const stored = globalThis.localStorage?.getItem(LANG_STORAGE_KEY);
+    const stored = readStored(globalThis.localStorage, "lang");
     if (stored === "vi" || stored === "en") return stored;
   } catch {
     // Trình duyệt chặn localStorage: dùng mặc định.

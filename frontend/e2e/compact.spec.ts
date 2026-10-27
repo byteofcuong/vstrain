@@ -9,7 +9,7 @@ import { TREE } from "./support";
 
 async function openAll(page: Page): Promise<void> {
   await page.goto(`${TREE}?d=tree,map,frequencies,entropy`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(page.locator(".map__svg")).toBeVisible();
   await expect(page.locator("text.frequencies__stream-label").first()).toBeVisible();
   await expect(page.locator(".entropy__bars rect").first()).toBeAttached();
@@ -51,7 +51,7 @@ test("the map shrinks with its column when the charts open below it or the windo
   // Hình đã có cỡ rồi khung mới co lại: khung phải co theo (`min-height: 0`), không bị hình giữ cao.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${TREE}?d=tree,map`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(page.locator(".map__svg")).toBeVisible();
   const tall = (await page.locator(".map__svg").boundingBox())!.height;
   await page.getByRole("group", { name: "Tần suất", exact: true }).getByLabel("Hiện").check();

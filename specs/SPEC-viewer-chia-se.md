@@ -49,7 +49,7 @@ Một nút "Tải về" ở thanh công cụ của cây mở hộp liệt kê:
 
 - **Phần đang lọc** là các tip mà bộ lọc giữ lại; khác Auspice, không cắt theo khung nhìn đang phóng (khung nhìn của viewer là một hình chữ nhật, không phải một cây con). Cây xuất ra là cây con từ tổ tiên chung của các tip đó, bỏ nhánh không còn tip nào; node trong chỉ còn một con thì giữ (như `treeToNewick` của Auspice).
 - **Tên tip** trong mọi file là tên hiển thị của mẫu (như `strain` trong Nextstrain). Tên có ký tự đặc biệt của Newick (khoảng trắng, `(),:;[]'`) được đặt trong nháy đơn, nháy đơn bên trong nhân đôi.
-- Tên file: `vietstrain_<slug>_<ngày publish>_<loại>.<đuôi>`.
+- Tên file: `vstrain_<slug>_<ngày publish>_<loại>.<đuôi>`.
 - Metadata, Nexus cần mọi cột: bấm tải thì các cột chưa tải được tải trước; cột tải không được thì báo lỗi, không ghi file thiếu cột.
 - **SVG** dựng bằng chính bộ vẽ của cây (`drawTree`) trên một bề mặt ghi SVG thay cho canvas, nên hình xuất ra khớp hình trên màn hình. **PNG** là SVG đó vẽ lên canvas ở tỉ lệ 2.
 

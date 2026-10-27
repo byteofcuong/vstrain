@@ -31,7 +31,7 @@ test("the plain address sends every path to the same path over HTTPS", async ({ 
   const login = await request.post(`${HTTP}/api/auth/login`, {
     maxRedirects: 0,
     data: { email: account.email, password: account.password },
-    headers: { "X-Requested-With": "vietstrain" },
+    headers: { "X-Requested-With": "vstrain" },
   });
   expect(login.status()).toBe(301);
 });

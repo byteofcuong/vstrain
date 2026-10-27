@@ -85,7 +85,7 @@ describe("composeSvg", () => {
     const file = composeSvg({
       title: "DENV1 <Việt Nam>",
       subtitle: "Tô theo Genotype",
-      credit: "VietStrain · nextstrain/dengue",
+      credit: "VStrain · nextstrain/dengue",
       tree: { width: 400, height: 300, body: '<path d="M0 0L1 1"/>' },
       legend: [
         { label: "DENV1/I", color: "#4c90c0" },
@@ -101,7 +101,7 @@ describe("composeSvg", () => {
     expect(file).toContain('<path d="M0 0L1 1"/>');
     expect(file).toContain("A &amp; B");
     expect(file).toContain('fill="#cbb742"');
-    expect(file).toContain("VietStrain · nextstrain/dengue");
+    expect(file).toContain("VStrain · nextstrain/dengue");
   });
 });
 

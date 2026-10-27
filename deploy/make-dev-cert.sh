@@ -8,8 +8,8 @@ set -eu
 
 dir="$(dirname "$0")/certs"
 mkdir -p "$dir"
-if [ -e "$dir/vietstrain.crt" ] || [ -e "$dir/vietstrain.key" ]; then
-    echo "Đã có chứng chỉ trong $dir; xoá hai file vietstrain.crt và vietstrain.key nếu muốn tạo lại." >&2
+if [ -e "$dir/vstrain.crt" ] || [ -e "$dir/vstrain.key" ]; then
+    echo "Đã có chứng chỉ trong $dir; xoá hai file vstrain.crt và vstrain.key nếu muốn tạo lại." >&2
     exit 1
 fi
 
@@ -17,5 +17,5 @@ fi
 MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
     -subj "/CN=localhost" \
     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
-    -keyout "$dir/vietstrain.key" -out "$dir/vietstrain.crt"
-echo "Đã tạo $dir/vietstrain.crt và $dir/vietstrain.key"
+    -keyout "$dir/vstrain.key" -out "$dir/vstrain.crt"
+echo "Đã tạo $dir/vstrain.crt và $dir/vstrain.key"

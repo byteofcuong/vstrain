@@ -8,7 +8,7 @@ import { TREE } from "./support";
  */
 
 const drawn = (page: Page) =>
-  page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
 
 const where = (page: Page) => {
   const url = new URL(page.url());
@@ -80,7 +80,7 @@ test("an address with no page says so, and a tree that does not exist says so (D
   await page.goto("/");
   await page.evaluate(() => {
     window.history.pushState(null, "", "/dengue/denv1/genome/extra");
-    window.dispatchEvent(new Event("vietstrain:navigate"));
+    window.dispatchEvent(new Event("vstrain:navigate"));
   });
   await expect(page.getByText("Không có trang này")).toBeVisible();
   await page.goto("/dengue/denv9/genome");

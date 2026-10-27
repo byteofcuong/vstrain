@@ -83,7 +83,7 @@ Theo `HoverInfoPanel`:
 | A9 | Bấm tip mở bảng chi tiết (dialog) với tiêu đề, bảng thông tin, bảng đột biến; Esc hoặc bấm ra ngoài thì đóng; khi mở, cây chỉ còn tip đó | e2e |
 | A10 | Bấm một đột biến trong bảng chi tiết tô cây theo kiểu gen ở vị trí đó; nút sao chép ghi TSV | e2e |
 | A11 | URL `s=` mở bảng chi tiết; đóng bảng thì bỏ `s` | e2e `share.spec.ts` |
-| A12 | Không chậm đi quá mức: khung hình DENV1 dưới 16 ms; cây 35.000 tip vẫn mở và phóng được (đo lại harness W5) | `__vietstrain.drawMilliseconds`; harness |
+| A12 | Không chậm đi quá mức: khung hình DENV1 dưới 16 ms; cây 35.000 tip vẫn mở và phóng được (đo lại harness W5) | `__vstrain.drawMilliseconds`; harness |
 | A13 | Ảnh so sánh 1280/390 px: SARS-CoV-2, DENV1; rê chuột vào nhánh; bảng chi tiết của tip và của nhánh | ảnh `do-dac/results/P32-hien-thi-auspice/` |
 | A14 | Mutation check; mọi bộ test và e2e qua | `do-dac/scripts/mutation/`; `npm test`, `npm run e2e`, `npm run e2e:web` |
 
@@ -145,7 +145,7 @@ Vì vậy tối ưu bộ vẽ trên main thread không đủ. Việc vẽ phải
 - **Màu gửi dạng bảng màu và chỉ số**: `paint` là ba mảng chuỗi (140 nghìn chuỗi ở cây 35.000 tip); structured clone chừng đó chuỗi tốn thời gian của main thread. Mã hoá thành danh sách màu khác nhau cùng mảng chỉ số, worker giải lại.
 - **Worker gom các thông điệp tới trong lúc nó đang vẽ** và chỉ vẽ cảnh mới nhất, bằng `requestAnimationFrame` của worker (không có thì `setTimeout`).
 - **Dự phòng:** trình duyệt không có `transferControlToOffscreen` hay không tạo được worker thì vẽ trên main thread như trước, cùng hàm vẽ.
-- **Hook debug giữ nguyên ý nghĩa.** `frames`, `stats`, `drawMilliseconds`, `provisionalDrawn` lấy từ thông điệp worker gửi về sau mỗi lần vẽ. `lastDrawAt` đổi sang đồng hồ của main thread (qua `performance.timeOrigin`). Mốc `vietstrain:first-frame` đặt trên main thread khi nhận thông điệp đầu tiên. Thêm `pixelAt(x, y)` (trả lời qua worker) thay cho việc đọc pixel bằng `getContext`, vì canvas đã chuyển cho worker thì main thread không đọc được nữa.
+- **Hook debug giữ nguyên ý nghĩa.** `frames`, `stats`, `drawMilliseconds`, `provisionalDrawn` lấy từ thông điệp worker gửi về sau mỗi lần vẽ. `lastDrawAt` đổi sang đồng hồ của main thread (qua `performance.timeOrigin`). Mốc `vstrain:first-frame` đặt trên main thread khi nhận thông điệp đầu tiên. Thêm `pixelAt(x, y)` (trả lời qua worker) thay cho việc đọc pixel bằng `getContext`, vì canvas đã chuyển cho worker thì main thread không đọc được nữa.
 
 **Sắp xếp đếm trong `prepareGroups`.** Khoá nhóm là số nguyên nhỏ (mã màu × độ dày), nên thay `sort` có hàm so sánh bằng đếm theo khoá rồi rải. Thứ tự trong cùng khoá giữ theo chỉ số node như cũ. Việc này làm worker nhanh hơn, không đổi hình.
 

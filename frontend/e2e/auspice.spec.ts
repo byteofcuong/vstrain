@@ -32,19 +32,19 @@ type Point = { x: number; y: number };
 
 /** Màu (r, g, b) của canvas cây tại một điểm của trang. Canvas vẽ ở worker nên đọc qua hook debug. */
 async function pixelAt(page: Page, point: Point): Promise<number[]> {
-  return page.evaluate(({ x, y }) => window.__vietstrain!.pixelAt(x, y), point);
+  return page.evaluate(({ x, y }) => window.__vstrain!.pixelAt(x, y), point);
 }
 
 const lightness = ([r, g, b]: number[]) => r + g + b;
 
 async function nextFrame(page: Page, action: () => Promise<void>): Promise<void> {
-  const frames = await page.evaluate(() => window.__vietstrain!.frames);
+  const frames = await page.evaluate(() => window.__vstrain!.frames);
   await action();
-  await page.waitForFunction((before) => window.__vietstrain!.frames > before, frames);
+  await page.waitForFunction((before) => window.__vstrain!.frames > before, frames);
 }
 
 async function onScreen(page: Page, tips: number[]): Promise<number> {
-  return page.evaluate((list) => list.filter((tip) => window.__vietstrain!.tipPoint(tip) !== null).length, tips);
+  return page.evaluate((list) => list.filter((tip) => window.__vstrain!.tipPoint(tip) !== null).length, tips);
 }
 
 /** Node trong có đúng hai con, `min`–`max` tip, cả thân nhánh lẫn đoạn nối đang hiện; to trước. */
@@ -59,7 +59,7 @@ async function twoChildClades(page: Page, tree: TreeFile, min: number, max: numb
   const shown: number[] = [];
   for (const node of found) {
     const both = await page.evaluate(
-      (at) => window.__vietstrain!.branchPoint(at) !== null && window.__vietstrain!.teePoint(at) !== null,
+      (at) => window.__vstrain!.branchPoint(at) !== null && window.__vstrain!.teePoint(at) !== null,
       node,
     );
     if (both) shown.push(node);
@@ -78,8 +78,8 @@ test("hovering a branch, or its vertical connector, redraws it in the emphasised
   await page.locator(".legend__row").first().waitFor();
   const [node] = await twoChildClades(page, tree, 20, tree.tipNode.length / 2);
   expect(node, "a clade of a useful size is on screen").toBeDefined();
-  const stem = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
-  const tee = (await page.evaluate((at) => window.__vietstrain!.teePoint(at), node))!;
+  const stem = (await page.evaluate((at) => window.__vstrain!.branchPoint(at), node))!;
+  const tee = (await page.evaluate((at) => window.__vstrain!.teePoint(at), node))!;
   await page.mouse.move(0, 0);
   const plainStem = await pixelAt(page, stem);
   const plainTee = await pixelAt(page, tee);
@@ -119,7 +119,7 @@ test("a pixel read right after a change shows the change, before the next frame 
   await page.locator(".legend__row").first().waitFor();
   const [node] = await twoChildClades(page, tree, 20, tree.tipNode.length / 2);
   expect(node, "a clade of a useful size is on screen").toBeDefined();
-  const stem = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
+  const stem = (await page.evaluate((at) => window.__vstrain!.branchPoint(at), node))!;
   await page.mouse.move(0, 0);
   const plain = await pixelAt(page, stem);
 
@@ -129,7 +129,7 @@ test("a pixel read right after a change shows the change, before the next frame 
     const canvas = document.querySelector<HTMLCanvasElement>(".tree__canvas")!;
     const init = { clientX: x, clientY: y, bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true };
     canvas.dispatchEvent(new PointerEvent("pointermove", init));
-    return window.__vietstrain!.pixelAt(x, y);
+    return window.__vstrain!.pixelAt(x, y);
   }, stem);
 
   expect(lightness(hot)).toBeLessThan(lightness(plain));
@@ -144,17 +144,17 @@ test("a click on the branch at the root of the view zooms out; shift + click ope
   await openTree(page);
   const [node] = await twoChildClades(page, tree, 20, tree.tipNode.length / 4);
   expect(node, "a clade of a useful size is on screen").toBeDefined();
-  const clade = await page.evaluate((at) => window.__vietstrain!.tipsBelow(at), node);
+  const clade = await page.evaluate((at) => window.__vstrain!.tipsBelow(at), node);
 
   // Bấm: phóng vào clade.
-  const point = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
+  const point = (await page.evaluate((at) => window.__vstrain!.branchPoint(at), node))!;
   await nextFrame(page, () => page.mouse.click(point.x, point.y));
   expect(await onScreen(page, clade)).toBe(clade.length);
   const zoomed = await onScreen(page, everyTip);
   expect(zoomed).toBeLessThan(everyTip.length);
 
   // Nhánh đó giờ là gốc của khung nhìn: bảng nói bấm để lùi ra, và bấm thì khung nhìn rộng ra.
-  const root = await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node);
+  const root = await page.evaluate((at) => window.__vstrain!.branchPoint(at), node);
   expect(root, "the branch at the root of the view is on screen").not.toBeNull();
   await page.mouse.move(root!.x, root!.y);
   await expect(page.locator(".hover-panel")).toContainText("Bấm để lùi ra clade cha");
@@ -164,7 +164,7 @@ test("a click on the branch at the root of the view zooms out; shift + click ope
 
   // Shift + bấm: bảng chi tiết của nhánh, khung nhìn không đổi.
   const before = await onScreen(page, everyTip);
-  const again = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
+  const again = (await page.evaluate((at) => window.__vstrain!.branchPoint(at), node))!;
   await page.keyboard.down("Shift");
   await page.mouse.click(again.x, again.y);
   await page.keyboard.up("Shift");
@@ -193,10 +193,10 @@ test("clicking a tip opens its details over the tree, which keeps only that tip 
   // Phóng vào một clade nhỏ để các tip tách nhau ra, rồi bấm vào tip đầu tiên của nó.
   const [node] = await twoChildClades(page, tree, 4, 30);
   expect(node, "a small clade is on screen").toBeDefined();
-  const point = (await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node))!;
+  const point = (await page.evaluate((at) => window.__vstrain!.branchPoint(at), node))!;
   await nextFrame(page, () => page.mouse.click(point.x, point.y));
-  const tip = (await page.evaluate((at) => window.__vietstrain!.tipsBelow(at), node))[0];
-  const at = (await page.evaluate((k) => window.__vietstrain!.tipPoint(k), tip))!;
+  const tip = (await page.evaluate((at) => window.__vstrain!.tipsBelow(at), node))[0];
+  const at = (await page.evaluate((k) => window.__vstrain!.tipPoint(k), tip))!;
   await page.mouse.move(at.x, at.y);
   await expect(page.locator(".hover-panel__heading")).toHaveText(tips.displayName[tip]);
   await expect(page.locator(".hover-panel")).toContainText("Bấm vào tip để xem thêm");
@@ -214,7 +214,7 @@ test("clicking a tip opens its details over the tree, which keeps only that tip 
     await expect(detailValue(page, title)).toContainText((region.labels ?? region.values)[code]);
   }
   // Cây chỉ còn tip đó; số đếm của trang giữ bộ lọc của trang.
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(1);
   await expect(page.getByText(`Đang hiện ${vi(total)} trong ${vi(total)} mẫu`)).toBeVisible();
 
   // Esc đóng bảng, không lùi khung nhìn đang phóng, kể cả khi người dùng bàn phím đã đưa tiêu điểm về canvas.
@@ -223,7 +223,7 @@ test("clicking a tip opens its details over the tree, which keeps only that tip 
   await page.getByRole("img", { name: /Cây phát sinh loài/ }).focus();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBe(total);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(total);
   expect(await onScreen(page, everyTip)).toBe(zoomed);
 });
 
@@ -267,7 +267,7 @@ test("a mutation in the details colours the tree by that position; the copy butt
 test("on a narrow screen the details start below the tree buttons, which stay usable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openTree(page);
-  const name = await page.evaluate(() => window.__vietstrain!.tipName(0));
+  const name = await page.evaluate(() => window.__vstrain!.tipName(0));
   await page.goto(`${TREE}?s=${encodeURIComponent(name)}`);
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();

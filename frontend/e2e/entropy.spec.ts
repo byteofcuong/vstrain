@@ -88,7 +88,7 @@ test("genotype colour, the zoomed positions and an allele filter travel in a lin
   const [allele] = [...alleleCounts(tree, mutations, "E", position)].sort((a, b) => a[1] - b[1])[0];
 
   await page.goto(`${TREE}?c=gt-E_${position}&d=tree,entropy&gmin=${from}&gmax=${to}`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await expect(page.getByLabel("Tô màu theo")).toHaveValue(`gt-E_${position}`);
   await expect(panel.getByLabel("Từ vị trí")).toHaveValue(String(from));
@@ -105,7 +105,7 @@ test("genotype colour, the zoomed positions and an allele filter travel in a lin
   const before = await shown(page);
   const other = await context.newPage();
   await other.goto(page.url());
-  await other.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await other.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect.poll(() => shown(other)).toBe(before);
 
   // Bỏ phóng: về cả gen, URL không còn gmin, gmax. Đang lọc theo allele nên panel tính trên các tip đang hiện
@@ -121,7 +121,7 @@ test("a genotype colour for a gene or position the tree does not have falls back
   page,
 }) => {
   await page.goto(`${TREE}?c=gt-E_999999`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue("clade");
   await expect(page).not.toHaveURL(/gt-E_999999/);
 });
@@ -129,7 +129,7 @@ test("a genotype colour for a gene or position the tree does not have falls back
 /** Tip đang hiện, theo hook của trang. */
 async function visibleTips(page: Page, tipCount: number): Promise<boolean[]> {
   return page.evaluate(
-    (count) => Array.from({ length: count }, (_, tip) => window.__vietstrain!.isTipVisible(tip)),
+    (count) => Array.from({ length: count }, (_, tip) => window.__vstrain!.isTipVisible(tip)),
     tipCount,
   );
 }
@@ -162,7 +162,7 @@ test("the diversity panel counts again over the samples on show once a filter se
   const [position] = [...entropy.genes.E].sort((a, b) => b[2] - a[2])[0];
 
   await page.goto(`${TREE}?d=tree,entropy`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await panel.getByRole("tab", { name: "Số sự kiện" }).click();
   const bar = panel.locator(`rect[data-position="${position}"]`);
@@ -189,7 +189,7 @@ test("the diversity panel has a gene track and a navigation track: drag to zoom,
   const entropy = await read<EntropyFile>("entropy.json");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${TREE}?d=tree,entropy`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await panel.getByLabel("Gen", { exact: true }).selectOption("nuc");
   await expect(panel.locator(".entropy__cds")).not.toHaveCount(0);
@@ -231,7 +231,7 @@ test("a click on a bar colours by the genotype there and shift + click adds a se
   const [first, second] = [...entropy.genes.E].sort((a, b) => b[1] - a[1]).map(([position]) => position);
 
   await page.goto(`${TREE}?d=tree,entropy`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await panel.locator(`rect[data-position="${first}"]`).click();
   await expect(page.getByLabel("Tô màu theo")).toHaveValue(`gt-E_${first}`);

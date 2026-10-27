@@ -39,7 +39,7 @@ from app.submissions.validate import MAX_FASTA_CHARS
 from tests.support import add_sample, make_build
 
 PASSWORD = "mật khẩu đủ dài"
-BROWSER = {"X-Requested-With": "vietstrain"}
+BROWSER = {"X-Requested-With": "vstrain"}
 GENOME = "ACGT" * 2650  # 10.600 nucleotide: nằm trong khoảng độ dài của một genome dengue
 _variants = itertools.count(1)
 

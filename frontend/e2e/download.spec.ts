@@ -118,7 +118,7 @@ test("the samples of one province download as trees, tables, sequences and a pic
   const label = (unit.labels ?? unit.values)[province];
   const expected = unitCodes.flatMap((code, tip) => (code === province ? [tip] : []));
   const expectedNames = expected.map((tip) => tips.displayName[tip]).sort();
-  const prefix = `vietstrain_${manifest.dataset.slug}_${manifest.build.createdAt.slice(0, 10)}`;
+  const prefix = `vstrain_${manifest.dataset.slug}_${manifest.build.createdAt.slice(0, 10)}`;
 
   await openTree(page);
   await captureSaves(page);
@@ -167,7 +167,7 @@ test("the samples of one province download as trees, tables, sequences and a pic
   const svg = (await download(page, "Ảnh cây (SVG)")).text;
   expect(svg).toContain(manifest.dataset.title);
   // Chú thích nêu workflow theo bản publish, không viết cứng.
-  expect(svg).toContain("VietStrain · workflow nextstrain/dengue · dữ liệu GenBank");
+  expect(svg).toContain("VStrain · workflow nextstrain/dengue · dữ liệu GenBank");
   const parsed = await page.evaluate((text) => {
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
     const root = doc.documentElement;

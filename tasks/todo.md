@@ -1,4 +1,4 @@
-# Task list: VietStrain
+# Task list: VStrain
 
 Quy ước: `DC` là `docker compose -f deploy/docker-compose.yml`. Mỗi task xong khi đạt tiêu chí nghiệm thu **và** Definition of Done trong `SPEC.md`.
 
@@ -970,7 +970,17 @@ Theo yêu cầu ngày 2026-10-28: trang danh sách gọn như nextstrain.org, UR
 
 **Kiểm chứng (2026-10-28, mã cuối):** `npm test` 651 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 121 passed; `npm run e2e:web` 130 passed (cả hai với `--workers=1`); `nginx -t` ok. Backend không đổi. Mutation check: 14/14 bị bắt (`do-dac/scripts/mutation/mutants_p44.py`, `evidence-p44-mutation.txt`, `evidence-p44-mutation-c03.txt`). Ảnh: `do-dac/results/P44-duong-dan/anh/`.
 
-**Điều cần biết:** đường dẫn có dạng một cây mà không có cây (`/khong-co`) nhận trang ứng dụng (200) và trang báo không có, vì nginx không biết danh sách dataset. `npm run e2e` có thể va với lịch dựng cây mỗi giờ (test nộp lô công bố mẫu thử): chạy khi không có job chờ hay chạy, tránh khoảng 20:00 UTC.
+**Điều cần biết (P44):** đường dẫn có dạng một cây mà không có cây (`/khong-co`) nhận trang ứng dụng (200) và trang báo không có, vì nginx không biết danh sách dataset. `npm run e2e` có thể va với lịch dựng cây (worker xét lịch mỗi phút; test nộp lô công bố mẫu thử): chạy khi không có job chờ hay chạy, tránh khoảng 20:00 UTC. P46 sửa việc này.
+
+## Phase 45: đổi tên sản phẩm sang VStrain
+
+Theo quyết định ngày 2026-10-28 (plan `do-dac/bao-cao/PLAN-P45-P50.md`): tên hiển thị là VStrain, trong mã viết `vstrain`; database, project Compose, service `backup` và tên package giữ tên cũ. Đặc tả: `specs/SPEC-doi-ten.md` (R1–R4); quyết định: ADR-014. Không mời reviewer.
+
+- [x] T45.1 Đổi tên hiển thị (thanh trên, tiêu đề tab, API, CLI, ảnh SVG, README, `SPEC.md`) và tên trong mã (hook debug `window.__vstrain`, sự kiện, header, image, thư mục nginx, chứng chỉ dev, tên file tải về). Kiểm chứng: `src/name.test.ts`, `download.spec.ts`
+- [x] T45.2 Khoá localStorage cũ vẫn được đọc (`readStored` ở `state/store.ts`). Kiểm chứng: `src/state/storage.test.ts`
+- [x] T45.3 Áp dụng trên máy: `docker tag` cho hai image, đổi tên chứng chỉ dev, `up -d`, `nginx -t`; script đo trong `do-dac/scripts/` đổi theo hook mới
+
+**Kiểm chứng (2026-10-28, mã cuối):** `npm test` 658 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 121 passed; `npm run e2e:web` 130 passed; `npm run e2e:https` 3 passed; pytest api 1.231 passed / 15 skipped, worker 1.246 passed; `ruff check`, `ruff format --check` sạch. Mutation check: 7/7 bị bắt (`do-dac/scripts/mutation/mutants_p45.py`). Ảnh: `do-dac/results/P45-doi-ten/anh/`.
 
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).

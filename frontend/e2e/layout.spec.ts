@@ -25,7 +25,7 @@ const scrolls = (page: Page) =>
     return { down: root.scrollHeight - root.clientHeight, across: root.scrollWidth - root.clientWidth };
   });
 
-const frames = (page: Page) => page.evaluate(() => window.__vietstrain!.frames);
+const frames = (page: Page) => page.evaluate(() => window.__vstrain!.frames);
 
 test("on a wide screen the tree and the map share the top and the two charts share a bottom row (L1–L3)", async ({
   page,

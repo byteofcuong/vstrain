@@ -121,7 +121,7 @@ export function resolveDataset<T extends DatasetTarget>(segments: string[], data
 }
 
 /** Sự kiện báo trang đã đổi địa chỉ (`App.tsx` nghe nó cùng `popstate`). */
-export const NAVIGATE_EVENT = "vietstrain:navigate";
+export const NAVIGATE_EVENT = "vstrain:navigate";
 
 /** Chuyển trang không tải lại. `replace`: thay địa chỉ hiện tại, không thêm bước vào lịch sử. */
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {

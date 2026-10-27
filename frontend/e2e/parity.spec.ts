@@ -29,13 +29,13 @@ async function published(request: Parameters<typeof publishedFiles>[0]) {
 
 /** Các tip (chỉ số tip) của một clade đang nằm trong khung nhìn. */
 async function tipsOnScreen(page: Page, tips: number[]): Promise<number> {
-  return page.evaluate((list) => list.filter((tip) => window.__vietstrain!.tipPoint(tip) !== null).length, tips);
+  return page.evaluate((list) => list.filter((tip) => window.__vstrain!.tipPoint(tip) !== null).length, tips);
 }
 
 async function nextFrame(page: Page, action: () => Promise<void>): Promise<void> {
-  const frames = await page.evaluate(() => window.__vietstrain!.frames);
+  const frames = await page.evaluate(() => window.__vstrain!.frames);
   await action();
-  await page.waitForFunction((before) => window.__vietstrain!.frames > before, frames);
+  await page.waitForFunction((before) => window.__vstrain!.frames > before, frames);
 }
 
 test("hovering a branch shows its samples, inferred date with confidence and mutations; a click zooms into it", async ({
@@ -60,7 +60,7 @@ test("hovering a branch shows its samples, inferred date with confidence and mut
   await openTree(page);
   expect(mutationRequests, "mutations are not loaded with the tree").toEqual([]);
 
-  const point = await page.evaluate((at) => window.__vietstrain!.branchPoint(at), node);
+  const point = await page.evaluate((at) => window.__vstrain!.branchPoint(at), node);
   expect(point, "the branch is on screen in the fitted view").not.toBeNull();
   await page.mouse.move(point!.x, point!.y);
   // Bảng như `hover.js` của Auspice: số con cháu, đột biến, ngày suy luận và khoảng tin cậy của nó.
@@ -77,12 +77,12 @@ test("hovering a branch shows its samples, inferred date with confidence and mut
   }
 
   // Rê sang nhánh khác: mutations.json không bị tải lại.
-  const other = await page.evaluate(() => window.__vietstrain!.branchPoint(1));
+  const other = await page.evaluate(() => window.__vstrain!.branchPoint(1));
   if (other) await page.mouse.move(other.x, other.y);
   expect(mutationRequests).toHaveLength(1);
 
   // Bấm nhánh: mọi tip của clade nằm trong khung nhìn, phần còn lại của cây thì không còn đủ.
-  const clade = await page.evaluate((at) => window.__vietstrain!.tipsBelow(at), node);
+  const clade = await page.evaluate((at) => window.__vstrain!.tipsBelow(at), node);
   expect(clade).toHaveLength(data.tree.descendants[node]);
   const everyTip = Array.from({ length: tipCount }, (_, tip) => tip);
   await nextFrame(page, () => page.mouse.click(point!.x, point!.y));
@@ -113,7 +113,7 @@ test("zooming to the filtered samples brings every visible tip into view", async
   await nextFrame(page, () => button.click());
 
   const result = await page.evaluate(() => {
-    const hook = window.__vietstrain!;
+    const hook = window.__vstrain!;
     const all = Array.from({ length: hook.tipCount }, (_, tip) => tip);
     const visible = all.filter((tip) => hook.isTipVisible(tip));
     return {

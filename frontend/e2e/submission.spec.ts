@@ -51,11 +51,11 @@ async function logIn(page: Page, account: Account): Promise<void> {
 const date = (page: Page) => page.getByLabel("Ngày lấy mẫu", { exact: true });
 const province = (page: Page) => page.getByLabel("Tỉnh, thành nơi lấy mẫu");
 const submitButton = (page: Page) => page.getByRole("button", { name: "Nộp mẫu" });
-const hook = (page: Page) => page.evaluate(() => window.__vietstrain?.provisionalDrawn ?? -1);
+const hook = (page: Page) => page.evaluate(() => window.__vstrain?.provisionalDrawn ?? -1);
 
 async function openTip(page: Page, id: string): Promise<void> {
   await page.goto(`${TREE}/t/${id}`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
 }
 
 test("a guest is told to log in before submitting, and has no links to the lab pages", async ({ page }) => {
@@ -196,7 +196,7 @@ test("an unpublished sample is on the tree for its lab and for an administrator 
 }) => {
   test.setTimeout(90_000);
   expect(internalId).toMatch(/^S\d{7,}$/);
-  const point = () => page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId);
+  const point = () => page.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId);
   const tooltip = page.locator(".hover-panel");
 
   // Khách: câu trả lời công khai không có mẫu, cây không vẽ nó, và trang không bao giờ hỏi các mẫu chưa công bố.
@@ -206,7 +206,7 @@ test("an unpublished sample is on the tree for its lab and for an administrator 
   const listed = await (await guest.request.get(`/api/datasets/${SLUG}/placements`)).json();
   expect(listed.items.map((item: { internalId: string }) => item.internalId)).not.toContain(internalId);
   await openTip(guest, internalId);
-  expect(await guest.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId)).toBeNull();
+  expect(await guest.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId)).toBeNull();
   expect(asked.filter((url) => url.includes("scope=mine"))).toEqual([]);
   await guest.close();
 
@@ -214,7 +214,7 @@ test("an unpublished sample is on the tree for its lab and for an administrator 
   const boss = await browser.newPage();
   await logIn(boss, admin);
   await openTip(boss, internalId);
-  await expect.poll(() => boss.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId)).not.toBeNull();
+  await expect.poll(() => boss.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId)).not.toBeNull();
   // Thanh bên của admin không nói mẫu của phòng khác là "chỉ bạn thấy" (review P38, phát hiện 2).
   await expect(boss.locator(".provisional")).toContainText("chỉ người nộp và quản trị viên thấy");
   await boss.close();
@@ -279,7 +279,7 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   expect(await hook(page)).toBe(listed.items.length);
 
   // Rê chuột vào hình thoi của mẫu: tooltip ghi tên người nộp đã gõ và chữ "tạm".
-  const point = await page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId);
+  const point = await page.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId);
   expect(point).not.toBeNull();
   await page.mouse.move(point!.x, point!.y);
   const tooltip = page.locator(".hover-panel");
@@ -297,13 +297,13 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   await page.getByRole("group", { name: "Mẫu tạm" }).getByText("Ẩn").click();
   await expect.poll(() => hook(page)).toBe(0);
   await expect(page.getByRole("complementary", { name: "Mẫu tạm" })).toHaveCount(0);
-  expect(await page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId)).toBeNull();
+  expect(await page.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId)).toBeNull();
 
   // Bấm vào đúng chỗ đó khi mẫu tạm đang bật thì mở lại bảng chi tiết.
   await page.getByText("Chữ nhật").click();
   await page.getByRole("group", { name: "Mẫu tạm" }).getByText("Hiện").click();
   await expect.poll(() => hook(page)).toBe(listed.items.length);
-  const again = await page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId);
+  const again = await page.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId);
   await page.mouse.click(again!.x, again!.y);
   await expect(page.getByRole("complementary", { name: "Mẫu tạm" }).getByRole("heading")).toContainText(SAMPLE_NAME);
 });
@@ -318,12 +318,12 @@ test("the provisional sample filters as it will once it is in the tree, and coun
   const manifest = await read<{ columns: { key: string; file: { path: string } }[] }>("manifest.json");
   const values = async (key: string) =>
     (await read<{ values: string[] }>(manifest.columns.find((column) => column.key === key)!.file.path)).values;
-  const point = () => page.evaluate((id) => window.__vietstrain?.provisionalPoint(id) ?? null, internalId);
+  const point = () => page.evaluate((id) => window.__vstrain?.provisionalPoint(id) ?? null, internalId);
   // Mỗi lần mở là một lần tải trang mới: đổi mỗi phần sau `#` thì trình duyệt không tải lại, và cây đã vẽ từ trước.
   const open = async (query: string) => {
     await page.goto("about:blank");
     await page.goto(`${TREE}?${query}`);
-    await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0);
+    await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0);
     // `provisionalPoint` là `null` cả khi tip tạm chưa tải: chờ thanh bên có nhóm "Mẫu tạm" (đã tải) và bản đồ (bộ
     // lọc địa bàn cần nó), để "ẩn" là ẩn thật.
     await expect(page.getByRole("group", { name: "Mẫu tạm" })).toBeVisible();
@@ -384,7 +384,7 @@ test("an administrator hides the sample, which takes it off the tree, and can br
 
   // Mẫu rời cây ngay, với mọi người xem.
   await expect(panel).toHaveCount(0);
-  await expect.poll(() => page.evaluate((id) => window.__vietstrain!.provisionalPoint(id), internalId)).toBeNull();
+  await expect.poll(() => page.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId)).toBeNull();
   const listed = await (await page.request.get(`/api/datasets/${SLUG}/placements`)).json();
   expect(listed.items.map((item: { internalId: string }) => item.internalId)).not.toContain(internalId);
   expect((await page.request.get(`/api/samples/${internalId}`)).status()).toBe(404);

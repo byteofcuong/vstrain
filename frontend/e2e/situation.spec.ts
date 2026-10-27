@@ -66,7 +66,7 @@ function busiestPivot(data: Data, included: boolean[]): number {
 
 async function visibleTips(page: Page): Promise<boolean[]> {
   return page.evaluate(() => {
-    const hook = window.__vietstrain!;
+    const hook = window.__vstrain!;
     return Array.from({ length: hook.tipCount }, (_, tip) => hook.isTipVisible(tip));
   });
 }
@@ -202,8 +202,8 @@ test("searching for a trait value and picking a result brings that sample into v
 
   const tip = wanted.tips[0];
   await expect(page.getByRole("dialog", { name: data.tips.displayName[tip] })).toBeVisible();
-  await expect.poll(() => page.evaluate((at) => window.__vietstrain!.tipPoint(at) !== null, tip)).toBe(true);
-  expect(await page.evaluate((at) => window.__vietstrain!.isTipVisible(at), tip)).toBe(true);
+  await expect.poll(() => page.evaluate((at) => window.__vstrain!.tipPoint(at) !== null, tip)).toBe(true);
+  expect(await page.evaluate((at) => window.__vstrain!.isTipVisible(at), tip)).toBe(true);
 });
 
 test("coloring by date gives a legend of date ranges, open at both ends", async ({ page }) => {

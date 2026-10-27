@@ -51,7 +51,7 @@ test("play shows a window of time sliding over the tree, with animate in the lin
 test("a run that is not looped ends on its own and gives back the range it started from (A1)", async ({ page }) => {
   // Từ 2018 tới hết cây, tốc độ nhanh: lượt chạy chỉ vài chục nhịp.
   await page.goto(`${TREE}?dmin=2018-01-01`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await page.getByRole("group", { name: "Tốc độ chạy" }).getByLabel("Nhanh").check();
   await page.getByRole("button", { name: "Chạy theo thời gian" }).click();
   await expect(page).toHaveURL(/animate=2018-01-01,\d{4}-\d{2}-\d{2},0,0,15000/);
@@ -72,7 +72,7 @@ test("a link with animate starts the run it describes, and the address is not re
     };
   });
   await page.goto(`${TREE}?d=tree,map,frequencies&animate=2000-01-01,2020-01-01,1,1,60000`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(page.getByRole("button", { name: "Dừng" })).toBeVisible();
   await expect(page.getByLabel("Lặp lại")).toBeChecked();
   await expect(page.getByLabel("Tích luỹ (giữ mẫu cũ)")).toBeChecked();

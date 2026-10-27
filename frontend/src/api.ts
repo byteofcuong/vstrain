@@ -105,7 +105,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
-    headers: { Accept: "application/json", "Content-Type": "application/json", "X-Requested-With": "vietstrain" },
+    headers: { Accept: "application/json", "Content-Type": "application/json", "X-Requested-With": "vstrain" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw await failure(response);
@@ -120,7 +120,7 @@ async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string
 export async function fetchSequences(slug: string, samples: string[]): Promise<{ text: string; returned: number }> {
   const response = await fetch(`/api/datasets/${encodeURIComponent(slug)}/sequences`, {
     method: "POST",
-    headers: { Accept: "text/x-fasta", "Content-Type": "application/json", "X-Requested-With": "vietstrain" },
+    headers: { Accept: "text/x-fasta", "Content-Type": "application/json", "X-Requested-With": "vstrain" },
     body: JSON.stringify({ samples }),
   });
   if (!response.ok) throw await failure(response);

@@ -222,7 +222,7 @@ test("selecting an area filters the tree and the legend, and a legend filter cha
 
   // Cây, dòng đếm, chú giải và bản đồ cùng chỉ còn mẫu của miền đó.
   await expect(page.getByText(`Đang hiện ${vi(inArea)} trong ${vi(data.tipCount)} mẫu`)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBe(inArea);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(inArea);
   await expect(page.getByText(`Địa bàn: ${name}`)).toBeVisible();
   await expect(page.locator(`.map__area[data-code="${code}"]`)).toHaveAttribute("aria-pressed", "true");
   const legend = await page.locator(".legend__count").allTextContents();
@@ -265,7 +265,7 @@ test("selecting a province keeps its samples, in the old set and in the current 
     await page.mouse.click(point.x, point.y);
 
     await expect(page.getByText(`Đang hiện ${vi(inArea)} trong ${vi(data.tipCount)} mẫu`), level).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible), level).toBe(inArea);
+    await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible), level).toBe(inArea);
     await expect(page.getByText(`Địa bàn: ${name}`), level).toBeVisible();
     await expect(page.locator(`.map__area[data-code="${code}"]`), level).toHaveAttribute("aria-pressed", "true");
 
@@ -492,7 +492,7 @@ test("a place column that fails to load is reported on the map and can be loaded
   const notice = page.locator(".map").getByRole("alert");
   await expect(notice).toContainText("Không tải được dữ liệu địa bàn");
   await expect(page.locator(".map__svg")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBeGreaterThan(0);
 
   await notice.getByRole("button", { name: "Thử lại" }).click();
 
@@ -520,7 +520,7 @@ test("a map that fails to load is reported and can be loaded again, and the tree
 
   const notice = page.locator(".map").getByRole("alert");
   await expect(notice).toContainText("Không tải được bản đồ");
-  expect(await page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBeGreaterThan(0);
 
   await notice.getByRole("button", { name: "Thử lại" }).click();
 

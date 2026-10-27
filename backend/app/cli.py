@@ -135,7 +135,7 @@ def run_create_user(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="Lệnh quản trị VietStrain")
+    parser = argparse.ArgumentParser(prog="python -m app.cli", description="Lệnh quản trị VStrain")
     commands = parser.add_subparsers(dest="command", required=True)
 
     commands.add_parser("init-db", help="chạy migration rồi nạp dữ liệu địa danh").set_defaults(run=init_db)

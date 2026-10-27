@@ -1,4 +1,4 @@
-# Spec: VietStrain (tên tạm)
+# Spec: VStrain
 
 Đặc tả này là nguồn sự thật về "xây cái gì và thế nào là xong". Nó được suy ra từ plan đã duyệt ngày 2026-10-12 và từ số đo trong `D:\nextstrain\do-dac\`. Khi quyết định thay đổi, sửa file này trước rồi mới sửa mã.
 
@@ -199,7 +199,7 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 
 ## Assumptions
 
-1. Tên "VietStrain" là tạm.
+1. Tên sản phẩm là "VStrain" (ADR-014; trước 2026-10-28 là một tên tạm).
 2. Chạy trên một máy bằng Docker Compose; chưa triển khai lên server. HTTPS là tuỳ chọn, mới thử với chứng chỉ tự ký.
 3. Pathogen đầu tiên là dengue; mỗi đích của workflow (serotype hoặc cả bốn, nhân genome hoặc gen E) là một dataset (Phase 23).
 4. Chỉ bản ghi có ít nhất `min_length` vị trí A, C, G, T mới vào build (genome 5.000, gen E 1.000, theo workflow của Nextstrain; Phase 24); bản ghi ngắn hơn vẫn được lưu và tra cứu. Mẫu nộp vẫn phải có 10.000 vị trí đọc được sau khi gióng.

@@ -48,7 +48,7 @@ def refused(headers: dict[str, str], chunks: list[bytes]) -> tuple[int, int]:
 
 def test_a_body_over_the_limit_is_read_to_its_end_before_the_refusal_is_sent():
     chunks = [b"A" * MEGABYTE] * 5
-    headers = {"X-Requested-With": "vietstrain", "Content-Length": str(5 * MEGABYTE)}
+    headers = {"X-Requested-With": "vstrain", "Content-Length": str(5 * MEGABYTE)}
     assert 5 * MEGABYTE > MAX_BODY_BYTES
 
     assert refused(headers, chunks) == (413, 5)
@@ -63,14 +63,14 @@ def test_the_body_of_a_request_without_the_csrf_header_is_read_before_the_refusa
 def test_a_body_far_over_the_limit_is_not_read_at_all():
     # Đọc bỏ là để giữ kết nối với proxy sạch, không phải để ai đó bắt server nuốt cả gigabyte.
     chunks = [b"A" * MEGABYTE] * 4
-    headers = {"X-Requested-With": "vietstrain", "Content-Length": str(1024 * MEGABYTE)}
+    headers = {"X-Requested-With": "vstrain", "Content-Length": str(1024 * MEGABYTE)}
 
     assert refused(headers, chunks) == (413, 0)
 
 
 def test_a_body_of_undeclared_length_is_read_only_up_to_a_bound():
     chunks = [b"A" * MEGABYTE] * 40
-    headers = {"X-Requested-With": "vietstrain", "Transfer-Encoding": "chunked"}
+    headers = {"X-Requested-With": "vstrain", "Transfer-Encoding": "chunked"}
 
     status, pulled = refused(headers, chunks)
 

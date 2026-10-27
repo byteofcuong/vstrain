@@ -126,10 +126,10 @@ test("the tree shows every tip of the published build (criterion V2)", async ({ 
   await openTree(page);
 
   const shown = await page.evaluate(() => ({
-    tipCount: window.__vietstrain!.tipCount,
-    visible: window.__vietstrain!.stats!.tipsVisible,
-    drawn: window.__vietstrain!.stats!.tipsDrawn,
-    branches: window.__vietstrain!.stats!.branchesDrawn,
+    tipCount: window.__vstrain!.tipCount,
+    visible: window.__vstrain!.stats!.tipsVisible,
+    drawn: window.__vstrain!.stats!.tipsDrawn,
+    branches: window.__vstrain!.stats!.branchesDrawn,
   }));
   expect(shown.tipCount).toBe(data.manifest.counts.tips);
   expect(shown.visible).toBe(data.manifest.counts.tips);
@@ -216,14 +216,14 @@ test("hovering and selecting 100 random tips gives the right sample each time (c
     // Phóng làm ba bước nhỏ: toạ độ chuột là số nguyên, nên mỗi bước tip lệch khỏi con trỏ tối đa nửa pixel
     // nhân với hệ số phóng của bước đó; bước sau đặt lại con trỏ vào đúng tip.
     await canvas.press("0");
-    let point = await page.evaluate((k) => window.__vietstrain!.tipPoint(k), tip);
+    let point = await page.evaluate((k) => window.__vstrain!.tipPoint(k), tip);
     expect(point, `tip ${tip} is on screen in the fitted view`).not.toBeNull();
     for (let step = 0; step < 3; step++) {
       await page.mouse.move(point!.x, point!.y);
-      const frames = await page.evaluate(() => window.__vietstrain!.frames);
+      const frames = await page.evaluate(() => window.__vstrain!.frames);
       await page.mouse.wheel(0, -1000);
-      await page.waitForFunction((before) => window.__vietstrain!.frames > before, frames);
-      point = await page.evaluate((k) => window.__vietstrain!.tipPoint(k), tip);
+      await page.waitForFunction((before) => window.__vstrain!.frames > before, frames);
+      point = await page.evaluate((k) => window.__vstrain!.tipPoint(k), tip);
       expect(point, `tip ${tip} stays on screen while zooming`).not.toBeNull();
     }
 
@@ -261,7 +261,7 @@ test("selecting a legend value filters the tree and the counts agree with the co
   await page.getByRole("button", { name: /^Vietnam/ }).click();
 
   await expect(page.getByText(`Đang hiện ${vi(expected)} trong ${vi(total)} mẫu`)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBe(expected);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(expected);
   await expect(page.getByRole("button", { name: /^Vietnam/ })).toHaveAttribute("aria-pressed", "true");
 
   // Bộ lọc còn nguyên khi đổi cột tô màu, và bỏ được bằng một nút.
@@ -282,7 +282,7 @@ test("the date range filter keeps the tips whose date is inside it", async ({ pa
   await page.getByLabel("Đến ngày").fill("2017-12-31");
 
   await expect(page.getByText(`Đang hiện ${vi(expected)} trong ${vi(data.manifest.counts.tips)} mẫu`)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBe(expected);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(expected);
 });
 
 test("both days of the date range are included, up to the last moment of the closing day", async ({
@@ -300,7 +300,7 @@ test("both days of the date range are included, up to the last moment of the clo
 
   const shows = async (expected: number) => {
     await expect(page.getByText(`Đang hiện ${vi(expected)} trong ${vi(total)} mẫu`)).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBe(expected);
+    await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(expected);
   };
   await page.getByLabel("Từ ngày").fill(day);
   await page.getByLabel("Đến ngày").fill(day);
@@ -332,10 +332,10 @@ test("the layout and the axis can be changed without losing tips", async ({ page
   await openTree(page);
 
   for (const choice of ["Toả tròn", "Độ phân kỳ", "Chữ nhật"]) {
-    const frames = await page.evaluate(() => window.__vietstrain!.frames);
+    const frames = await page.evaluate(() => window.__vstrain!.frames);
     await page.getByText(choice, { exact: true }).click();
-    await page.waitForFunction((before) => window.__vietstrain!.frames > before, frames);
-    const stats = await page.evaluate(() => window.__vietstrain!.stats!);
+    await page.waitForFunction((before) => window.__vstrain!.frames > before, frames);
+    const stats = await page.evaluate(() => window.__vstrain!.stats!);
     expect(stats.tipsVisible).toBe(data.manifest.counts.tips);
     expect(stats.tipsDrawn).toBeGreaterThan(0);
   }
@@ -380,7 +380,7 @@ test("a column that fails to load is reported and can be loaded again", async ({
   const notice = page.locator(".sidebar").getByRole("alert");
   await expect(notice).toContainText("Không tải được dữ liệu của cột này");
   // Lỗi của một cột không làm mất cây.
-  expect(await page.evaluate(() => window.__vietstrain!.stats!.tipsVisible)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBeGreaterThan(0);
 
   await notice.getByRole("button", { name: "Thử lại" }).click();
 
@@ -413,7 +413,7 @@ test("the zoom and share buttons never cover the tree, even when they wrap onto 
   // không đổi cỡ của hàng, và cây vẫn chừa đủ chỗ dưới hàng nút.
   const room = () =>
     page.evaluate(() => {
-      const hook = window.__vietstrain!;
+      const hook = window.__vstrain!;
       let top = Infinity;
       for (let tip = 0; tip < hook.tipCount; tip++) {
         const point = hook.tipPoint(tip);

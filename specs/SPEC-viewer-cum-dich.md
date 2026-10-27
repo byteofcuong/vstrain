@@ -68,7 +68,7 @@ Nhóm "Hiển thị cây" có thêm: nhãn nhánh (clade / aa / tắt), nhãn ti
 | C6 | Nhãn nhánh clade/aa/tắt; nhãn tip chỉ hiện khi đủ chỗ; thanh CI chỉ ở trục thời gian | test lệnh vẽ; ảnh |
 | C7 | Bảng của tip có đột biến so với gốc và ghi công | e2e kịch bản 4 (phần bảng) |
 | C8 | `mutations.json` chỉ được tải khi cần, và một lần | test đơn vị (fetch giả); e2e đếm request |
-| C9 | Không chậm đi rõ rệt: vẽ một khung hình DENV1 (≈2.000 tip) dưới 16 ms trên máy phát triển; cây tổng hợp 35.000 tip vẫn mở và phóng được | `__vietstrain.drawMilliseconds`; harness W5 |
+| C9 | Không chậm đi rõ rệt: vẽ một khung hình DENV1 (≈2.000 tip) dưới 16 ms trên máy phát triển; cây tổng hợp 35.000 tip vẫn mở và phóng được | `__vstrain.drawMilliseconds`; harness W5 |
 | C10 | Mutation check | `do-dac/scripts/mutation/` (runner `.mjs`) |
 | C11 | Mọi e2e hiện có qua | `npm run e2e`, `npm run e2e:web` |
 

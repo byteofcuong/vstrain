@@ -37,7 +37,7 @@ test("a guest opens a tree without one failed request or one line of error in th
   });
 
   await page.goto(`${TREE}`);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(masthead(page).getByRole("link", { name: "Đăng nhập" })).toBeVisible();
 
   expect(problems).toEqual([]);

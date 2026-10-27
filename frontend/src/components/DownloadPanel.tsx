@@ -85,7 +85,7 @@ export function DownloadPanel(props: Props) {
   const [busy, setBusy] = useState<Kind | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
-  const prefix = `vietstrain_${manifest.dataset.slug}_${manifest.build.createdAt.slice(0, 10)}`;
+  const prefix = `vstrain_${manifest.dataset.slug}_${manifest.build.createdAt.slice(0, 10)}`;
   const names = tips?.displayName ?? tree.tipNames;
 
   const allColumns = (): Promise<Column[]> => session.loadColumns(manifest.columns.map((column) => column.key));
@@ -97,7 +97,7 @@ export function DownloadPanel(props: Props) {
       title: manifest.dataset.title,
       subtitle: props.colorTitle ? t("pictureColoredBy", { title: props.colorTitle }) : "",
       credit: [
-        "VietStrain",
+        "VStrain",
         ...(props.workflowRepository ? [t("pictureWorkflow", { repository: props.workflowRepository })] : []),
         t("pictureCredit", { date: manifest.build.createdAt.slice(0, 10), count: formatNumber(lang, visibleCount) }),
       ].join(" · "),

@@ -2,7 +2,7 @@
 # `${VS_HSTS_MAX_AGE}` bằng biến môi trường lúc khởi động rồi ghi ra /etc/nginx/conf.d/default.conf; chỉ biến môi
 # trường có thật bị thay, nên các biến của nginx như `$host` giữ nguyên.
 
-include /etc/nginx/vietstrain/http.conf;
+include /etc/nginx/vstrain/http.conf;
 
 # Cổng HTTP chỉ còn chuyển hướng: không trang nào, không request API nào được phục vụ qua kết nối không mã hoá.
 server {
@@ -17,8 +17,8 @@ server {
     http2 on;
     server_name _;
 
-    ssl_certificate /etc/nginx/certs/vietstrain.crt;
-    ssl_certificate_key /etc/nginx/certs/vietstrain.key;
+    ssl_certificate /etc/nginx/certs/vstrain.crt;
+    ssl_certificate_key /etc/nginx/certs/vstrain.key;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:SSL:1m;
 
@@ -28,5 +28,5 @@ server {
     # câu trả lời.
     add_header Strict-Transport-Security "max-age=${VS_HSTS_MAX_AGE}" always;
 
-    include /etc/nginx/vietstrain/site.conf;
+    include /etc/nginx/vstrain/site.conf;
 }

@@ -5,7 +5,7 @@
 export type Lang = "vi" | "en";
 
 const MESSAGES = {
-  appName: { vi: "VietStrain", en: "VietStrain" },
+  appName: { vi: "VStrain", en: "VStrain" },
   appTagline: {
     vi: "Giám sát bộ gen mầm bệnh cho Việt Nam",
     en: "Pathogen genomic surveillance for Vietnam",

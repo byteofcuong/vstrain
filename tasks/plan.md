@@ -1,4 +1,4 @@
-# Implementation Plan: VietStrain
+# Implementation Plan: VStrain
 
 ## Overview
 

@@ -26,7 +26,7 @@ Mỗi trang có một đường dẫn thật, như nextstrain.org: `/dengue/denv
 
 ## Thiết kế
 
-- **Router** (`src/route.ts`): `parseRoute(pathname, search, hash)`, `datasetPath`, `resolveDataset`, `legacyPath`, `navigate(to, { replace })` (History API, phát sự kiện `vietstrain:navigate`). `App.tsx` nghe sự kiện đó và `popstate`. Không dùng thư viện định tuyến.
+- **Router** (`src/route.ts`): `parseRoute(pathname, search, hash)`, `datasetPath`, `resolveDataset`, `legacyPath`, `navigate(to, { replace })` (History API, phát sự kiện `vstrain:navigate`). `App.tsx` nghe sự kiện đó và `popstate`. Không dùng thư viện định tuyến.
 - **Link** (`components/Link.tsx`): thẻ `<a>` thường (mở tab mới, chép địa chỉ vẫn được); bấm chuột trái không kèm phím thì chuyển trang không tải lại.
 - **Trang cây**: ghi trạng thái xem lên đường dẫn đầy đủ bằng `replaceState` như trước (không chuyển trang, không vẽ lại).
 - **nginx**: trả `index.html` cho đường dẫn có dạng một trang của ứng dụng (danh sách cố định cộng dạng của một cây, trừ đoạn đầu dành riêng); mọi đường dẫn khác vẫn 404 như trước.
@@ -69,5 +69,5 @@ Test cũ phải sửa: mọi đường dẫn `#/…` trong e2e đổi sang đư�
 
 - Xem ảnh tìm ra một lỗi e2e chưa kiểm: ô "1.705 mẫu · 26 thg 10, 2026" không xuống dòng làm bảng dengue tràn 94 px ở 390 px. Nay ô xuống dòng được giữa số mẫu và ngày (`.catalogue__part`), có test ở `viewer.spec.ts`.
 - Link cũ `#/d/<slug>` chỉ đổi được sau khi biết dataset, nên DatasetView đổi địa chỉ (giữ phần sau `?`); các trang khác đổi ngay ở `App.tsx`.
-- Ghi trạng thái xem lên đường dẫn vẫn dùng `replaceState` và không phát `vietstrain:navigate`: phát sự kiện thì `App` dựng lại trang cây ở mỗi lần đổi bộ lọc.
+- Ghi trạng thái xem lên đường dẫn vẫn dùng `replaceState` và không phát `vstrain:navigate`: phát sự kiện thì `App` dựng lại trang cây ở mỗi lần đổi bộ lọc.
 - Ô chọn của `DatasetPicker` ẩn nhãn bằng `.dataset-picker > label`; viết không có `>` thì nhãn của nút "Cả bộ gen / Gen E" cũng bị ẩn.

@@ -25,7 +25,7 @@ export async function publishedFiles(request: APIRequestContext): Promise<<T>(na
 /** Mở trang của dataset và chờ tới khi cây đã vẽ khung hình đầu. */
 export async function openTree(page: Page): Promise<void> {
   await page.goto(TREE);
-  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
 }
 
 /** Ô giá trị của dòng `name` trong bảng chi tiết (khi bấm vào tip, hay shift + bấm vào nhánh). */

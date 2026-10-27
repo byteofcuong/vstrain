@@ -18,7 +18,7 @@ from app.models import AuditLog, Job, Sample, Submission
 from app.submissions import service
 
 PASSWORD = "mật khẩu đủ dài"
-BROWSER = {"X-Requested-With": "vietstrain"}
+BROWSER = {"X-Requested-With": "vstrain"}
 GENOME = "ACGT" * 2650
 
 

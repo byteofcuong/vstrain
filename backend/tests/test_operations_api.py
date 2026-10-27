@@ -21,7 +21,7 @@ from app.operations import jobs
 from tests.support import add_sample, make_build
 
 PASSWORD = "mật khẩu đủ dài"
-BROWSER = {"X-Requested-With": "vietstrain"}
+BROWSER = {"X-Requested-With": "vstrain"}
 DAY = {"date_min": dt.date(2019, 3, 15), "date_max": dt.date(2019, 3, 15), "collection_date_raw": "2019-03-15"}
 
 

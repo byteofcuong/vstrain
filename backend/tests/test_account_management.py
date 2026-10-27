@@ -17,7 +17,7 @@ ADMIN_EMAIL = "admin@example.org"
 PASSWORD = "mật khẩu đủ dài"
 NEW_PASSWORD = "một mật khẩu khác hẳn"
 COOKIE = "vs_session"
-BROWSER = {"X-Requested-With": "vietstrain"}
+BROWSER = {"X-Requested-With": "vstrain"}
 
 
 @pytest.fixture(autouse=True)

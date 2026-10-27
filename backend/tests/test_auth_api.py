@@ -17,7 +17,7 @@ EMAIL = "lab@example.org"
 PASSWORD = "mật khẩu đủ dài"
 COOKIE = "vs_session"
 # Header mà frontend tự gắn vào mọi request ghi; trang khác không gắn được nó khi gửi kèm cookie.
-BROWSER = {"X-Requested-With": "vietstrain"}
+BROWSER = {"X-Requested-With": "vstrain"}
 
 
 @pytest.fixture(autouse=True)

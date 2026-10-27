@@ -198,7 +198,7 @@ test("a lab account and a guest are turned away from the accounts page and from 
   await expect(page.getByRole("main")).toContainText("Trang này chỉ dành cho quản trị viên.");
   await expect(page.locator("table")).toHaveCount(0);
   expect((await page.request.get("/api/admin/users")).status()).toBe(403);
-  const headers = { "X-Requested-With": "vietstrain" };
+  const headers = { "X-Requested-With": "vstrain" };
   const made = await page.request.post("/api/admin/users", {
     headers,
     data: { email: "x@example.org", displayName: "X", role: "admin", password: RESET },
