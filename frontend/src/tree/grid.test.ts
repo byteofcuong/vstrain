@@ -126,3 +126,18 @@ describe("nearestBranch, radial layout", () => {
     expect(nearestBranch(grid, x, y, 0.01, 0.01, everything)).toBe(3);
   });
 });
+
+describe("nearestBranch, clock layout (Phase 41)", () => {
+  // Cây nhỏ ở bố cục clock: A ở (0,5; 0,75), a2 ở (1; 0). Thân của a2 là đoạn chéo giữa hai điểm đó.
+  const clock = computePositions(tree, "clock", "time");
+  const grid = buildBranchGrid(tree, clock);
+
+  it("finds the slanted branch from the parent to the node", () => {
+    expect(nearestBranch(grid, 0.75, 0.375, 0.02, 0.02, everything)).toBe(3);
+  });
+
+  it("has no tee: nothing where the rectangular layout puts one", () => {
+    expect(Number.isNaN(grid.x0[tree.nodeCount + 1])).toBe(true);
+    expect(nearestBranch(grid, 0.5, 0.01, 0.02, 0.02, everything)).toBe(-1);
+  });
+});

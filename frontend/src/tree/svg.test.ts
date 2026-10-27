@@ -104,3 +104,23 @@ describe("composeSvg", () => {
     expect(file).toContain("VietStrain · nextstrain/dengue");
   });
 });
+
+describe("SvgSurface, bố cục clock (Phase 41)", () => {
+  it("ghi ra đường hồi quy dày 6 px, nhãn tốc độ và nhãn trục dọc căn phải", () => {
+    const tree = parseTree(smallTree());
+    const clockScene = scene(tree, "clock", 200, {
+      width: 300,
+      height: 300,
+      clock: { showBranches: true, regression: { slope: 0.002, intercept: -4 }, label: "Tốc độ", labelY: 40 },
+      guides: { kind: "grid", positions: [100], labels: ["2010"], minor: [], rows: [150], rowLabels: ["0.020"] },
+    });
+    const svg = new SvgSurface();
+
+    drawTree(svg, clockScene, createScratch());
+
+    const body = svg.body();
+    expect(body).toMatch(/<path d="M0 [^"]*L300 [^"]*" fill="none" stroke="guide-text" stroke-width="6"/);
+    expect(body).toContain(">Tốc độ</text>");
+    expect(body).toMatch(/text-anchor="end"[^>]*>0\.020<\/text>/);
+  });
+});

@@ -22,6 +22,9 @@ export interface ViewState {
   /** `name` (mặc định), `none`, hoặc khoá cột. */
   tipLabel: string;
   showConfidence: boolean;
+  /** Bố cục clock: hiện nhánh, hiện đường hồi quy (tham số `branches`, `regression` của Auspice; Phase 41). */
+  showBranches: boolean;
+  showRegression: boolean;
   mapOpen: boolean;
   frequenciesOpen: boolean;
   /** Panel entropy (`d=…,entropy`). */
@@ -63,6 +66,8 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   branchLabel: "clade",
   tipLabel: "name",
   showConfidence: false,
+  showBranches: true,
+  showRegression: true,
   mapOpen: true,
   frequenciesOpen: false,
   entropyOpen: false,
@@ -84,7 +89,9 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SAMPLE = /^S[0-9]{7,18}$/;
 const POSITION = /^[1-9][0-9]{0,5}$/;
 const LEVELS: readonly MapLevel[] = ["macro", "region", "vn63", "vn34"];
-const LAYOUTS: Record<string, Layout> = { rect: "rect", radial: "radial" };
+const LAYOUTS: Record<string, Layout> = { rect: "rect", radial: "radial", clock: "clock" };
+/** `branches`, `regression` của Auspice. */
+const SHOW_HIDE: Record<string, boolean> = { show: true, hide: false };
 const AXES: Record<string, Axis> = { num_date: "time", div: "div" };
 const BRANCH_LABELS: readonly BranchLabel[] = ["clade", "aa", "none"];
 
@@ -110,6 +117,11 @@ export function viewQuery(state: ViewState, defaultColor: string | null): string
     if (state.dateTo) parts.push(`dmax=${state.dateTo}`);
   }
   if (state.layout !== DEFAULT_VIEW.layout) parts.push(`l=${state.layout}`);
+  // Như Auspice: hai lựa chọn của bố cục clock chỉ lên URL khi đang xem bố cục đó.
+  if (state.layout === "clock") {
+    if (!state.showBranches) parts.push("branches=hide");
+    if (!state.showRegression) parts.push("regression=hide");
+  }
   if (state.axis !== DEFAULT_VIEW.axis) parts.push("m=div");
   if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
   if (state.tipLabel !== DEFAULT_VIEW.tipLabel) parts.push(`tl=${encode(state.tipLabel)}`);
@@ -195,6 +207,12 @@ export function parseViewQuery(query: string): ViewRequest {
         break;
       case "m":
         if (Object.hasOwn(AXES, raw)) request.axis = AXES[raw];
+        break;
+      case "branches":
+        if (Object.hasOwn(SHOW_HIDE, raw)) request.showBranches = SHOW_HIDE[raw];
+        break;
+      case "regression":
+        if (Object.hasOwn(SHOW_HIDE, raw)) request.showRegression = SHOW_HIDE[raw];
         break;
       case "branchLabel":
         if (BRANCH_LABELS.includes(raw as BranchLabel)) request.branchLabel = raw as BranchLabel;

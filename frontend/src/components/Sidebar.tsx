@@ -288,18 +288,44 @@ export function Sidebar({
           options={[
             ["rect", t("layoutRect")],
             ["radial", t("layoutRadial")],
+            ["clock", t("layoutClock")],
           ]}
           onChange={ui.setLayout}
         />
-        <Choice<Axis>
-          legend={t("axis")}
-          value={ui.axis}
-          options={[
-            ["time", t("axisTime")],
-            ["div", t("axisDiv")],
-          ]}
-          onChange={ui.setAxis}
-        />
+        {/* Bố cục clock luôn đặt ngày theo trục ngang và độ phân kỳ theo trục dọc, như Auspice. */}
+        {ui.layout !== "clock" && (
+          <Choice<Axis>
+            legend={t("axis")}
+            value={ui.axis}
+            options={[
+              ["time", t("axisTime")],
+              ["div", t("axisDiv")],
+            ]}
+            onChange={ui.setAxis}
+          />
+        )}
+        {ui.layout === "clock" && (
+          <>
+            <Choice<"shown" | "hidden">
+              legend={t("clockBranches")}
+              value={ui.showBranches ? "shown" : "hidden"}
+              options={[
+                ["shown", t("shown")],
+                ["hidden", t("hidden")],
+              ]}
+              onChange={(value) => ui.setShowBranches(value === "shown")}
+            />
+            <Choice<"shown" | "hidden">
+              legend={t("clockRegression")}
+              value={ui.showRegression ? "shown" : "hidden"}
+              options={[
+                ["shown", t("shown")],
+                ["hidden", t("hidden")],
+              ]}
+              onChange={(value) => ui.setShowRegression(value === "shown")}
+            />
+          </>
+        )}
         {(tree.branchLabels.clade.length > 0 || tree.branchLabels.aa.length > 0) && ui.layout === "rect" && (
           <Choice<BranchLabel>
             legend={t("branchLabels")}

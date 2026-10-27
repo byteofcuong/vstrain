@@ -174,3 +174,25 @@ describe("animate, như tham số của Auspice (Phase 40)", () => {
     expect(parseViewQuery(query).animate).toBeUndefined();
   });
 });
+
+describe("bố cục clock, như tham số của Auspice (Phase 41)", () => {
+  it("ghi l=clock, và chỉ ghi branches=hide, regression=hide khi bố cục là clock", () => {
+    expect(viewQuery(view({ layout: "clock" }), "clade")).toBe("l=clock");
+    expect(viewQuery(view({ layout: "clock", showBranches: false, showRegression: false }), "clade")).toBe(
+      "l=clock&branches=hide&regression=hide",
+    );
+    expect(viewQuery(view({ layout: "rect", showBranches: false, showRegression: false }), "clade")).toBe("");
+  });
+
+  it("đi và về qua URL; đọc được cả show", () => {
+    const request = parseViewQuery("l=clock&branches=hide&regression=hide");
+    expect([request.layout, request.showBranches, request.showRegression]).toEqual(["clock", false, false]);
+    const shown = parseViewQuery("l=clock&branches=show&regression=show");
+    expect([shown.showBranches, shown.showRegression]).toEqual([true, true]);
+  });
+
+  it("bỏ giá trị lạ", () => {
+    const request = parseViewQuery("l=scatter&branches=no&regression=");
+    expect([request.layout, request.showBranches, request.showRegression]).toEqual([undefined, undefined, undefined]);
+  });
+});

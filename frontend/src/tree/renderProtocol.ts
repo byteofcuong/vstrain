@@ -82,6 +82,7 @@ export interface LightParts {
   showConfidence: boolean;
   branchLabelKind: Scene["branchLabelKind"];
   emphasisCode: Scene["emphasisCode"];
+  clock: Scene["clock"];
   /** Tip tạm đang được rê chuột và đang được chọn; `null` khi không có lớp tip tạm. */
   provisional: { hover: number; selected: number } | null;
 }
@@ -153,6 +154,7 @@ export class SceneSender {
       showConfidence: scene.showConfidence,
       branchLabelKind: scene.branchLabelKind,
       emphasisCode: scene.emphasisCode,
+      clock: scene.clock,
       provisional: layer ? { hover: layer.hover, selected: layer.selected } : null,
     };
     this.latest += 1;
@@ -201,6 +203,7 @@ export class SceneReceiver {
       branchLabelKind: light.branchLabelKind,
       tipLabels,
       emphasisCode: light.emphasisCode,
+      clock: light.clock,
     };
     const { provisionalPositions, provisionalVisible } = heavy;
     const layer =

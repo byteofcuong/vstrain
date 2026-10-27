@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseColumn, type Column } from "./columns";
 import { MISSING, NO_FILTERS } from "./filter";
 import { smallTree } from "./fixtures";
-import { computePositions } from "./layout";
+import { computePositions, type Layout } from "./layout";
 import { parseTree } from "./parse";
 import {
   MARKER,
@@ -289,7 +289,7 @@ function recorder() {
 const VIEW = { offsetX: 10, offsetY: 20, scaleX: 400, scaleY: 200 };
 const COLORS = { ink: "#17242b", background: "#fcfcfb" };
 
-function layerOf(tips: ProvisionalTip[], layout: "rect" | "radial" = "rect"): ProvisionalLayer {
+function layerOf(tips: ProvisionalTip[], layout: Layout = "rect"): ProvisionalLayer {
   const attached = attachProvisional(tree, tips);
   const positions = placeProvisional(tree, computePositions(tree, layout, "div"), attached);
   return { positions, visible: new Uint8Array(tips.length).fill(1), hover: -1, selected: -1 };
@@ -393,5 +393,34 @@ describe("unpublished provisional tips (Phase 38)", () => {
     const strokes = calls.map((call) => call[0]).filter((name) => name === "setLineDash" || name === "stroke");
     // Sau nét của các đường nối: trở lại nét liền, viền tip 1, viền đứt cho tip 2, rồi viền liền cho tip 3.
     expect(strokes.slice(2)).toEqual(["setLineDash", "stroke", "setLineDash", "stroke", "setLineDash", "stroke"]);
+  });
+});
+
+describe("placeProvisional, clock layout (Phase 41)", () => {
+  it("puts a tip at its date and its divergence, split off the slanted branch where the placement said", () => {
+    // Cành từ A (2010; 0,01) tới a2 (2020; 0,04), điểm tách ở giữa; tip năm 2022, độ phân kỳ 0,03.
+    const attached = attachProvisional(tree, [tip({ dateMin: "2022-01-01", dateMax: "2022-01-01" })]);
+    const positions = computePositions(
+      tree,
+      "clock",
+      "time",
+      provisionalExtent(attached, "time"),
+      provisionalExtent(attached, "div"),
+    );
+
+    const placed = placeProvisional(tree, positions, attached);
+
+    expect(placed.x[0]).toBeCloseTo(1);
+    expect(placed.y[0]).toBeCloseTo(1 - 0.03 / 0.04);
+    expect(placed.fromX[0]).toBeCloseTo((2015 - 2000) / 22);
+    expect(placed.fromY[0]).toBeCloseTo((positions.y[1] + positions.y[3]) / 2);
+  });
+
+  it("joins a tip to its branch with one straight line", () => {
+    const { surface, count } = recorder();
+
+    drawProvisional(surface, VIEW, layerOf([tip()], "clock"), COLORS, 1000);
+
+    expect(count("lineTo")).toBe(1 + 3);
   });
 });

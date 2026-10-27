@@ -136,3 +136,12 @@ describe("parentBeyondPolytomy (`getParentBeyondPolytomy` của Auspice)", () =>
     expect(parentBeyondPolytomy(ladder, "div", 0, mutationsOn([]))).toBe(0);
   });
 });
+
+describe("cladeBox, clock layout (Phase 41)", () => {
+  it("reaches up to the parent, so the branch into the clade stays in view", () => {
+    // a1 ở (0,75; 0,5), cha A ở (0,5; 0,75).
+    const clock = computePositions(tree, "clock", "time");
+
+    expect(rounded(cladeBox(tree, clock, 2))).toEqual({ x0: 0.5, x1: 0.75, y0: 0.5, y1: 0.75 });
+  });
+});

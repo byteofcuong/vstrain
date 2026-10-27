@@ -151,3 +151,41 @@ describe("view", () => {
     expect(fitWithin(1040, 540, PADDING, "rect", wide, fit, 60, 8)).toEqual(fitView(1040, 540, PADDING, "rect", wide));
   });
 });
+
+describe("computePositions, clock layout (Phase 41)", () => {
+  // Cây nhỏ: ngày 2000–2020, độ phân kỳ 0–0,04.
+  it("puts each node at its date along x and its divergence along y, higher divergence on top", () => {
+    const positions = computePositions(tree, "clock", "time");
+
+    expect(positions.layout).toBe("clock");
+    expect([positions.min, positions.max]).toEqual([2000, 2020]);
+    expect([positions.yMin, positions.yMax]).toEqual([0, expect.closeTo(0.04)]);
+    expect(positions.x[3]).toBe(1); // a2, năm 2020
+    expect(positions.y[3]).toBeCloseTo(0); // a2, độ phân kỳ lớn nhất
+    expect(positions.y[0]).toBeCloseTo(1); // gốc, độ phân kỳ 0
+    expect(positions.y[1]).toBeCloseTo(0.75); // A, 0,01
+    expect(positions.x[7]).toBe(positions.x[4]); // b3 không có ngày: ở ngày của cha
+    expect(positions.angle).toBeNull();
+  });
+
+  it("always uses dates along x, whatever axis is chosen", () => {
+    const positions = computePositions(tree, "clock", "div");
+
+    expect(positions.axis).toBe("time");
+    expect(positions.x[2]).toBeCloseTo(0.75); // a1, năm 2015
+  });
+
+  it("widens both ranges to hold provisional tips", () => {
+    const positions = computePositions(tree, "clock", "time", [2001, 2022], [0.01, 0.05]);
+
+    expect([positions.min, positions.max]).toEqual([2000, 2022]);
+    expect(positions.yMax).toBeCloseTo(0.05);
+    expect(positions.y[3]).toBeCloseTo(1 - 0.04 / 0.05);
+  });
+
+  it("keeps the divergence range equal to the axis range in the other layouts", () => {
+    const positions = computePositions(tree, "rect", "div");
+
+    expect([positions.yMin, positions.yMax]).toEqual([positions.min, positions.max]);
+  });
+});

@@ -114,6 +114,8 @@ function OpenDataset({
   const branchLabel = useUi((state) => state.branchLabel);
   const tipLabel = useUi((state) => state.tipLabel);
   const showConfidence = useUi((state) => state.showConfidence);
+  const showBranches = useUi((state) => state.showBranches);
+  const showRegression = useUi((state) => state.showRegression);
   const setColorKey = useUi((state) => state.setColorKey);
   const selectTip = useUi((state) => state.selectTip);
   const data = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -158,6 +160,8 @@ function OpenDataset({
     if (request.tipLabel && (request.tipLabel === "none" || keys.has(request.tipLabel)))
       ui.setTipLabel(request.tipLabel);
     if (request.showConfidence) ui.setShowConfidence(true);
+    if (request.showBranches !== undefined) ui.setShowBranches(request.showBranches);
+    if (request.showRegression !== undefined) ui.setShowRegression(request.showRegression);
     // Link chia sẻ mang đủ góc nhìn: không có `d` là người gửi để các panel mặc định. Link trần giữ thói quen.
     if (fromLink) {
       ui.setMapOpen(request.mapOpen ?? DEFAULT_VIEW.mapOpen);
@@ -268,6 +272,8 @@ function OpenDataset({
         branchLabel,
         tipLabel,
         showConfidence,
+        showBranches,
+        showRegression,
         mapOpen: mapWanted,
         frequenciesOpen,
         entropyOpen,
@@ -303,6 +309,8 @@ function OpenDataset({
     branchLabel,
     tipLabel,
     showConfidence,
+    showBranches,
+    showRegression,
     mapWanted,
     frequenciesOpen,
     entropyOpen,

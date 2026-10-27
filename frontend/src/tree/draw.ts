@@ -18,9 +18,11 @@ export interface Theme {
   /** Chữ của nhãn tip. */
   highlight: string;
   background: string;
-  /** Đường lưới của trục (`majorGridStroke`) và chữ ghi mốc (`tickLabelFill`). */
+  /** Đường lưới của trục (`majorGridStroke`) và chữ ghi mốc (`tickLabelFill`, cũng là màu của đường hồi quy). */
   guide: string;
   guideText: string;
+  /** Mốc phụ của lưới ở bố cục clock (`minorGridStroke`). */
+  minorGuide: string;
   /** Chữ của nhãn nhánh (`branchLabelFill`). */
   branchLabel: string;
   font: string;
@@ -53,6 +55,19 @@ export interface Scene {
   tipLabels: readonly (string | null)[] | null;
   /** Mã đang được rê chuột trong legend: các tip mang mã đó được vẽ to (`tipRadiusOnLegendMatch`). */
   emphasisCode: number | null;
+  /** Phần riêng của bố cục clock; `null` ở hai bố cục kia (và ở clock thì như hiện nhánh, không hồi quy). */
+  clock: ClockScene | null;
+}
+
+/** Bố cục clock (`specs/SPEC-viewer-clock.md`). */
+export interface ClockScene {
+  /** `branches=hide` của Auspice: chỉ vẽ tip. */
+  showBranches: boolean;
+  /** Đường hồi quy theo đơn vị của dữ liệu (ngày thành độ phân kỳ); `null` là không vẽ. */
+  regression: { slope: number; intercept: number } | null;
+  /** Nhãn tốc độ ước lượng, và đường chân chữ của nó (pixel). */
+  label: string;
+  labelY: number;
 }
 
 export interface DrawStats {
@@ -171,8 +186,16 @@ const QUARTER_TURN = Math.PI / 2;
 const TINY = 0.25;
 /** Nét nằm ngoài khung nhìn quá mức này (pixel) thì không hiện ra, kể cả khi tính bề dày (tối đa 10 px) của nét. */
 const OUTSIDE = 6;
-/** Chiều cao dải ghi nhãn trục ở đáy canvas (bố cục chữ nhật). */
+/** Chiều cao dải ghi nhãn trục ở đáy canvas (bố cục chữ nhật và clock). */
 export const AXIS_BAND = 24;
+/** Độ rộng dải ghi nhãn trục dọc ở mép trái canvas (bố cục clock). */
+export const LEFT_BAND = 52;
+/** Đường hồi quy (`regressionWidth`) và cỡ chữ của nhãn tốc độ (`tickLabelSize + 8`). */
+const REGRESSION_WIDTH = 6;
+const REGRESSION_FONT = 20;
+/** Nhãn tốc độ thu nhỏ tới cỡ này khi canvas hẹp; cách dải nhãn trục dọc và mép phải chừng này pixel. */
+const REGRESSION_FONT_MIN = 12;
+const REGRESSION_INSET = 16;
 /** Bán kính tip (`tipRadius` của Auspice). Không đổi theo mức phóng: cây dày tip thì tip chồng lên nhau, như Auspice. */
 export const TIP_RADIUS = 4;
 /** Tip khớp dòng legend đang được rê chuột (`tipRadiusOnLegendMatch`). */
@@ -675,6 +698,41 @@ function traceStems(
   return count;
 }
 
+/**
+ * Đưa vào path nhánh của bố cục clock cho các node `nodes[start]` tới `nodes[end - 1]`: một đoạn thẳng từ điểm của cha
+ * tới điểm của node (`d.branch` của Auspice cho clock). Khác hai bố cục kia, đoạn chéo không được gom theo pixel.
+ */
+function traceLines(ctx: Surface, scene: Scene, nodes: Int32Array, start: number, end: number): number {
+  const { tree, positions, view, width, height } = scene;
+  const { parent } = tree;
+  const { x, y } = positions;
+  const { scaleX, scaleY, offsetX, offsetY } = view;
+  let count = 0;
+  ctx.beginPath();
+  for (let k = start; k < end; k++) {
+    const i = nodes[k];
+    if (i === 0) continue;
+    const x0 = offsetX + x[parent[i]] * scaleX;
+    const y0 = offsetY + y[parent[i]] * scaleY;
+    const x1 = offsetX + x[i] * scaleX;
+    const y1 = offsetY + y[i] * scaleY;
+    // Hai đầu cùng nằm ngoài một cạnh của khung nhìn thì cả đoạn nằm ngoài.
+    if (
+      (x0 < -OUTSIDE && x1 < -OUTSIDE) ||
+      (x0 > width + OUTSIDE && x1 > width + OUTSIDE) ||
+      (y0 < -OUTSIDE && y1 < -OUTSIDE) ||
+      (y0 > height + OUTSIDE && y1 > height + OUTSIDE)
+    ) {
+      continue;
+    }
+    if (Math.abs(x1 - x0) + Math.abs(y1 - y0) < TINY) continue;
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    count++;
+  }
+  return count;
+}
+
 /** Đưa vào path thanh CI của các node `nodes[start]` tới `nodes[end - 1]`; trả về số thanh. */
 function traceConfidence(ctx: Surface, scene: Scene, nodes: Int32Array, start: number, end: number): number {
   const { tree, positions, view, width, height } = scene;
@@ -700,9 +758,22 @@ function traceConfidence(ctx: Surface, scene: Scene, nodes: Int32Array, start: n
 }
 
 function drawBranches(ctx: Surface, scene: Scene, scratch: Scratch, groups: Groups): number {
-  childExtents(scene, scratch);
   const { nodes, runStart, runColor, runWidth, runFresh, runCount } = groups;
   let count = 0;
+  if (scene.positions.layout === "clock") {
+    if (scene.clock?.showBranches === false) return 0;
+    ctx.lineCap = "round";
+    for (let r = 0; r < runCount; r++) {
+      const traced = traceLines(ctx, scene, nodes, runStart[r], runStart[r + 1]);
+      if (traced === 0) continue;
+      count += traced;
+      ctx.strokeStyle = runColor[r];
+      ctx.lineWidth = runWidth[r];
+      ctx.stroke();
+    }
+    return count;
+  }
+  childExtents(scene, scratch);
   // Lớp 1: đoạn nối, đầu bằng (mặc định của SVG). Lớp 2: thân nhánh, đầu tròn, đè lên đoạn nối.
   for (const [trace, cap] of [
     [traceTees, "butt"],
@@ -728,6 +799,12 @@ function drawHoveredBranch(ctx: Surface, scene: Scene, scratch: Scratch): void {
   const only = Int32Array.of(node);
   ctx.strokeStyle = emphasized(scene.paint.branch[node]);
   ctx.lineWidth = scratch.widths[node];
+  if (scene.positions.layout === "clock") {
+    if (scene.clock?.showBranches === false) return;
+    ctx.lineCap = "round";
+    if (traceLines(ctx, scene, only, 0, 1) > 0) ctx.stroke();
+    return;
+  }
   for (const [trace, cap] of [
     [traceTees, "butt"],
     [traceStems, "round"],
@@ -948,10 +1025,36 @@ function drawTipLabels(ctx: Surface, scene: Scene, counts: TipCounts): void {
   }
 }
 
-/** Lưới của trục: đường dày 2 px (`majorGridWidth`). */
+/** Lưới của trục: đường dày 2 px (`majorGridWidth`); mốc phụ của bố cục clock dày 1 px (`minorGridWidth`). */
 function drawGuides(ctx: Surface, scene: Scene): void {
-  const { guides, theme, view, height } = scene;
+  const { guides, theme, view, width, height } = scene;
   if (guides === null) return;
+  if (guides.kind === "grid") {
+    ctx.beginPath();
+    for (const position of guides.minor) {
+      const px = Math.round(position);
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, height - AXIS_BAND);
+    }
+    ctx.strokeStyle = theme.minorGuide;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    for (const position of guides.positions) {
+      const px = Math.round(position);
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, height - AXIS_BAND);
+    }
+    for (const row of guides.rows) {
+      const py = Math.round(row);
+      ctx.moveTo(LEFT_BAND, py);
+      ctx.lineTo(width, py);
+    }
+    ctx.strokeStyle = theme.guide;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    return;
+  }
   ctx.strokeStyle = theme.guide;
   ctx.fillStyle = theme.guideText;
   ctx.lineWidth = 2;
@@ -983,12 +1086,16 @@ function drawGuides(ctx: Surface, scene: Scene): void {
   });
 }
 
-/** Dải nhãn trục ở đáy, vẽ sau cùng để cây đã phóng to không đè lên chữ. */
+/**
+ * Dải nhãn trục ở đáy (và ở bố cục clock, dải nhãn trục dọc ở mép trái), vẽ sau cùng để cây đã phóng to không đè lên
+ * chữ.
+ */
 function drawAxisBand(ctx: Surface, scene: Scene): void {
   const { guides, theme, width, height } = scene;
-  if (guides === null || guides.kind !== "lines") return;
+  if (guides === null || guides.kind === "rings") return;
   ctx.fillStyle = theme.background;
   ctx.fillRect(0, height - AXIS_BAND, width, AXIS_BAND);
+  if (guides.kind === "grid") ctx.fillRect(0, 0, LEFT_BAND, height - AXIS_BAND);
   ctx.fillStyle = theme.guideText;
   ctx.font = theme.font;
   ctx.textAlign = "center";
@@ -996,11 +1103,55 @@ function drawAxisBand(ctx: Surface, scene: Scene): void {
   guides.labels.forEach((text, index) => {
     ctx.fillText(text, guides.positions[index], height - 8);
   });
+  if (guides.kind !== "grid") return;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  guides.rowLabels.forEach((text, index) => {
+    const py = guides.rows[index];
+    if (py >= 0 && py <= height - AXIS_BAND) ctx.fillText(text, LEFT_BAND - 6, py);
+  });
+}
+
+/**
+ * Đường hồi quy của bố cục clock, ngang hết canvas, đè lên tip, kèm nhãn tốc độ (`drawRegression` của Auspice). Khác
+ * Auspice: nhãn ở góc trên bên trái vùng vẽ thay vì giữa (đường đi lên về bên phải nên ít khi đè lên nó), và thu nhỏ
+ * cho vừa canvas hẹp.
+ */
+function drawRegression(ctx: Surface, scene: Scene): void {
+  const { clock, positions, view, width, theme } = scene;
+  if (positions.layout !== "clock" || !clock?.regression) return;
+  const { slope, intercept } = clock.regression;
+  const span = positions.max - positions.min || 1;
+  const ySpan = positions.yMax - positions.yMin || 1;
+  const pyAt = (px: number) => {
+    const date = positions.min + ((px - view.offsetX) / view.scaleX) * span;
+    const divergence = intercept + slope * date;
+    return view.offsetY + (1 - (divergence - positions.yMin) / ySpan) * view.scaleY;
+  };
+  ctx.beginPath();
+  ctx.moveTo(0, pyAt(0));
+  ctx.lineTo(width, pyAt(width));
+  ctx.strokeStyle = theme.guideText;
+  ctx.lineWidth = REGRESSION_WIDTH;
+  ctx.lineCap = "butt";
+  ctx.stroke();
+  const family = fontFamily(theme);
+  ctx.font = `400 ${REGRESSION_FONT}px ${family}`;
+  const room = width - LEFT_BAND - 2 * REGRESSION_INSET;
+  const textWidth = ctx.measureText(clock.label).width;
+  if (textWidth > room) {
+    const size = Math.max(REGRESSION_FONT_MIN, Math.floor((REGRESSION_FONT * room) / textWidth));
+    ctx.font = `400 ${size}px ${family}`;
+  }
+  ctx.fillStyle = theme.guideText;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(clock.label, LEFT_BAND + REGRESSION_INSET, clock.labelY);
 }
 
 /**
  * Vẽ một khung hình. `ctx` đã được đặt tỉ lệ theo devicePixelRatio; mọi toạ độ ở đây là pixel CSS. Thứ tự như
- * `render` của Auspice: lưới, nhánh, tip, nhãn nhánh, thanh CI.
+ * `render` của Auspice: lưới, nhánh, tip, nhãn nhánh, thanh CI, đường hồi quy.
  */
 export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStats {
   const { width, height, theme } = scene;
@@ -1032,6 +1183,7 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
   drawBranchLabels(ctx, scene, scratch.visibleBelow, tips.visibleInView);
   drawTipLabels(ctx, scene, tips);
   drawConfidence(ctx, scene, scratch, groups);
+  drawRegression(ctx, scene);
   drawAxisBand(ctx, scene);
   return {
     tipsVisible: tips.visible,

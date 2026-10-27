@@ -88,7 +88,8 @@ export function nearestTip(
 /**
  * Lưới như `TipGrid`, cho nhánh: mỗi đoạn (thân của node `i`, và ở bố cục chữ nhật cả đoạn nối dọc của node trong `p`,
  * ghi ở chỉ số `nodeCount + p`) được ghi vào mọi ô mà hộp bao của nó chạm tới. Đầu mút của từng đoạn được giữ lại để
- * khỏi tính lại khi tìm; chỉ số dưới `nodeCount` là thân nhánh. Ở bố cục toả tròn đoạn nối là cung, không được ghi.
+ * khỏi tính lại khi tìm; chỉ số dưới `nodeCount` là thân nhánh. Ở bố cục toả tròn đoạn nối là cung, không được ghi; ở
+ * bố cục clock không có đoạn nối, thân là đoạn chéo từ cha tới node.
  */
 export interface BranchGrid {
   size: number;
@@ -111,7 +112,10 @@ export function buildBranchGrid(tree: Tree, positions: Positions, size = gridSiz
   for (let i = 1; i < nodeCount; i++) {
     x1[i] = x[i];
     y1[i] = y[i];
-    if (angle === null) {
+    if (positions.layout === "clock") {
+      x0[i] = x[parent[i]];
+      y0[i] = y[parent[i]];
+    } else if (angle === null) {
       x0[i] = x[parent[i]];
       y0[i] = y[i];
       // Đoạn nối của cha: một đoạn dọc ở x của cha, phủ mọi con.

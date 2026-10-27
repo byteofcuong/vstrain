@@ -10,6 +10,7 @@ export const THEME: Theme = {
   background: "background",
   guide: "guide",
   guideText: "guide-text",
+  minorGuide: "minor-guide",
   branchLabel: "branch-label",
   font: "12px sans-serif",
 };
@@ -155,6 +156,7 @@ export function scene(tree: Tree, layout: Layout, size: number, overrides: Parti
     branchLabelKind: "clade",
     tipLabels: null,
     emphasisCode: null,
+    clock: null,
     ...overrides,
   };
 }

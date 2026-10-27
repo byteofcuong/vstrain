@@ -5,7 +5,16 @@ import { useT, useUi } from "../state/store";
 import { computeGuides } from "../tree/axis";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
-import { AXIS_BAND, createScratch, drawTree, type DrawStats, type Scene, type Theme } from "../tree/draw";
+import {
+  AXIS_BAND,
+  createScratch,
+  drawTree,
+  LEFT_BAND,
+  type ClockScene,
+  type DrawStats,
+  type Scene,
+  type Theme,
+} from "../tree/draw";
 import { cladeBox, commonAncestor, parentBeyondPolytomy, subtreeEnd } from "../tree/clade";
 import { SvgSurface } from "../tree/svg";
 import { HoverPanel } from "./HoverPanel";
@@ -13,6 +22,7 @@ import { nodeMask } from "../tree/filter";
 import { buildBranchGrid, buildTipGrid, nearestBranch, nearestTip } from "../tree/grid";
 import { computePositions, type Positions } from "../tree/layout";
 import { paintTree } from "../tree/paint";
+import { clockRegression, rateText, type Regression } from "../tree/regression";
 import { branchInfo, hoverPlacement, tipInfo, type HoverContext, type HoverInfo } from "../tree/hoverInfo";
 import type { Mutations } from "../tree/mutations";
 import type { Tree } from "../tree/parse";
@@ -46,6 +56,7 @@ const THEME: Theme = {
   background: "#fcfcfb",
   guide: "#ddd",
   guideText: "#333",
+  minorGuide: "#eee",
   branchLabel: "#777",
   font: '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
 };
@@ -54,6 +65,10 @@ const THEME: Theme = {
 // dòng (khung cây hẹp) thì lề trên nới ra tới đáy của nó cộng BAR_GAP: đủ cho nhãn clade (14 px, cao hơn node 5 px).
 const RECT_PADDING: Padding = { top: 52, right: 28, bottom: AXIS_BAND + 12, left: 16 };
 const RADIAL_PADDING: Padding = { top: 28, right: 28, bottom: 28, left: 28 };
+/** Bố cục clock: như bố cục chữ nhật, cộng dải nhãn trục dọc ở mép trái. */
+const CLOCK_PADDING: Padding = { ...RECT_PADDING, left: LEFT_BAND + 12 };
+/** Đường chân chữ của nhãn tốc độ, tính từ mép trên của vùng vẽ. */
+const RATE_LABEL_OFFSET = 30;
 const BAR_GAP = 20;
 /** Bán kính (pixel) quanh con trỏ trong đó một tip được coi là "dưới con trỏ". */
 const HIT_RADIUS = 8;
@@ -135,6 +150,9 @@ export interface DebugHook {
   cladeNode(label: string): number;
   /** Các tip (chỉ số tip) dưới một node. */
   tipsBelow(node: number): number[];
+  /** Bố cục đang vẽ, và đường hồi quy đang vẽ ở bố cục clock (`null` khi không có). */
+  readonly layout: Positions["layout"];
+  regression(): Regression | null;
   /** Màu (r, g, b) của cây tại một điểm trên trang, ở khung hình gần nhất; canvas có thể đã chuyển sang worker. */
   pixelAt(x: number, y: number): Promise<number[]>;
   /** Nơi vẽ cây: "worker" (`OffscreenCanvas`) hoặc "main". */
@@ -180,6 +198,8 @@ export function TreeCanvas({
   const cladeRequest = useUi((state) => state.cladeRequest);
   const setZoomClade = useUi((state) => state.setZoomClade);
   const legendHover = useUi((state) => state.legendHover);
+  const showBranches = useUi((state) => state.showBranches);
+  const showRegression = useUi((state) => state.showRegression);
 
   const frameRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -214,8 +234,14 @@ export function TreeCanvas({
 
   // Vị trí và lưới tìm tip chỉ phụ thuộc cây, bố cục và trục; phóng to hay lọc không tính lại chúng.
   // Trục chừa chỗ cho mọi tip tạm đã tải, dù đang hiện hay ẩn: bật tắt chúng không làm cây co giãn.
-  const extent = useMemo(() => provisionalExtent(provisional, axis), [provisional, axis]);
-  const positions = useMemo(() => computePositions(tree, layout, axis, extent), [tree, layout, axis, extent]);
+  // Bố cục clock: ngày theo trục ngang, độ phân kỳ theo trục dọc, nên cả hai trục chừa chỗ cho tip tạm.
+  const clock = layout === "clock";
+  const extent = useMemo(() => provisionalExtent(provisional, clock ? "time" : axis), [provisional, clock, axis]);
+  const yExtent = useMemo(() => (clock ? provisionalExtent(provisional, "div") : null), [provisional, clock]);
+  const positions = useMemo(
+    () => computePositions(tree, layout, axis, extent, yExtent),
+    [tree, layout, axis, extent, yExtent],
+  );
   const provisionalPositions = useMemo(
     () => (provisional ? placeProvisional(tree, positions, provisional) : null),
     [tree, positions, provisional],
@@ -227,16 +253,32 @@ export function TreeCanvas({
   const nodeVisible = useMemo(() => nodeMask(tree, tipVisible), [tree, tipVisible]);
   const paint = useMemo(() => paintTree(tree, coloring, colorColumn), [tree, coloring, colorColumn]);
   const padding = useMemo(() => {
-    const base = layout === "rect" ? RECT_PADDING : RADIAL_PADDING;
+    const base = layout === "rect" ? RECT_PADDING : layout === "clock" ? CLOCK_PADDING : RADIAL_PADDING;
     return barBottom + BAR_GAP > base.top ? { ...base, top: barBottom + BAR_GAP } : base;
   }, [layout, barBottom]);
 
   /** Số lần được phóng tối đa theo từng chiều, so với mức vừa khít cả cây. */
   const maxZoom = useCallback((): [number, number] => {
     const fit = fitRef.current;
-    if (!fit || layout === "radial") return [MAX_ZOOM_X, MAX_ZOOM_X];
+    if (!fit || layout !== "rect") return [MAX_ZOOM_X, MAX_ZOOM_X];
     return [MAX_ZOOM_X, Math.max(1, (MAX_TIP_SPACING * Math.max(1, tree.tipCount - 1)) / fit.scaleY)];
   }, [layout, tree]);
+
+  // Hồi quy qua gốc trên tip đang hiện, tính lại khi bộ lọc đổi (như Auspice).
+  const regression = useMemo(
+    () => (clock && showRegression ? clockRegression(tree, tipVisible) : null),
+    [clock, showRegression, tree, tipVisible],
+  );
+  const clockScene = useMemo((): ClockScene | null => {
+    if (!clock) return null;
+    const rate = regression ? rateText(regression.slope, positions.yMax) : null;
+    return {
+      showBranches,
+      regression,
+      label: rate ? t(rate.perSite ? "rateEstimatePerSite" : "rateEstimate", { rate: rate.rate }) : "",
+      labelY: padding.top + RATE_LABEL_OFFSET,
+    };
+  }, [clock, showBranches, regression, positions, padding, t]);
 
   const scene = useCallback((): Scene | null => {
     const view = viewRef.current;
@@ -255,15 +297,17 @@ export function TreeCanvas({
       theme: THEME,
       hoverTip: hoverRef.current,
       hoverBranch: hoverBranchRef.current,
-      guides: computeGuides(positions, view, width, padding),
+      guides: computeGuides(positions, view, width, padding, height),
       showConfidence,
       branchLabels,
       branchLabelKind,
       tipLabels,
       // Mã của cột thành mã vẽ; giá trị thiếu (-1) giữ nguyên.
       emphasisCode: legendHover === null || !coloring ? null : legendHover < 0 ? -1 : coloring.slotOfValue[legendHover],
+      clock: clockScene,
     };
   }, [
+    clockScene,
     tree,
     positions,
     tipVisible,
@@ -293,8 +337,9 @@ export function TreeCanvas({
     const renderer = rendererRef.current;
     const current = scene();
     if (!renderer || !current) return;
-    // Tip tạm được vẽ đè lên cây; phần nằm dưới dải nhãn trục của bố cục chữ nhật thì bỏ.
-    const bottom = current.guides?.kind === "lines" ? current.height - AXIS_BAND : current.height;
+    // Tip tạm được vẽ đè lên cây; phần nằm dưới dải nhãn trục (bố cục chữ nhật và clock) thì bỏ.
+    const banded = current.guides?.kind === "lines" || current.guides?.kind === "grid";
+    const bottom = banded ? current.height - AXIS_BAND : current.height;
     renderer.render({ scene: current, layer: provisionalLayer(), bottom, ratio: window.devicePixelRatio || 1 });
   }, [scene, provisionalLayer]);
 
@@ -456,12 +501,13 @@ export function TreeCanvas({
   const branchAt = useCallback(
     (x: number, y: number): number => {
       const view = viewRef.current;
-      if (!view) return -1;
+      // Bố cục clock không vẽ nhánh thì cũng không chọn được nhánh.
+      if (!view || (clock && !showBranches)) return -1;
       const radiusX = BRANCH_HIT_RADIUS / view.scaleX;
       const radiusY = BRANCH_HIT_RADIUS / view.scaleY;
       return nearestBranch(branchGrid, toWorldX(view, x), toWorldY(view, y), radiusX, radiusY, nodeVisible);
     },
-    [branchGrid, nodeVisible],
+    [branchGrid, nodeVisible, clock, showBranches],
   );
 
   /** Điểm giữa một đoạn của lưới nhánh trên canvas: thân nhánh (`node`), hay đoạn nối dọc (`nodeCount + node`). */
@@ -548,9 +594,9 @@ export function TreeCanvas({
       const { width, height } = sizeRef.current;
       const px = x ?? width / 2;
       const py = y ?? height / 2;
-      // Bố cục toả tròn phóng đều hai chiều; bố cục chữ nhật phóng một chiều mỗi lần.
-      const factorX = layout === "radial" || horizontal ? factor : 1;
-      const factorY = layout === "radial" || !horizontal ? factor : 1;
+      // Bố cục toả tròn và clock phóng đều hai chiều; bố cục chữ nhật phóng một chiều mỗi lần.
+      const factorX = layout !== "rect" || horizontal ? factor : 1;
+      const factorY = layout !== "rect" || !horizontal ? factor : 1;
       setView(zoomWithin(view, fit, px, py, factorX, factorY, ...maxZoom()));
     },
     [layout, maxZoom, setView],
@@ -664,11 +710,13 @@ export function TreeCanvas({
   // Cửa nhìn cho test đầu-cuối và harness đo hiệu năng.
   useEffect(() => {
     /** Điểm của canvas thành điểm trên trang; `null` khi nằm ngoài phần vẽ cây. */
+    // Bố cục clock: phần dưới dải nhãn trục dọc ở mép trái cũng không thấy được.
+    const leftEdge = clock ? LEFT_BAND : 0;
     const onPage = (point: { x: number; y: number } | null) => {
       const canvas = canvasRef.current;
       if (!point || !canvas) return null;
       const box = canvas.getBoundingClientRect();
-      if (point.x < 0 || point.y < 0 || point.x > box.width || point.y > box.height - AXIS_BAND) return null;
+      if (point.x < leftEdge || point.y < 0 || point.x > box.width || point.y > box.height - AXIS_BAND) return null;
       return { x: box.left + point.x, y: box.top + point.y };
     };
     window.__vietstrain = {
@@ -685,14 +733,7 @@ export function TreeCanvas({
         return drawnAtRef.current;
       },
       tipCount: tree.tipCount,
-      tipPoint(tip) {
-        const point = pixelOfTip(tip);
-        const canvas = canvasRef.current;
-        if (!point || !canvas) return null;
-        const box = canvas.getBoundingClientRect();
-        if (point.x < 0 || point.y < 0 || point.x > box.width || point.y > box.height - AXIS_BAND) return null;
-        return { x: box.left + point.x, y: box.top + point.y };
-      },
+      tipPoint: (tip) => onPage(pixelOfTip(tip)),
       tipName: (tip) => tree.tipNames[tip] ?? "",
       isTipVisible: (tip) => tipVisible[tip] === 1,
       get provisionalDrawn() {
@@ -731,11 +772,25 @@ export function TreeCanvas({
         const renderer = rendererRef.current;
         return renderer ? (renderer.offscreen ? "worker" : "main") : null;
       },
+      layout,
+      regression: () => regression,
     };
     return () => {
       delete window.__vietstrain;
     };
-  }, [tree, pixelOfTip, tipVisible, provisional, provisionalVisible, pixelOfProvisional, pixelOfSegment, ends]);
+  }, [
+    tree,
+    pixelOfTip,
+    tipVisible,
+    provisional,
+    provisionalVisible,
+    pixelOfProvisional,
+    pixelOfSegment,
+    ends,
+    clock,
+    layout,
+    regression,
+  ]);
 
   const local = (event: { clientX: number; clientY: number }) => {
     const box = canvasRef.current!.getBoundingClientRect();
@@ -796,7 +851,7 @@ export function TreeCanvas({
     if (event.shiftKey) {
       onBranchDetail(branch);
     } else if (branch === zoomNodeRef.current) {
-      const parent = parentBeyondPolytomy(tree, axis, branch, mutations);
+      const parent = parentBeyondPolytomy(tree, positions.axis, branch, mutations);
       if (parent <= 0) resetView();
       else zoomToClade(parent);
     } else {
@@ -914,6 +969,7 @@ export function TreeCanvas({
       </div>
 
       {layout === "rect" && axis === "div" && <p className="tree__unit">{t("divergenceUnit")}</p>}
+      {clock && <p className="tree__unit">{t("clockAxes")}</p>}
 
       {visibleCount === 0 && <p className="tree__empty">{t("noSamplesMatch")}</p>}
 

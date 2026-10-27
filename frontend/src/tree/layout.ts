@@ -1,6 +1,6 @@
 import type { Tree } from "./parse";
 
-export type Layout = "rect" | "radial";
+export type Layout = "rect" | "radial" | "clock";
 export type Axis = "time" | "div";
 
 /**
@@ -19,6 +19,9 @@ export interface Positions {
   /** Khoảng giá trị của trục: năm thập phân với trục thời gian, số thay thế mỗi vị trí với trục phân kỳ. */
   min: number;
   max: number;
+  /** Khoảng độ phân kỳ của trục dọc ở bố cục clock; ở hai bố cục kia bằng `min`, `max`. */
+  yMin: number;
+  yMax: number;
 }
 
 const FULL_TURN = 2 * Math.PI;
@@ -27,22 +30,15 @@ export function axisValues(tree: Tree, axis: Axis): Float64Array | Float32Array 
   return axis === "time" ? tree.numDate : tree.div;
 }
 
-/**
- * `extent` nới khoảng giá trị của trục để chứa cả những điểm nằm ngoài cây (tip tạm): một mẫu vừa nộp thường mới
- * hơn mọi tip của build, và phải có chỗ trên trục thay vì rơi ra ngoài mép.
- */
-export function computePositions(
-  tree: Tree,
-  layout: Layout,
-  axis: Axis,
-  extent: readonly [number, number] | null = null,
-): Positions {
-  const { nodeCount, tipCount, parent, order } = tree;
-  const values = axisValues(tree, axis);
-
+/** Khoảng giá trị của một mảng (bỏ NaN), nới để chứa `extent`; [0, 1] khi không có giá trị nào. */
+function valueRange(
+  values: ArrayLike<number>,
+  count: number,
+  extent: readonly [number, number] | null,
+): [number, number] {
   let min = Infinity;
   let max = -Infinity;
-  for (let i = 0; i < nodeCount; i++) {
+  for (let i = 0; i < count; i++) {
     const value = values[i];
     if (value < min) min = value;
     if (value > max) max = value;
@@ -51,10 +47,27 @@ export function computePositions(
     min = Math.min(min, extent[0]);
     max = Math.max(max, extent[1]);
   }
-  if (!(min <= max)) {
-    min = 0;
-    max = 1;
-  }
+  return min <= max ? [min, max] : [0, 1];
+}
+
+/**
+ * `extent` nới khoảng giá trị của trục để chứa cả những điểm nằm ngoài cây (tip tạm): một mẫu vừa nộp thường mới
+ * hơn mọi tip của build, và phải có chỗ trên trục thay vì rơi ra ngoài mép. `yExtent` làm việc đó cho trục độ phân
+ * kỳ của bố cục clock.
+ *
+ * Bố cục clock (như Auspice) luôn đặt ngày theo trục ngang, bỏ qua `axis`, và độ phân kỳ theo trục dọc, cao ở trên.
+ */
+export function computePositions(
+  tree: Tree,
+  layout: Layout,
+  chosenAxis: Axis,
+  extent: readonly [number, number] | null = null,
+  yExtent: readonly [number, number] | null = null,
+): Positions {
+  const { nodeCount, tipCount, parent, order } = tree;
+  const axis = layout === "clock" ? "time" : chosenAxis;
+  const values = axisValues(tree, axis);
+  const [min, max] = valueRange(values, nodeCount, extent);
   const span = max - min || 1;
 
   const along = new Float32Array(nodeCount);
@@ -72,7 +85,18 @@ export function computePositions(
       x[i] = along[i];
       y[i] = tipCount > 1 ? order[i] / rows : 0.5;
     }
-    return { layout, axis, x, y, along, angle: null, min, max };
+    return { layout, axis, x, y, along, angle: null, min, max, yMin: min, yMax: max };
+  }
+
+  if (layout === "clock") {
+    const [yMin, yMax] = valueRange(tree.div, nodeCount, yExtent);
+    const ySpan = yMax - yMin || 1;
+    for (let i = 0; i < nodeCount; i++) {
+      x[i] = along[i];
+      const div = tree.div[i];
+      y[i] = Number.isNaN(div) ? (parent[i] >= 0 ? y[parent[i]] : 1) : 1 - (div - yMin) / ySpan;
+    }
+    return { layout, axis, x, y, along, angle: null, min, max, yMin, yMax };
   }
 
   const angle = new Float32Array(nodeCount);
@@ -82,5 +106,5 @@ export function computePositions(
     x[i] = 0.5 + 0.5 * along[i] * Math.cos(theta);
     y[i] = 0.5 + 0.5 * along[i] * Math.sin(theta);
   }
-  return { layout, axis, x, y, along, angle, min, max };
+  return { layout, axis, x, y, along, angle, min, max, yMin: min, yMax: max };
 }

@@ -921,6 +921,19 @@ Một cửa sổ thời gian trượt qua cây, bản đồ và legend, như nú
 
 **Điều cần biết:** link có `animate` bật chạy trước khi cây tải xong, nên vòng nhịp phải chờ có khoảng ngày thay vì dừng. Số đo mỗi nhịp ở cây 35 nghìn tip (A5) để P42.
 
+## Phase 41: bố cục clock
+
+Ngày theo trục ngang, độ phân kỳ theo trục dọc, nhánh thẳng từ cha tới con, đường hồi quy qua gốc trên tip đang hiện, như bố cục "Clock" của Auspice. Đặc tả: `specs/SPEC-viewer-clock.md` (K1–K6). Không mời reviewer (chỉ giao diện).
+
+- [x] T41.1 Toạ độ clock (`tree/layout.ts`, `yMin`, `yMax`), nhánh thẳng, ẩn nhánh, đường hồi quy và nhãn tốc độ (`tree/draw.ts`, `tree/regression.ts`). Kiểm chứng: `layout.test.ts`, `regression.test.ts`, `draw.clock.test.ts`
+- [x] T41.2 Lưới hai trục (`tree/axis.ts`: `numericGrid`, mốc ngày `timeTicks`), dải nhãn trục dọc. Kiểm chứng: `axis.test.ts`, `draw.clock.test.ts`
+- [x] T41.3 Rê, bấm, phóng, tip tạm ở clock (`tree/grid.ts`, `tree/clade.ts`, `tree/provisional.ts`, `TreeCanvas.tsx`). Kiểm chứng: `grid.test.ts`, `clade.test.ts`, `provisional.test.ts`, e2e `clock.spec.ts`
+- [x] T41.4 URL `l=clock`, `branches=hide`, `regression=hide`; thanh bên "Đồng hồ", "Nhánh", "Đường hồi quy"; xuất SVG. Kiểm chứng: `view.test.ts`, `svg.test.ts`, e2e `clock.spec.ts`
+
+**Kiểm chứng (2026-10-27, mã cuối):** `npm test` 641 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 105 passed rồi `clock.spec.ts` 5 passed sau khi thêm hai kiểm; `npm run e2e:web` 114 passed (với `--workers=1`). Backend không đổi. Mutation check: 27/27 bị bắt (`do-dac/scripts/mutation/mutants_p41.py`). Ảnh: `do-dac/results/P41-clock/anh/`.
+
+**Điều cần biết:** nhãn tốc độ ở góc trái (không giữa như Auspice) vì đường hồi quy cắt ngang nhãn đặt giữa; nhánh chéo chưa gom theo pixel, đo ở P42.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

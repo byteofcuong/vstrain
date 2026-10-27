@@ -60,6 +60,9 @@ interface UiState {
   tipLabel: string;
   /** Vẽ thanh khoảng tin cậy của ngày ở các node (tham số `ci` của Auspice). */
   showConfidence: boolean;
+  /** Bố cục clock: hiện nhánh, hiện đường hồi quy (Phase 41). */
+  showBranches: boolean;
+  showRegression: boolean;
   /** Nhãn clade mà cây đang phóng vào (tham số `label=clade:…` của URL); `null` khi không phóng vào clade có nhãn. */
   zoomClade: string | null;
   /** Lần gần nhất có yêu cầu phóng vào một clade theo nhãn (từ URL); `version` tăng mỗi lần. */
@@ -100,6 +103,8 @@ interface UiState {
   setBranchLabel(label: BranchLabel): void;
   setTipLabel(label: string): void;
   setShowConfidence(show: boolean): void;
+  setShowBranches(showBranches: boolean): void;
+  setShowRegression(showRegression: boolean): void;
   selectTip(tip: number): void;
   /** Chọn một tip và phóng tới nó. */
   focusTip(tip: number): void;
@@ -164,6 +169,8 @@ export const useUi = create<UiState>((set) => ({
   branchLabel: "clade",
   tipLabel: "name",
   showConfidence: false,
+  showBranches: true,
+  showRegression: true,
   zoomClade: null,
   cladeRequest: null,
   animation: { playing: false, loop: false, cumulative: false, duration: DEFAULT_DURATION },
@@ -233,6 +240,8 @@ export const useUi = create<UiState>((set) => ({
   setBranchLabel: (branchLabel) => set({ branchLabel }),
   setTipLabel: (tipLabel) => set({ tipLabel }),
   setShowConfidence: (showConfidence) => set({ showConfidence }),
+  setShowBranches: (showBranches) => set({ showBranches }),
+  setShowRegression: (showRegression) => set({ showRegression }),
   selectTip: (selectedTip) => set({ selectedTip, selectedProvisional: null }),
   focusTip: (tip) =>
     set((state) => ({
@@ -276,6 +285,8 @@ export const useUi = create<UiState>((set) => ({
       branchLabel: "clade",
       tipLabel: "name",
       showConfidence: false,
+      showBranches: true,
+      showRegression: true,
       zoomClade: null,
       cladeRequest: null,
       entropyGene: null,

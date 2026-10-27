@@ -203,7 +203,14 @@ export function placeProvisional(tree: Tree, positions: Positions, provisional: 
     taken.set(node, turn);
     const shift = turn / (sharing.get(node)! + 1);
 
-    if (positions.angle === null) {
+    if (positions.layout === "clock") {
+      // Ngày theo trục ngang, độ phân kỳ theo trục dọc (cao ở trên); điểm tách nằm trên đoạn chéo từ cha tới node.
+      const ySpan = positions.yMax - positions.yMin || 1;
+      fromX[i] = fromAlong;
+      fromY[i] = positions.y[up] + (positions.y[node] - positions.y[up]) * fraction;
+      x[i] = along;
+      y[i] = 1 - (provisional.div[i] - positions.yMin) / ySpan;
+    } else if (positions.angle === null) {
       const row = 1 / Math.max(1, tree.tipCount - 1);
       fromX[i] = fromAlong;
       fromY[i] = positions.y[node];

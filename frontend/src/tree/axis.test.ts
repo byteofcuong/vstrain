@@ -85,3 +85,58 @@ describe("computeGuides", () => {
     });
   });
 });
+
+describe("computeGuides, clock layout (Phase 41)", () => {
+  // Canvas 1040 × 540, vùng vẽ từ pixel 40 tới 1020 (2000–2020) và từ pixel 10 (độ phân kỳ 0,04) tới 510 (0).
+  const positions = computePositions(tree, "clock", "time");
+  const view = fitView(1040, 540, PADDING, "clock");
+
+  it("marks dates along x as Auspice does, with minor marks between", () => {
+    const guides = computeGuides(positions, view, 1040, PADDING, 540);
+
+    expect(guides.kind).toBe("grid");
+    if (guides.kind !== "grid") return;
+    // Mỗi hai năm một mốc chính (130 px trở lên), mốc phụ ở năm lẻ.
+    expect(guides.labels).toEqual([
+      "2000",
+      "2002",
+      "2004",
+      "2006",
+      "2008",
+      "2010",
+      "2012",
+      "2014",
+      "2016",
+      "2018",
+      "2020",
+    ]);
+    expect(guides.positions[5]).toBeCloseTo(40 + 10 * 49);
+    expect(guides.minor[0]).toBeCloseTo(40 + 49);
+  });
+
+  it("marks divergence along y with Auspice's numeric steps, higher divergence higher up", () => {
+    const guides = computeGuides(positions, view, 1040, PADDING, 540);
+
+    if (guides.kind !== "grid") throw new Error("expected a grid");
+    // Khoảng 0,04: bước 0,01 chia đôi vì khoảng nhỏ hơn năm bước; ba chữ số thập phân.
+    expect(guides.rowLabels).toEqual(["0.000", "0.005", "0.010", "0.015", "0.020", "0.025", "0.030", "0.035", "0.040"]);
+    expect(guides.rows[0]).toBeCloseTo(510);
+    expect(guides.rows[4]).toBeCloseTo(260);
+    expect(guides.rows[8]).toBeCloseTo(10);
+  });
+
+  it("only marks the divergence that is in view when zoomed", () => {
+    const zoomed = zoomAt(view, 530, 260, 4, 4); // khoảng 0,015–0,025 nằm trong khung
+
+    const guides = computeGuides(positions, zoomed, 1040, PADDING, 540);
+
+    if (guides.kind !== "grid") throw new Error("expected a grid");
+    // Mốc ở đúng mép vùng vẽ có thể lệch một phần nhỏ của pixel (dấu phẩy động).
+    for (const row of guides.rows) {
+      expect(row).toBeGreaterThanOrEqual(9.5);
+      expect(row).toBeLessThanOrEqual(510.5);
+    }
+    expect(guides.rowLabels).toContain("0.020");
+    expect(guides.rowLabels).not.toContain("0.040");
+  });
+});

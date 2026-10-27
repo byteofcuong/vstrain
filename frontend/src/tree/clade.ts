@@ -25,7 +25,8 @@ export function cladeBox(tree: Tree, positions: Positions, node: number, end = s
   let x1 = x0;
   let y0 = Infinity;
   let y1 = -Infinity;
-  if (positions.angle !== null && up >= 0) {
+  // Bố cục toả tròn và clock: cha không nằm cùng hàng với clade, nên hộp phải chứa cả nó để thấy nhánh vào clade.
+  if (positions.layout !== "rect" && up >= 0) {
     y0 = y1 = y[up];
   }
   for (let i = node; i <= end[node]; i++) {
