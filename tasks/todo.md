@@ -947,6 +947,18 @@ Ngày theo trục ngang, độ phân kỳ theo trục dọc, nhánh thẳng từ
 
 **Điều cần biết:** đo mỗi lần bằng một tiến trình riêng cho trình duyệt nguội ở mọi lần (khung hình đầu chậm thêm khoảng 200 ms, trông như vượt ngưỡng); đo như P37, 5 lần trong một tiến trình. Cây 100 nghìn tip mở trong 1,45 và 1,72 giây ở hai lượt đo với cùng mã ở phần tải: dao động chưa tìm hiểu.
 
+## Phase 43: giao diện gọn
+
+Theo yêu cầu ngày 2026-10-27: bản đồ vừa khung (không cuộn trong vùng bản đồ), bỏ các dòng chú thích thường trực, nhìn như một ứng dụng làm việc. Không đổi chức năng, không đổi URL, không thêm dependency. Đặc tả: `specs/SPEC-viewer-giao-dien.md` (G1–G8). Không mời reviewer (chỉ giao diện).
+
+- [x] T43.1 Nút ⓘ (`components/InfoTip.tsx`, hộp gắn vào `body`, một hộp một lúc, đi theo nút khi cuộn) và biểu tượng (`components/Icon.tsx`); chữ giải thích của thanh bên, bản đồ, tần suất, đa dạng, tip tạm, hướng dẫn của cây chuyển vào ⓘ. Kiểm chứng: e2e `compact.spec.ts` (G2)
+- [x] T43.2 Bản đồ vừa khung theo cả hai chiều (`MapPanel.tsx`, `useSize`), thang màu đè góc, chế độ "Bản đồ / Danh sách", câu tóm tắt ngắn. Kiểm chứng: `compact.spec.ts` (G1), `map.spec.ts` (B2, B8)
+- [x] T43.3 Hàng nút biểu tượng của cây, thanh trên một dòng (VI, EN), thanh bên một dòng tóm tắt, ô nhập vị trí của panel đa dạng thu gọn, trang danh sách dạng bảng. Kiểm chứng: `compact.spec.ts` (G3, G4), `frame.spec.ts`, `viewer.spec.ts`
+
+**Kiểm chứng (2026-10-27, mã cuối):** `npm test` 644 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 114 passed; `npm run e2e:web` 122 passed (cả hai với `--workers=1`). Backend không đổi. Mutation check: 13/13 mutant có hiệu lực bị bắt, một mutant tương đương (`do-dac/scripts/mutation/mutants_p43.py`, `evidence-p43-mutation.txt`). Ảnh: `do-dac/results/P43-giao-dien/anh/`.
+
+**Điều cần biết:** nút ⓘ mang tên "Giải thích" và "Giải thích: <tiêu đề>" ở `title` (ghi tiêu đề vào `aria-label` làm `getByLabel` của Playwright khớp hai phần tử); test tìm nó bằng `getByTitle`. Hộp ⓘ không được đóng ở mọi lần cuộn (cuộn đưa nút vào tầm nhìn tới ngay sau cú bấm).
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

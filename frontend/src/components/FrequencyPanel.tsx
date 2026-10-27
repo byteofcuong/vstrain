@@ -13,6 +13,7 @@ import {
 } from "../tree/frequencies";
 import { timeTicks } from "../tree/timeTicks";
 import { Choice } from "./Choice";
+import { InfoTip } from "./InfoTip";
 import { useDebounced } from "./useDebounced";
 import { useSize } from "./useSize";
 
@@ -290,6 +291,7 @@ export function FrequencyPanel({
     <section className="frequencies" aria-label={t("frequenciesTitle")} aria-busy={pending ? true : undefined}>
       <header className="frequencies__header">
         <h2>{t("frequenciesTitle")}</h2>
+        <InfoTip topic={t("frequenciesTitle")}>{t("frequenciesNote", { count: counted })}</InfoTip>
         {colorTitle && (
           <p className="frequencies__by">
             {t("frequenciesBy", { title: colorTitle })}
@@ -298,6 +300,7 @@ export function FrequencyPanel({
         )}
         {home && (
           <Choice<FrequencyScope>
+            compact
             legend={t("frequencyScope")}
             value={scope}
             options={[
@@ -309,7 +312,6 @@ export function FrequencyPanel({
         )}
       </header>
       {figure()}
-      <p className="map__note">{t("frequenciesNote", { count: counted })}</p>
     </section>
   );
 }

@@ -12,12 +12,14 @@ import type { BranchLabel } from "../state/store";
 import type { Tree } from "../tree/parse";
 import { Choice } from "./Choice";
 import { DateSlider } from "./DateSlider";
-import { Byline, Credits, DatasetPicker, WarningBanner } from "./DatasetFrame";
+import { Byline, Credits, DatasetPicker, Summary, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
 import { Legend, TemporalLegend } from "./Legend";
 import { parseGenotypeKey } from "../tree/genotype";
 import { biasedTrait, type SamplingSummary } from "../tree/sampling";
 import { NUM_DATE, type TemporalColoring } from "../tree/temporal";
+import { Icon } from "./Icon";
+import { InfoTip } from "./InfoTip";
 import { Search } from "./Search";
 
 interface Props {
@@ -121,14 +123,28 @@ export function Sidebar({
       <div className="sidebar__summary">
         <div className="sidebar__top">
           <DatasetPicker slug={slug} />
-          <button type="button" className="quiet sidebar__collapse" onClick={() => ui.setSidebarOpen(false)}>
-            {t("sidebarCollapse")}
+          <button
+            type="button"
+            className="quiet sidebar__collapse"
+            onClick={() => ui.setSidebarOpen(false)}
+            aria-label={t("sidebarCollapse")}
+            title={t("sidebarCollapse")}
+          >
+            <Icon name="chevronLeft" />
           </button>
         </div>
         <WarningBanner meta={meta} />
-        <h1>{manifest.dataset.title}</h1>
-        <Byline manifest={manifest} meta={meta} tree={tree} homeCount={homeCount} sampling={sampling} />
-        <p aria-live="polite">{t("showing", { shown: visibleCount, total: tree.tipCount })}</p>
+        <div className="sidebar__title">
+          <h1>{manifest.dataset.title}</h1>
+          <InfoTip topic={t("dataset")}>
+            <Byline manifest={manifest} meta={meta} tree={tree} homeCount={homeCount} sampling={sampling} />
+            <Credits authors={tips?.authors ?? null} />
+          </InfoTip>
+        </div>
+        <Summary tree={tree} homeCount={homeCount} />
+        <p className="sidebar__showing" aria-live="polite">
+          {t("showing", { shown: visibleCount, total: tree.tipCount })}
+        </p>
         {hasFilters(ui.filters) && (
           <button type="button" className="quiet" onClick={ui.clearFilters}>
             {t("clearFilters")}
@@ -177,7 +193,10 @@ export function Sidebar({
       </section>
 
       <section>
-        <label htmlFor={colorId}>{t("colorBy")}</label>
+        <div className="section-head">
+          <label htmlFor={colorId}>{t("colorBy")}</label>
+          <InfoTip topic={t("colorBy")}>{t("legendHint")}</InfoTip>
+        </div>
         <select id={colorId} value={ui.colorKey ?? ""} onChange={(event) => ui.setColorKey(event.target.value || null)}>
           <option value="">{t("noColor")}</option>
           {manifest.columns.map((column) => (
@@ -203,8 +222,11 @@ export function Sidebar({
         {ui.colorKey !== null && !colorError && (!colorColumn || !coloring) && <p className="hint">{t("loading")}</p>}
         {colorColumn && coloring && <Legend column={colorColumn} coloring={coloring} tipVisible={tipVisible} />}
         {colorColumn && coloring && colorInfo && biasedTrait(colorInfo) && (
-          <p className="hint" data-testid="inferred-trait-bias">
-            {t("inferredTraitBias", { title: colorInfo.title[lang] })}
+          <p className="caution" data-testid="inferred-trait-bias">
+            <span>{t("inferredTraitShort", { title: colorInfo.title[lang] })}</span>
+            <InfoTip topic={t("inferredTraitShort", { title: colorInfo.title[lang] })}>
+              {t("inferredTraitBias", { title: colorInfo.title[lang] })}
+            </InfoTip>
           </p>
         )}
         {ui.colorKey === NUM_DATE && coloring && "legend" in coloring && (
@@ -267,10 +289,14 @@ export function Sidebar({
                 <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
                   <path d="M7 1.5 12.5 7 7 12.5 1.5 7Z" />
                 </svg>
-                {t("provisionalSummary", { count: provisional.total })}
-                {provisional.unpublished > 0 && <> {t("provisionalUnpublished", { count: provisional.unpublished })}</>}
+                <span>
+                  {t("provisionalSummary", { count: provisional.total })}
+                  {provisional.unpublished > 0 && (
+                    <> {t("provisionalUnpublished", { count: provisional.unpublished })}</>
+                  )}
+                </span>
+                <InfoTip topic={t("provisional")}>{t("provisionalNote")}</InfoTip>
               </p>
-              <p className="hint">{t("provisionalNote")}</p>
               {provisional.hiddenBy.length > 0 && (
                 <p className="hint" data-testid="provisional-hidden">
                   {t("provisionalFiltered", { columns: provisional.hiddenBy.join(", ") })}
@@ -404,7 +430,6 @@ export function Sidebar({
           onChange={(value) => ui.setEntropyOpen(value === "shown")}
         />
       </section>
-      <Credits authors={tips?.authors ?? null} />
     </aside>
   );
 }

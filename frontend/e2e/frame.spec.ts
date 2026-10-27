@@ -20,6 +20,13 @@ test("the side panel names the workflow, the build and the data, sums up the tre
   const groups = new Set(tips.authors.filter((one) => one !== null)).size;
   await openTree(page);
 
+  // Một dòng tóm tắt luôn hiện dưới tên dataset (Phase 43): số mẫu, số và tỉ lệ mẫu Việt Nam, khoảng năm.
+  const facts = page.locator(".sidebar__facts");
+  const share = Math.round((100 * home.length) / tree.tipNode.length);
+  await expect(facts).toContainText(`${vi(tree.tipNode.length)} mẫu · ${vi(home.length)} Việt Nam (${share}%)`);
+  await expect(facts).toContainText(/ · \d{4}–\d{4}$/);
+
+  await page.getByTitle("Giải thích: Bộ dữ liệu").click();
   const byline = page.locator(".byline");
   await expect(byline.getByRole("link", { name: "nextstrain/dengue" })).toHaveAttribute(
     "href",
@@ -50,6 +57,7 @@ test("the side panel says the tree favours Vietnam, and colouring by an inferred
   const homeCap = Math.floor(dataset.maxSamples * (1 - dataset.minContextShare));
   await openTree(page);
 
+  await page.getByTitle("Giải thích: Bộ dữ liệu").click();
   const note = page.getByTestId("sampling-note");
   await expect(note).toContainText(`${Math.round((100 * home) / (home + context))}% mẫu trên cây là mẫu Việt Nam`);
   await expect(note).toContainText(`${vi(context)} mẫu còn lại là bối cảnh của nước khác`);
@@ -58,8 +66,13 @@ test("the side panel says the tree favours Vietnam, and colouring by an inferred
   const colorBy = page.getByLabel("Tô màu theo");
   const warning = page.getByTestId("inferred-trait-bias");
   await colorBy.selectOption("country");
-  await expect(warning).toContainText("Country ở các nhánh trong (tổ tiên) là suy luận từ cây");
-  await expect(warning).toContainText("nghiêng về Việt Nam");
+  // Dòng ngắn luôn hiện; câu đầy đủ trong hộp ⓘ của nó.
+  await expect(warning).toContainText("Country ở các nhánh trong là suy luận");
+  await warning.getByRole("button", { name: "Giải thích" }).click();
+  const full = page.locator(".info-tip__box");
+  await expect(full).toContainText("Country ở các nhánh trong (tổ tiên) là suy luận từ cây");
+  await expect(full).toContainText("nghiêng về Việt Nam");
+  await page.keyboard.press("Escape");
   await colorBy.selectOption("clade");
   await expect(page.locator(".legend__row").first()).toBeVisible();
   await expect(warning).toHaveCount(0);
@@ -83,6 +96,7 @@ test("a tree not built by a known workflow names no workflow", async ({ page }) 
     });
   });
   await openTree(page);
+  await page.getByTitle("Giải thích: Bộ dữ liệu").click();
   const byline = page.locator(".byline");
   // Người duy trì cũng đến từ `meta.json`: khi họ hiện ra thì byline đã dựng theo bản meta đã sửa.
   await expect(byline.getByRole("link", { name: "the Nextstrain team" })).toBeVisible();
@@ -97,11 +111,11 @@ test("the divergence axis names its unit, and the help opens on screen", async (
   await page.getByRole("group", { name: "Trục" }).getByText("Độ phân kỳ").click();
   await expect(page.getByText("Độ phân kỳ: số thay thế trên mỗi vị trí")).toBeVisible();
 
-  const help = page.locator(".tree__help");
-  await expect(help.locator("p")).toBeHidden();
-  await help.getByText("Cách dùng").click();
-  await expect(help.locator("p")).toBeVisible();
-  await expect(help.locator("p")).toContainText("Esc");
+  const box = page.locator(".info-tip__box");
+  await expect(box).toHaveCount(0);
+  await page.locator(".tree__bar").getByRole("button", { name: "Cách dùng", exact: true }).click();
+  await expect(box).toBeVisible();
+  await expect(box).toContainText("Esc");
 });
 
 test("the side panel folds away, stays folded after a reload, and opens again", async ({ page }) => {

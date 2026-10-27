@@ -16,6 +16,8 @@ import type { MapData, MapLevel } from "../map/types";
 import { useT, useUi, type MapGrain, type ProvinceSet } from "../state/store";
 import type { Column } from "../tree/columns";
 import { Choice } from "./Choice";
+import { InfoTip } from "./InfoTip";
+import { useSize } from "./useSize";
 
 interface Props {
   state: MapState;
@@ -63,7 +65,11 @@ export function MapPanel({
 
   return (
     <section className="map" aria-label={t("mapTitle")}>
-      <h2>{t("mapTitle")}</h2>
+      {(state.status !== "ready" || places !== "ready") && (
+        <div className="panel__head">
+          <h2>{t("mapTitle")}</h2>
+        </div>
+      )}
       {state.status === "error" && (
         <div className="notice" role="alert">
           <p>{t("mapLoadFailed")}</p>
@@ -108,6 +114,9 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
   const lang = useUi((ui) => ui.lang);
   const chosenGrain = useUi((ui) => ui.mapGrain);
   const provinceSet = useUi((ui) => ui.provinceSet);
+  // Bản đồ hay danh sách địa bàn: chỉ một trong hai chiếm thân panel, nên panel không phải cuộn.
+  const [view, setView] = useState<"map" | "list">("map");
+  const [frameRef, size] = useSize<HTMLDivElement>();
   const areaFilter = useUi((ui) => ui.filters.area);
   const setMapGrain = useUi((ui) => ui.setMapGrain);
   const setProvinceSet = useUi((ui) => ui.setProvinceSet);
@@ -202,22 +211,59 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
         name(a).localeCompare(name(b), lang),
     );
   const labels = scaleLabels(lang);
+  const summary =
+    placed.home === null
+      ? t("mapPlacedOnly", { placed: placed.placed, ...words })
+      : t("mapPlacedShort", { placed: placed.placed, home: placed.home, ...words });
+
+  // Bản đồ lấp khung theo cả hai chiều mà giữ tỉ lệ: khung vẽ đo bằng `useSize`, hình vừa khít theo chiều hẹp hơn, nên
+  // các toạ độ phần trăm (hộp chú thích, test) vẫn tính theo đúng khung của hình.
+  const scale = size.width > 0 && size.height > 0 ? Math.min(size.width / map.width, size.height / map.height) : 0;
 
   return (
     <>
-      <Choice<MapGrain>
-        legend={t("mapGrain")}
-        value={grain}
-        options={[
-          ["macro", t("grainMacro")],
-          ["region", t("grainRegion")],
-          ["province", t("grainProvince")],
-        ]}
-        onChange={setMapGrain}
-      />
-      {grain === "province" && (
-        <>
+      <div className="panel__head">
+        <h2>{t("mapTitle")}</h2>
+        <InfoTip topic={t("mapTitle")}>
+          <p className="map__coverage">
+            {placed.home === null
+              ? t("mapPlacedOnly", { placed: placed.placed, ...words })
+              : t("mapPlaced", { placed: placed.placed, home: placed.home, ...words })}{" "}
+            {placed.home !== null &&
+              placed.home > placed.placed &&
+              t("mapUnplaced", { count: placed.home - placed.placed })}
+          </p>
+          {grain === "province" && <p>{t(provinceSet === "vn34" ? "setCurrentHint" : "setOldHint")}</p>}
+          <p>{t("mapListHint")}</p>
+          <p>{t("mapNote")}</p>
+          <p>{t("mapCredit")}</p>
+        </InfoTip>
+        <Choice<"map" | "list">
+          compact
+          legend={t("mapView")}
+          value={view}
+          options={[
+            ["map", t("mapViewMap")],
+            ["list", t("mapViewList")],
+          ]}
+          onChange={setView}
+        />
+      </div>
+      <div className="panel__tools">
+        <Choice<MapGrain>
+          compact
+          legend={t("mapGrain")}
+          value={grain}
+          options={[
+            ["macro", t("grainMacro")],
+            ["region", t("grainRegion")],
+            ["province", t("grainProvince")],
+          ]}
+          onChange={setMapGrain}
+        />
+        {grain === "province" && (
           <Choice<ProvinceSet>
+            compact
             legend={t("provinceSet")}
             value={provinceSet}
             options={[
@@ -226,153 +272,154 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
             ]}
             onChange={setProvinceSet}
           />
-          <p className="hint">{t(provinceSet === "vn34" ? "setCurrentHint" : "setOldHint")}</p>
-        </>
-      )}
-
-      <p className="map__summary" aria-live="polite">
-        {placed.home === null
-          ? t("mapPlacedOnly", { placed: placed.placed, ...words })
-          : t("mapPlaced", { placed: placed.placed, home: placed.home, ...words })}{" "}
-        {placed.home !== null &&
-          placed.home > placed.placed &&
-          t("mapUnplaced", { count: placed.home - placed.placed })}
-      </p>
-
-      <div className="map__figure">
-        <svg
-          className="map__svg"
-          viewBox={`0 0 ${map.width} ${map.height}`}
-          role="group"
-          aria-label={t("mapOf", words)}
-          data-level={level}
-        >
-          {areas.map((area, index) => {
-            const has = counts.total[index] > 0;
-            const color = colorOf(counts.visible[index]);
-            const interactive = has
-              ? {
-                  role: "button",
-                  tabIndex: 0,
-                  "aria-pressed": selected.includes(area.code),
-                  "aria-label": describe(index),
-                  onClick: () => toggleArea(level, area.code),
-                  onKeyDown: (event: KeyboardEvent) => onKey(event, area.code),
-                  onFocus: () => setActive(index),
-                  onBlur: () => setActive(-1),
-                }
-              : { "aria-hidden": true };
-            return (
-              <g
-                key={area.code}
-                className={has ? "map__area map__area--has" : "map__area"}
-                data-code={area.code}
-                data-shown={counts.visible[index]}
-                data-total={counts.total[index]}
-                onPointerEnter={() => setActive(index)}
-                onPointerLeave={() => setActive((current) => (current === index ? -1 : current))}
-                {...interactive}
-              >
-                <path className="map__shape" d={area.d} fill={color} />
-                {area.dots && (
-                  // Chấm của địa bàn không có mẫu dùng màu xám của CSS: màu đất trống quá nhạt để thấy trên biển.
-                  <path
-                    className="map__dots"
-                    d={area.dots}
-                    style={color === EMPTY_COLOR ? undefined : { stroke: color }}
-                  />
-                )}
-              </g>
-            );
-          })}
-          {/* Đường viền của địa bàn đang chọn và đang trỏ tới vẽ đè lên trên, để không bị địa bàn bên cạnh che. */}
-          {areas.map(
-            (area, index) =>
-              (selected.includes(area.code) || index === active) && (
-                <path
-                  key={area.code}
-                  className={index === active ? "map__outline map__outline--active" : "map__outline"}
-                  d={area.d + (area.dots ?? "")}
-                />
-              ),
-          )}
-          {/* Đường bao nét đứt của địa bàn đang lọc ở cấp khác, để thấy các số trên bản đồ đang bị giới hạn ở đâu. */}
-          {context.map((area) => (
-            <path key={area.code} className="map__outline map__outline--context" d={area.d} />
-          ))}
-          {map.labels.map((label) => (
-            <text key={label.vi} className="map__label" x={label.at[0]} y={label.at[1] - 14} aria-hidden="true">
-              {label[lang]}
-            </text>
-          ))}
-        </svg>
-        {active >= 0 && (
-          <div
-            className={areas[active].at[0] > map.width * 0.55 ? "tooltip tooltip--left" : "tooltip"}
-            style={{
-              left: `${(areas[active].at[0] / map.width) * 100}%`,
-              top: `${(areas[active].at[1] / map.height) * 100}%`,
-            }}
-          >
-            <strong className="tooltip__name">{name(active)}</strong>
-            <span>{counts.total[active] > 0 ? amount(active) : t("areaEmpty")}</span>
-          </div>
         )}
       </div>
 
-      <div className="map__scale">
-        <span>{t("mapScale")}</span>
-        <ol>
-          {SCALE.map((step, index) => (
-            <li key={step.from}>
-              <i className="swatch" style={{ background: step.color }} />
-              {labels[index]}
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      {listed.length > 0 && (
-        <>
-          <table className="map__list">
-            <caption>{t("mapList")}</caption>
-            <thead className="visually-hidden">
-              <tr>
-                <th scope="col">{t("mapArea")}</th>
-                <th scope="col">{t("mapCount")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listed.map((index) => (
-                <tr key={areas[index].code}>
-                  <th scope="row">
-                    <button
-                      type="button"
-                      className="map__row"
-                      aria-pressed={selected.includes(areas[index].code)}
-                      onClick={() => toggleArea(level, areas[index].code)}
-                      onPointerEnter={() => setActive(index)}
-                      onPointerLeave={() => setActive((current) => (current === index ? -1 : current))}
-                    >
-                      <i className="swatch" style={{ background: colorOf(counts.visible[index]) }} />
-                      {name(index)}
-                    </button>
-                  </th>
-                  <td>
-                    {counts.visible[index] === counts.total[index]
-                      ? formatNumber(lang, counts.total[index])
-                      : `${formatNumber(lang, counts.visible[index])} / ${formatNumber(lang, counts.total[index])}`}
-                  </td>
-                </tr>
+      {view === "map" && (
+        <div className="map__frame" ref={frameRef}>
+          <div
+            className="map__figure"
+            style={scale > 0 ? { width: map.width * scale, height: map.height * scale } : { visibility: "hidden" }}
+          >
+            <svg
+              className="map__svg"
+              viewBox={`0 0 ${map.width} ${map.height}`}
+              role="group"
+              aria-label={t("mapOf", words)}
+              data-level={level}
+            >
+              {areas.map((area, index) => {
+                const has = counts.total[index] > 0;
+                const color = colorOf(counts.visible[index]);
+                const interactive = has
+                  ? {
+                      role: "button",
+                      tabIndex: 0,
+                      "aria-pressed": selected.includes(area.code),
+                      "aria-label": describe(index),
+                      onClick: () => toggleArea(level, area.code),
+                      onKeyDown: (event: KeyboardEvent) => onKey(event, area.code),
+                      onFocus: () => setActive(index),
+                      onBlur: () => setActive(-1),
+                    }
+                  : { "aria-hidden": true };
+                return (
+                  <g
+                    key={area.code}
+                    className={has ? "map__area map__area--has" : "map__area"}
+                    data-code={area.code}
+                    data-shown={counts.visible[index]}
+                    data-total={counts.total[index]}
+                    onPointerEnter={() => setActive(index)}
+                    onPointerLeave={() => setActive((current) => (current === index ? -1 : current))}
+                    {...interactive}
+                  >
+                    <path className="map__shape" d={area.d} fill={color} />
+                    {area.dots && (
+                      // Chấm của địa bàn không có mẫu dùng màu xám của CSS: màu đất trống quá nhạt để thấy trên biển.
+                      <path
+                        className="map__dots"
+                        d={area.dots}
+                        style={color === EMPTY_COLOR ? undefined : { stroke: color }}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+              {/* Đường viền của địa bàn đang chọn và đang trỏ tới vẽ đè lên trên, để không bị địa bàn bên cạnh che. */}
+              {areas.map(
+                (area, index) =>
+                  (selected.includes(area.code) || index === active) && (
+                    <path
+                      key={area.code}
+                      className={index === active ? "map__outline map__outline--active" : "map__outline"}
+                      d={area.d + (area.dots ?? "")}
+                    />
+                  ),
+              )}
+              {/* Đường bao nét đứt của địa bàn đang lọc ở cấp khác, để thấy các số trên bản đồ đang bị giới hạn ở đâu. */}
+              {context.map((area) => (
+                <path key={area.code} className="map__outline map__outline--context" d={area.d} />
               ))}
-            </tbody>
-          </table>
-          <p className="hint">{t("mapListHint")}</p>
-        </>
+              {map.labels.map((label) => (
+                <text key={label.vi} className="map__label" x={label.at[0]} y={label.at[1] - 14} aria-hidden="true">
+                  {label[lang]}
+                </text>
+              ))}
+            </svg>
+            {active >= 0 && (
+              <div
+                className={areas[active].at[0] > map.width * 0.55 ? "tooltip tooltip--left" : "tooltip"}
+                style={{
+                  left: `${(areas[active].at[0] / map.width) * 100}%`,
+                  top: `${(areas[active].at[1] / map.height) * 100}%`,
+                }}
+              >
+                <strong className="tooltip__name">{name(active)}</strong>
+                <span>{counts.total[active] > 0 ? amount(active) : t("areaEmpty")}</span>
+              </div>
+            )}
+          </div>
+          <div className="map__scale">
+            <span>{t("mapScale")}</span>
+            <ol>
+              {SCALE.map((step, index) => (
+                <li key={step.from}>
+                  <i className="swatch" style={{ background: step.color }} />
+                  {labels[index]}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
       )}
 
-      <p className="map__note">{t("mapNote")}</p>
-      <p className="map__note">{t("mapCredit")}</p>
+      {view === "list" && (
+        <div className="map__listbox">
+          {listed.length === 0 ? (
+            <p className="hint">{t("areaEmpty")}</p>
+          ) : (
+            <table className="map__list">
+              <caption className="visually-hidden">{t("mapList")}</caption>
+              <thead className="visually-hidden">
+                <tr>
+                  <th scope="col">{t("mapArea")}</th>
+                  <th scope="col">{t("mapCount")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {listed.map((index) => (
+                  <tr key={areas[index].code}>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className="map__row"
+                        aria-pressed={selected.includes(areas[index].code)}
+                        onClick={() => toggleArea(level, areas[index].code)}
+                      >
+                        <i className="swatch" style={{ background: colorOf(counts.visible[index]) }} />
+                        {name(index)}
+                      </button>
+                    </th>
+                    <td>
+                      {counts.visible[index] === counts.total[index]
+                        ? formatNumber(lang, counts.total[index])
+                        : `${formatNumber(lang, counts.visible[index])} / ${formatNumber(lang, counts.total[index])}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      <div className="map__foot">
+        <p className="map__summary" aria-live="polite">
+          {summary}
+        </p>
+        {view === "map" && <p className="map__credit">{t("mapCreditShort")}</p>}
+      </div>
     </>
   );
 }

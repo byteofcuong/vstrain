@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useT } from "../state/store";
+import { Icon } from "./Icon";
 
 /**
  * Nút "Sao chép liên kết": địa chỉ trang luôn mang trạng thái xem hiện tại (`state/view.ts`), nên chỉ cần chép nó.
@@ -29,8 +30,8 @@ export function CopyLink() {
 
   return (
     <div className="share">
-      <button type="button" onClick={() => void copy()}>
-        {t("copyLink")}
+      <button type="button" onClick={() => void copy()} aria-label={t("copyLink")} title={t("copyLink")}>
+        <Icon name="link" />
       </button>
       <span className="share__status" aria-live="polite">
         {state === "copied" ? t("linkCopied") : ""}

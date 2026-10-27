@@ -17,6 +17,8 @@ import {
 } from "../tree/draw";
 import { cladeBox, commonAncestor, parentBeyondPolytomy, subtreeEnd } from "../tree/clade";
 import { SvgSurface } from "../tree/svg";
+import { Icon } from "./Icon";
+import { InfoTip } from "./InfoTip";
 import { HoverPanel } from "./HoverPanel";
 import { nodeMask } from "../tree/filter";
 import { buildBranchGrid, buildTipGrid, nearestBranch, nearestTip } from "../tree/grid";
@@ -941,28 +943,39 @@ export function TreeCanvas({
 
       {/* Một hàng cho nút phóng (trái) và nút chia sẻ (phải); khung cây hẹp thì xuống dòng thay vì đè lên nhau. */}
       <div className="tree__bar" ref={barRef}>
-        <div className="tree__zoom" role="group" aria-label={t("zoomReset")}>
+        <div className="tree__zoom toolbar" role="group" aria-label={t("zoomReset")}>
           <button type="button" onClick={() => zoomBy(1.6)} aria-label={t("zoomIn")} title={t("zoomIn")}>
-            +
+            <Icon name="plus" />
           </button>
           <button type="button" onClick={() => zoomBy(1 / 1.6)} aria-label={t("zoomOut")} title={t("zoomOut")}>
-            −
+            <Icon name="minus" />
           </button>
-          <button type="button" className="tree__zoom-reset" onClick={resetView}>
-            {t("zoomReset")}
+          <button
+            type="button"
+            className="tree__zoom-reset"
+            onClick={resetView}
+            aria-label={t("zoomReset")}
+            title={t("zoomReset")}
+          >
+            <Icon name="fit" />
           </button>
           <button
             type="button"
             className="tree__zoom-reset"
             onClick={zoomToFiltered}
             disabled={visibleCount === 0 || visibleCount === tree.tipCount}
+            aria-label={t("zoomToFiltered")}
+            title={t("zoomToFiltered")}
           >
-            {t("zoomToFiltered")}
+            <Icon name="zoomFiltered" />
           </button>
-          <details className="tree__help">
-            <summary>{t("help")}</summary>
-            <p id="tree-help">{t("treeHelp")}</p>
-          </details>
+          <InfoTip topic={t("help")} label={t("help")} icon="help">
+            {t("treeHelp")}
+          </InfoTip>
+          {/* Hướng dẫn luôn có trong trang cho trình đọc màn hình (mô tả của khung cây), dù hộp ⓘ đang đóng. */}
+          <p id="tree-help" className="visually-hidden">
+            {t("treeHelp")}
+          </p>
         </div>
 
         {tools && <div className="tree__tools">{tools}</div>}

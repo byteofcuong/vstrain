@@ -6,6 +6,7 @@ import { useT, useUi } from "../state/store";
 import { brushMove, brushStart, type BrushDrag } from "../tree/brush";
 import { niceTicks } from "../tree/dates";
 import { entropyBars, type EntropyMode, type GeneEntropy } from "../tree/entropy";
+import { InfoTip } from "./InfoTip";
 import { useSize } from "./useSize";
 
 /**
@@ -366,6 +367,7 @@ export function EntropyPanel(props: Props) {
     <section className="entropy" aria-label={t("entropyTitle")} aria-busy={props.pending ? true : undefined}>
       <header className="entropy__header">
         <h2>{genome ? t("entropyTitleGenome") : t("entropyTitleGene", { gene })}</h2>
+        <InfoTip topic={t("entropyTitle")}>{props.overAll ? t("entropyNoteAll") : t("entropyNote")}</InfoTip>
         <div className="entropy__tabs" role="tablist" aria-label={t("entropyMode")}>
           {(["entropy", "events"] as const).map((one) => (
             <button
@@ -395,65 +397,68 @@ export function EntropyPanel(props: Props) {
             {t("entropyWholeGenome")}
           </button>
         )}
+        {zoom && !genome && (
+          <button type="button" onClick={() => props.onZoom(null)}>
+            {t("entropyWholeGene")}
+          </button>
+        )}
+        {/* Ô nhập vị trí cho người dùng bàn phím: thu gọn, mở ra thì đè lên biểu đồ, không đẩy panel dài ra. */}
+        <details className="entropy__manual">
+          <summary>{t("entropyPositions")}</summary>
+          <div className="entropy__footer">
+            <div className="entropy__zoom">
+              <label>
+                {t("entropyFrom")}
+                <input
+                  type="number"
+                  min={1}
+                  max={length}
+                  key={`from-${from}`}
+                  defaultValue={from}
+                  onBlur={(event) => setEnd(0, event.target.value)}
+                  onKeyDown={(event) => event.key === "Enter" && setEnd(0, event.currentTarget.value)}
+                />
+              </label>
+              <label>
+                {t("entropyTo")}
+                <input
+                  type="number"
+                  min={1}
+                  max={length}
+                  key={`to-${to}`}
+                  defaultValue={to}
+                  onBlur={(event) => setEnd(1, event.target.value)}
+                  onKeyDown={(event) => event.key === "Enter" && setEnd(1, event.currentTarget.value)}
+                />
+              </label>
+            </div>
+            <form
+              className="entropy__pick"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const position = Number(typed);
+                if (Number.isInteger(position) && position >= 1 && position <= length) props.onPick(position, false);
+              }}
+            >
+              <label>
+                {t("entropyPosition")}
+                <input
+                  type="number"
+                  min={1}
+                  max={length}
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+              </label>
+              <button type="submit">{t("entropyColorBy")}</button>
+            </form>
+          </div>
+        </details>
       </header>
       <div ref={chartRef} className="entropy__plot">
         {chart()}
         {tooltip()}
       </div>
-      <div className="entropy__footer">
-        <div className="entropy__zoom">
-          <label>
-            {t("entropyFrom")}
-            <input
-              type="number"
-              min={1}
-              max={length}
-              key={`from-${from}`}
-              defaultValue={from}
-              onBlur={(event) => setEnd(0, event.target.value)}
-              onKeyDown={(event) => event.key === "Enter" && setEnd(0, event.currentTarget.value)}
-            />
-          </label>
-          <label>
-            {t("entropyTo")}
-            <input
-              type="number"
-              min={1}
-              max={length}
-              key={`to-${to}`}
-              defaultValue={to}
-              onBlur={(event) => setEnd(1, event.target.value)}
-              onKeyDown={(event) => event.key === "Enter" && setEnd(1, event.currentTarget.value)}
-            />
-          </label>
-          {zoom && (
-            <button type="button" onClick={() => props.onZoom(null)}>
-              {t("entropyWholeGene")}
-            </button>
-          )}
-        </div>
-        <form
-          className="entropy__pick"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const position = Number(typed);
-            if (Number.isInteger(position) && position >= 1 && position <= length) props.onPick(position, false);
-          }}
-        >
-          <label>
-            {t("entropyPosition")}
-            <input
-              type="number"
-              min={1}
-              max={length}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-            />
-          </label>
-          <button type="submit">{t("entropyColorBy")}</button>
-        </form>
-      </div>
-      <p className="map__note">{props.overAll ? t("entropyNoteAll") : t("entropyNote")}</p>
     </section>
   );
 }

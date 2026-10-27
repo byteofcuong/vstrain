@@ -371,8 +371,8 @@ test("on a short screen the side panel scrolls by itself and the page stays put"
 });
 
 test("the zoom and share buttons never cover the tree, even when they wrap onto several rows", async ({ page }) => {
-  // Ở 390 px hàng nút xuống ba dòng; ở 1280 px khi bản đồ mở nó xuống hai dòng; ở 640 px nó một dòng trong tiếng
-  // Việt và hai dòng trong tiếng Anh, nên đổi ngôn ngữ làm hàng nút cao lên mà khung cây không đổi cỡ.
+  // Hàng nút biểu tượng (Phase 43) nằm trên một dòng ở mọi cỡ đo ở đây; đổi ngôn ngữ đổi tên nút (aria-label) mà
+  // không đổi cỡ của hàng, và cây vẫn chừa đủ chỗ dưới hàng nút.
   const room = () =>
     page.evaluate(() => {
       const hook = window.__vietstrain!;
@@ -392,6 +392,7 @@ test("the zoom and share buttons never cover the tree, even when they wrap onto 
   }
   const before = (await page.locator(".tree__bar").boundingBox())!.height;
   await page.getByRole("button", { name: "English" }).click();
-  await expect.poll(async () => (await page.locator(".tree__bar").boundingBox())!.height).toBeGreaterThan(before);
+  await expect(page.locator(".tree__bar").getByRole("button", { name: "Zoom in" })).toBeVisible();
+  expect((await page.locator(".tree__bar").boundingBox())!.height).toBe(before);
   await expect.poll(room, { message: "640 px, English" }).toBeGreaterThanOrEqual(19);
 });

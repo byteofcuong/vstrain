@@ -25,9 +25,9 @@ function useRoute() {
   return parseRoute(hash);
 }
 
-const LANGUAGES: [Lang, string][] = [
-  ["vi", "Tiếng Việt"],
-  ["en", "English"],
+const LANGUAGES: [Lang, string, string][] = [
+  ["vi", "VI", "Tiếng Việt"],
+  ["en", "EN", "English"],
 ];
 
 export function App() {
@@ -55,12 +55,10 @@ export function App() {
         <a className="masthead__name" href="#/">
           {t("appName")}
         </a>
-        <span className="masthead__tagline">{t("appTagline")}</span>
-        {route.page === "dataset" && (
-          <a className="masthead__back" href="#/">
-            {t("backToDatasets")}
-          </a>
-        )}
+        {/* Đường dẫn về danh sách: tên dataset đang xem đã có ở đầu thanh bên, không lặp lại ở đây. */}
+        <a className="masthead__back" href="#/" aria-current={route.page === "list" ? "page" : undefined}>
+          {t("datasets")}
+        </a>
         <div className="masthead__end">
           {/* Chưa biết ai đang dùng (đang hỏi server) thì chưa hiện gì, để nút không nhấp nháy lúc mở trang. */}
           {user === null && route.page !== "login" && (
@@ -95,9 +93,17 @@ export function App() {
             </span>
           )}
           <div className="masthead__lang" role="group" aria-label={t("language")}>
-            {LANGUAGES.map(([code, name]) => (
-              <button key={code} type="button" lang={code} aria-pressed={lang === code} onClick={() => setLang(code)}>
-                {name}
+            {LANGUAGES.map(([code, short, name]) => (
+              <button
+                key={code}
+                type="button"
+                lang={code}
+                aria-label={name}
+                title={name}
+                aria-pressed={lang === code}
+                onClick={() => setLang(code)}
+              >
+                {short}
               </button>
             ))}
           </div>

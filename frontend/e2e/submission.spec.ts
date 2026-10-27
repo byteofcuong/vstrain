@@ -272,7 +272,10 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   // Thanh bên nói có bao nhiêu mẫu tạm và chúng là gì.
   const section = page.locator(".provisional");
   await expect(section).toContainText(`${listed.items.length} mẫu vừa nộp, chưa qua lần dựng cây nào.`);
-  await expect(section).toContainText("Vị trí chính thức có sau lần dựng cây kế tiếp.");
+  // Ghi chú cách vẽ tip tạm nằm trong nút ⓘ của mục (Phase 43).
+  await section.getByRole("button", { name: "Giải thích" }).click();
+  await expect(page.locator(".info-tip__box")).toContainText("Vị trí chính thức có sau lần dựng cây kế tiếp.");
+  await page.keyboard.press("Escape");
   expect(await hook(page)).toBe(listed.items.length);
 
   // Rê chuột vào hình thoi của mẫu: tooltip ghi tên người nộp đã gõ và chữ "tạm".
@@ -362,10 +365,10 @@ test("the provisional sample filters as it will once it is in the tree, and coun
   const withProvisional = await shown();
   // Câu tóm tắt của bản đồ đếm như các địa bàn: mọi mẫu đang hiện ở đây là mẫu Việt Nam xếp được, kể cả tip tạm.
   const summary = page.locator(".map__summary");
-  await expect(summary).toContainText(`${withProvisional} trong ${withProvisional} mẫu Việt Nam`);
+  await expect(summary).toContainText(`${withProvisional} / ${withProvisional} mẫu Việt Nam`);
   await page.getByRole("group", { name: "Mẫu tạm" }).getByText("Ẩn").click();
   await expect.poll(shown).toBe(withProvisional - here);
-  await expect(summary).toContainText(`${withProvisional - here} trong ${withProvisional - here} mẫu Việt Nam`);
+  await expect(summary).toContainText(`${withProvisional - here} / ${withProvisional - here} mẫu Việt Nam`);
   await expect(page.locator('.map__area[aria-label*="mẫu tạm"]')).toHaveCount(0);
 });
 

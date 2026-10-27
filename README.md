@@ -194,7 +194,7 @@ backups/            bản sao lưu; không nằm trong git
 - Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản mới làm cho DENV1; cây sởi và SARS-CoV-2 mới qua `augur validate`.
 - Mẫu nộp mặc định chưa công bố: chỉ người nộp và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Chưa có phân quyền theo phòng xét nghiệm. Chỉ dengue nhận mẫu nộp.
 - Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh.
-- Chưa có đường lây trên bản đồ như Auspice: workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam. Chưa có bố cục unrooted và scatter.
+- Chưa có đường lây trên bản đồ như Auspice: workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam. Chưa có bố cục unrooted và scatter. Bản đồ tô theo số mẫu của từng địa bàn, không vẽ biểu đồ tròn chia theo màu đang tô như Auspice; chưa có "Focus on selected", "Explode tree", kéo thả file metadata (danh sách đủ ở `specs/SPEC-parity.md`).
 - Giới hạn đăng nhập theo địa chỉ IP nằm ở nginx (30 lần liền nhau, sau đó một lần mỗi 2 giây). Trên Docker Desktop mọi người dùng tới nginx với cùng một địa chỉ, nên ở máy phát triển giới hạn này là chung.
 - Không có tự đăng ký và không có "quên mật khẩu" qua email (hệ thống không gửi thư): tài khoản do admin tạo, người quên mật khẩu nhờ admin đặt lại. Mật khẩu admin đặt không bị ép đổi ở lần đăng nhập đầu.
 - Mỗi lần nộp tới 20 chuỗi; chuỗi của mẫu đã nộp không sửa được (chuỗi khác là mẫu khác).

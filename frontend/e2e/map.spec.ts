@@ -180,15 +180,26 @@ test("the counts of every area agree with the published columns at every level (
     expect(shown, level).toEqual(
       Object.fromEntries([...expected.counts].map(([code, count]) => [code, [count, count]])),
     );
+    // Dòng ngắn dưới bản đồ (Phase 43); câu đầy đủ trong hộp ⓘ của bản đồ.
     const summary = page.locator(".map__summary");
-    await expect(summary, level).toContainText(
+    await expect(summary, level).toHaveText(
+      `${vi(expected.placed)} / ${vi(expected.home)} mẫu Việt Nam xếp được theo ${WORD[level]}`,
+    );
+    await page.getByTitle("Giải thích: Mẫu theo địa bàn").click();
+    const coverage = page.locator(".info-tip__box .map__coverage");
+    await expect(coverage, level).toContainText(
       `${vi(expected.placed)} trong ${vi(expected.home)} mẫu Việt Nam đang hiện xếp được theo ${WORD[level]}.`,
     );
     if (expected.placed < expected.home) {
-      await expect(summary, level).toContainText(`${vi(expected.home - expected.placed)} mẫu còn lại`);
+      await expect(coverage, level).toContainText(`${vi(expected.home - expected.placed)} mẫu còn lại`);
     }
-    // Danh sách bên dưới liệt kê đúng những địa bàn có mẫu.
+    await page.keyboard.press("Escape");
+    // Chế độ "Danh sách" liệt kê đúng những địa bàn có mẫu, rồi về bản đồ.
+    const view = page.getByRole("group", { name: "Cách xem" });
+    await view.getByText("Danh sách", { exact: true }).click();
     await expect(page.locator(".map__row"), level).toHaveCount([...expected.counts.values()].filter(Boolean).length);
+    await view.getByText("Bản đồ", { exact: true }).click();
+    await expect(page.locator(".map__svg")).toBeVisible();
   }
 });
 
@@ -376,8 +387,12 @@ test("an area can be reached and selected from the keyboard, and says its name a
   await expect(area).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText(`Đang hiện ${vi(data.tipCount)} trong ${vi(data.tipCount)} mẫu`)).toBeVisible();
 
-  // Danh sách bên dưới là đường thứ hai tới cùng bộ lọc.
+  // Chế độ "Danh sách" là đường thứ hai tới cùng bộ lọc; về bản đồ thì địa bàn đang chọn.
+  const view = page.getByRole("group", { name: "Cách xem" });
+  await view.getByText("Danh sách", { exact: true }).click();
   await page.locator(".map__row", { hasText: name }).click();
+  await expect(page.locator(".map__row", { hasText: name })).toHaveAttribute("aria-pressed", "true");
+  await view.getByText("Bản đồ", { exact: true }).click();
   await expect(area).toHaveAttribute("aria-pressed", "true");
 });
 

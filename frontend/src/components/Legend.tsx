@@ -51,7 +51,6 @@ export function Legend({ column, coloring, tipVisible }: Props) {
 
   return (
     <div className="legend">
-      <p className="hint">{t("legendHint")}</p>
       <ul className="legend__list">
         {rows.map((row) => (
           <li key={row.code}>

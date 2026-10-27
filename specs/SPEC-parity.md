@@ -144,6 +144,22 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 
 **Cắt vì hạn, ghi là hạn chế** (không phải "không áp dụng"): bố cục unrooted, scatter; đường lây trên bản đồ (V7.1); lịch sử build theo ngày; chọn mẫu theo độ gần di truyền. Bố cục clock và animation theo thời gian từng nằm trong danh sách này, đã làm ở P40, P41.
 
+**Rà soát lại theo mã Auspice 3.0 (2026-10-27, Phase 43).** Đối chiếu tham số URL (`middleware/changeURL.js`), điều khiển ở thanh bên (`components/controls/`), menu tải về (`components/download/downloadButtons.js`) và bản đồ (`components/map/`) với viewer. Ngoài các mục đã ghi ở trên, viewer còn thiếu hoặc làm khác:
+
+| Chức năng của Auspice | Viewer | Ghi chú |
+|---|---|---|
+| Bản đồ vẽ mỗi nơi chốn là một biểu đồ tròn chia theo màu đang tô (`mapHelpers.js`, `pieChart`), cỡ theo số mẫu, trên bản đồ thế giới; chọn cấp `country`/`region` (`r=`) | bản đồ tô màu theo **số mẫu** của từng miền, vùng, tỉnh Việt Nam; không có bản đồ thế giới | khác thiết kế lớn nhất: bản đồ không cho thấy kiểu gen nào ở đâu, phải lọc rồi đọc legend |
+| "Focus on selected" (`focus=selected`) | không | |
+| "Explode tree by" | không | |
+| "Show all labels" cho nhãn nhánh (`showBranchLabels=all`) | không (luôn ẩn bớt nhãn đè nhau, P31) | |
+| Mục "Genotype" trong ô tô màu: gõ gen và vị trí | chỉ đặt được từ panel đa dạng hoặc bảng đột biến | |
+| Kéo thả file CSV/TSV vào trang để thêm cột metadata | không | |
+| Tải "Genetic diversity data (TSV)" | không | |
+| Bố cục panel "full"/"grid" (`p=`) | một bố cục cố định ("Lai", P39) | quyết định của người dùng |
+| Thanh trượt ngày bắt đầu từ ngày của gốc | bắt đầu từ ngày của tip sớm nhất | lọc ra cùng tập tip |
+
+Tần suất theo màu đang tô là **giống** Auspice: panel tần suất của Auspice luôn dùng `controls.colorBy` (`components/frequencies/index.js`), và bấm một thanh entropy là đổi `colorBy` thành kiểu gen tại vị trí đó (`components/entropy/index.js`, `changeColorBy`). Khác duy nhất là viewer mặc định tính trên mẫu Việt Nam (V2.4).
+
 **Mầm bệnh thứ hai** (trước đây nằm trong danh sách cắt): làm ở P29, sởi chỉ cây N450, thêm SARS-CoV-2 làm dataset demo (dengue vẫn là mầm bệnh lõi, nộp mẫu chỉ cho dengue); kết quả ở `specs/SPEC-nhieu-mam-benh.md`.
 
 ## Lợi thế phải giữ (đo lại ở P29, P30)

@@ -153,16 +153,41 @@ export function Byline({
   );
 }
 
+/**
+ * Một dòng tóm tắt luôn hiện dưới tên dataset: số mẫu trên cây, số và tỉ lệ mẫu Việt Nam, khoảng năm lấy mẫu. Ngày
+ * đầy đủ, nguồn và ghi chú chọn mẫu nằm trong hộp ⓘ (`Byline`).
+ */
+export function Summary({ tree, homeCount }: { tree: Tree; homeCount: number | null }) {
+  const t = useT();
+  let first = Infinity;
+  let last = -Infinity;
+  for (const node of tree.tipNode) {
+    const date = tree.numDate[node];
+    if (date < first) first = date;
+    if (date > last) last = date;
+  }
+  const parts = [t("summaryTipsShort", { count: tree.tipCount })];
+  if (homeCount !== null && tree.tipCount > 0) {
+    parts.push(
+      t("summaryHomeShort", { count: homeCount, share: String(Math.round((100 * homeCount) / tree.tipCount)) }),
+    );
+  }
+  if (Number.isFinite(first)) {
+    parts.push(t("summaryYears", { from: isoDate(first).slice(0, 4), to: isoDate(last).slice(0, 4) }));
+  }
+  return <p className="sidebar__facts">{parts.join(" · ")}</p>;
+}
+
 /** Lời cảm ơn người tạo dữ liệu (như footer của Auspice), số nhóm tác giả, và chỗ tải bảng ghi công. */
 export function Credits({ authors }: { authors: readonly (string | null)[] | null }) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const groups = authors ? new Set(authors.filter((one) => one !== null)).size : null;
   return (
-    <footer className="credits">
+    <div className="credits">
       <p>{t("creditsThanks")}</p>
       {groups !== null && <p>{t("creditsGroups", { count: formatNumber(lang, groups) })}</p>}
-    </footer>
+    </div>
   );
 }
 

@@ -9,6 +9,7 @@ import type { Column } from "../tree/columns";
 import { acknowledgementTable, authorTable, metadataTable, toNewick, toNexus, tsv, type Table } from "../tree/export";
 import type { Tree } from "../tree/parse";
 import { composeSvg, type LegendEntry } from "../tree/svg";
+import { Icon } from "./Icon";
 import type { TreeExport } from "./TreeCanvas";
 
 interface Props {
@@ -193,8 +194,13 @@ export function DownloadPanel(props: Props) {
 
   return (
     <>
-      <button type="button" onClick={() => dialogRef.current?.showModal()}>
-        {t("download")}
+      <button
+        type="button"
+        onClick={() => dialogRef.current?.showModal()}
+        aria-label={t("download")}
+        title={t("download")}
+      >
+        <Icon name="download" />
       </button>
       <dialog
         ref={dialogRef}
