@@ -103,6 +103,20 @@ test("an administrator gives a dataset a build schedule, and it is still there a
   expect((await (await page.request.get(`/api/datasets/${dataset.slug}`)).json()).buildIntervalHours).toBeNull();
 });
 
+test("the automatic schedule is held while the end-to-end tests run, and the datasets page says so (H7, H8)", async ({
+  page,
+}) => {
+  // `e2e/schedule-hold.mjs` đặt tạm dừng trước test đầu tiên và gỡ sau test cuối.
+  expect(sql("SELECT reason FROM schedule_hold WHERE until > now()")).toBe("e2e");
+  await logIn(page, admin);
+  const held = await (await page.request.get("/api/admin/schedule")).json();
+  expect(held.reason).toBe("e2e");
+  expect(Date.parse(held.heldUntil)).toBeGreaterThan(Date.now());
+
+  await page.goto("/admin/datasets");
+  await expect(page.getByRole("note")).toContainText(/Lịch tự động đang tạm dừng tới \d{2}:\d{2} \(e2e\)/);
+});
+
 test("an administrator asks for a build, sees it fail, reads why, and runs it again", async ({ page }) => {
   await logIn(page, admin);
   await page.goto("/admin/datasets");

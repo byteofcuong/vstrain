@@ -30,6 +30,9 @@ export function projects(viewerIgnore: string[], { throughGateway = false } = {}
  */
 export default defineConfig({
   testDir: "e2e",
+  // Lịch tự động tạm dừng trong lúc chạy (Phase 46); hai cấu hình kia kế thừa hai dòng này.
+  globalSetup: "./e2e/global-setup.mjs",
+  globalTeardown: "./e2e/global-teardown.mjs",
   // Các kiểm tra của nginx chỉ có nghĩa khi chạy qua service `web`: xem `playwright.web.config.ts`.
   projects: projects(["deploy.spec.ts"]),
   timeout: 30_000,

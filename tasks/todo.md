@@ -970,7 +970,7 @@ Theo yêu cầu ngày 2026-10-28: trang danh sách gọn như nextstrain.org, UR
 
 **Kiểm chứng (2026-10-28, mã cuối):** `npm test` 651 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 121 passed; `npm run e2e:web` 130 passed (cả hai với `--workers=1`); `nginx -t` ok. Backend không đổi. Mutation check: 14/14 bị bắt (`do-dac/scripts/mutation/mutants_p44.py`, `evidence-p44-mutation.txt`, `evidence-p44-mutation-c03.txt`). Ảnh: `do-dac/results/P44-duong-dan/anh/`.
 
-**Điều cần biết (P44):** đường dẫn có dạng một cây mà không có cây (`/khong-co`) nhận trang ứng dụng (200) và trang báo không có, vì nginx không biết danh sách dataset. `npm run e2e` có thể va với lịch dựng cây (worker xét lịch mỗi phút; test nộp lô công bố mẫu thử): chạy khi không có job chờ hay chạy, tránh khoảng 20:00 UTC. P46 sửa việc này.
+**Điều cần biết (P44):** đường dẫn có dạng một cây mà không có cây (`/khong-co`) nhận trang ứng dụng (200) và trang báo không có, vì nginx không biết danh sách dataset. `npm run e2e` có thể va với lịch dựng cây (worker xét lịch mỗi phút; test nộp lô công bố mẫu thử). P46 sửa việc này: e2e tự tạm dừng lịch.
 
 ## Phase 45: đổi tên sản phẩm sang VStrain
 
@@ -981,6 +981,18 @@ Theo quyết định ngày 2026-10-28 (plan `do-dac/bao-cao/PLAN-P45-P50.md`): t
 - [x] T45.3 Áp dụng trên máy: `docker tag` cho hai image, đổi tên chứng chỉ dev, `up -d`, `nginx -t`; script đo trong `do-dac/scripts/` đổi theo hook mới
 
 **Kiểm chứng (2026-10-28, mã cuối):** `npm test` 658 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 121 passed; `npm run e2e:web` 130 passed; `npm run e2e:https` 3 passed; pytest api 1.231 passed / 15 skipped, worker 1.246 passed; `ruff check`, `ruff format --check` sạch. Mutation check: 7/7 bị bắt (`do-dac/scripts/mutation/mutants_p45.py`). Ảnh: `do-dac/results/P45-doi-ten/anh/`.
+
+## Phase 46: tạm dừng lịch trong lúc chạy e2e
+
+Theo plan P45–P50: ở P44 lịch (xét mỗi 60 giây) đã công bố một cây có mẫu thử giữa lượt e2e. Đặc tả: `specs/SPEC-tam-dung-lich.md` (H1–H8). Reviewer độc lập hai pha (`do-dac/results/bang-chung/review-p46-pha{1,2}.txt`), chấp nhận với bốn phát hiện thấp, hai đã sửa có test hỏng trước.
+
+- [x] T46.1 Bảng `schedule_hold` (migration `0017`, một dòng, `CHECK (id = 1)`); `hold_schedule`, `release_schedule`, `schedule_hold` ở `app/jobs/schedule.py`; hai lịch không xếp gì khi đang tạm dừng; khoá advisory dùng chung và độc quyền `SCHEDULE_LOCK`. Kiểm chứng: `tests/test_schedule_hold.py` (H1–H4), `test_migrations.py` (H5)
+- [x] T46.2 Lệnh `schedule-hold --minutes N --reason TEXT [--keep-other]`, `schedule-release [--reason TEXT]`; `GET /api/admin/schedule`; câu "Lịch tự động đang tạm dừng tới…" ở `/admin/datasets`. Kiểm chứng: `test_operations_api.py` (H6), `admin.spec.ts` (H8)
+- [x] T46.3 `globalSetup`/`globalTeardown` của Playwright (`e2e/global-setup.mjs`, `global-teardown.mjs`, `schedule-hold.mjs`): tạm dừng 60 phút, từ chối khi có job dựng cây đang chờ, gỡ theo lý do `e2e`. Kiểm chứng: `admin.spec.ts` (H7), chạy tay lần từ chối
+
+**Kiểm chứng (2026-10-28, mã cuối):** pytest api 1.257 passed / 15 skipped, worker 1.272 passed; `ruff` sạch; `npm test` 658 passed; typecheck, lint sạch; `npm run e2e` 122 passed; `npm run e2e:web` 131 passed; `npm run e2e:https` 3 passed. Mutation check: 15/15 bị bắt (`do-dac/scripts/mutation/mutants_p46.py`). Migration `0017` đã chạy trên database phát triển.
+
+**Điều cần biết:** e2e giờ từ chối chạy khi có job dựng cây đang chờ (đợi nó xong hoặc huỷ ở `/admin/jobs`). Mutant giao diện kiểu `{false && x && (` làm `tsc` hỏng (bị bắt giả); dùng `{x === "never" && (`.
 
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).

@@ -8,12 +8,14 @@ cùng đầu vào thì dựng lại chỉ tốn máy mà ra đúng cây cũ.
 import datetime as dt
 import logging
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.accounts.service import record
 from app.build.selection import buildable, inputs_hash, require_buildable, select_samples
 from app.jobs import queue
-from app.models import Build, BuildSample, DatasetDef, Job, JobStatus
+from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, ScheduleHold
 from app.pathogens.registry import PATHOGENS
 
 log = logging.getLogger(__name__)
@@ -25,6 +27,91 @@ _WAITING = (JobStatus.QUEUED.value, JobStatus.RUNNING.value)
 
 class BuildAlreadyWaiting(RuntimeError):
     """Dataset đã có một job dựng cây đang chờ hoặc đang chạy."""
+
+
+# --- Tạm dừng lịch (Phase 46, `specs/SPEC-tam-dung-lich.md`) ---
+
+# Khoá advisory của PostgreSQL: mỗi lượt xếp theo lịch giữ nó ở chế độ dùng chung tới khi transaction kết thúc,
+# lệnh tạm dừng lấy nó ở chế độ độc quyền. Khác `_INGEST_LOCK`, thứ lịch nạp lấy độc quyền ngay sau đó.
+SCHEDULE_LOCK = 7_251_026
+HOLD_MAX_MINUTES = 120
+HOLD_REASON_CHARS = 200
+HOLD_LOCK_TIMEOUT_MS = 30_000
+
+
+class ScheduleHeldByOther(ValueError):
+    """Lịch đang tạm dừng với một lý do khác, và bên gọi không muốn thay nó."""
+
+
+def schedule_hold(session: Session, now: dt.datetime) -> ScheduleHold | None:
+    """Lần tạm dừng còn hiệu lực lúc `now`; `until == now` là đã hết hạn."""
+    current = select(ScheduleHold).where(ScheduleHold.until > now).execution_options(populate_existing=True)
+    return session.scalars(current).one_or_none()
+
+
+def _schedule_open(session: Session, now: dt.datetime) -> bool:
+    """Lượt xếp theo lịch được chạy không. Lấy khoá dùng chung **trước** khi đọc, để lệnh tạm dừng chờ lượt này."""
+    session.execute(select(func.pg_advisory_xact_lock_shared(SCHEDULE_LOCK)))
+    held = schedule_hold(session, now)
+    if held is not None:
+        log.debug("The schedule is held until %s (%s)", held.until, held.reason)
+    return held is None
+
+
+def _lock_exclusively(session: Session, lock_timeout_ms: int) -> None:
+    """Chờ mọi lượt xếp theo lịch đang dở commit xong; quá `lock_timeout_ms` thì `OperationalError`."""
+    session.execute(text(f"SET LOCAL lock_timeout = {int(lock_timeout_ms)}"))
+    session.execute(select(func.pg_advisory_xact_lock(SCHEDULE_LOCK)))
+
+
+def hold_schedule(
+    session: Session,
+    now: dt.datetime,
+    minutes: int,
+    reason: str,
+    *,
+    keep_other: bool = False,
+    lock_timeout_ms: int = HOLD_LOCK_TIMEOUT_MS,
+) -> dt.datetime:
+    """Tạm dừng lịch `minutes` phút kể từ `now` (thay lần tạm dừng đang có); trả về lúc hết hạn. Chỉ flush.
+
+    `ValueError` khi số phút hay lý do không hợp lệ, trước khi ghi gì. Với `keep_other`, một lần tạm dừng còn hiệu
+    lực mang lý do khác không bị thay (`ScheduleHeldByOther`): e2e không rút ngắn lần bảo trì của người vận hành.
+    """
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= HOLD_MAX_MINUTES:
+        raise ValueError(f"A hold lasts 1 to {HOLD_MAX_MINUTES} minutes")
+    reason = reason.strip()
+    if not reason or len(reason) > HOLD_REASON_CHARS:
+        raise ValueError(f"A hold needs a reason of 1 to {HOLD_REASON_CHARS} characters")
+    _lock_exclusively(session, lock_timeout_ms)
+    current = schedule_hold(session, now)
+    if keep_other and current is not None and current.reason != reason:
+        raise ScheduleHeldByOther(f"The schedule is already held until {current.until.isoformat()} ({current.reason})")
+    until = now + dt.timedelta(minutes=minutes)
+    upsert = insert(ScheduleHold).values(id=1, until=until, reason=reason)
+    session.execute(
+        upsert.on_conflict_do_update(
+            index_elements=[ScheduleHold.id], set_={"until": until, "reason": reason, "created_at": func.now()}
+        )
+    )
+    record(session, None, "schedule_held", "schedule", minutes=minutes, reason=reason, until=until.isoformat())
+    session.flush()
+    return until
+
+
+def release_schedule(
+    session: Session, *, reason: str | None = None, lock_timeout_ms: int = HOLD_LOCK_TIMEOUT_MS
+) -> bool:
+    """Gỡ tạm dừng; có `reason` thì chỉ gỡ khi lý do đúng bằng nó. Trả về có gỡ gì không. Chỉ flush."""
+    _lock_exclusively(session, lock_timeout_ms)
+    removal = delete(ScheduleHold)
+    if reason is not None:
+        removal = removal.where(ScheduleHold.reason == reason.strip())
+    removed = session.execute(removal.returning(ScheduleHold.reason)).scalars().all()
+    if removed:
+        record(session, None, "schedule_released", "schedule", reason=removed[0])
+    session.flush()
+    return bool(removed)
 
 
 def _of_dataset(slug: str):
@@ -60,7 +147,12 @@ def _is_due(session: Session, dataset: DatasetDef, now: dt.datetime) -> bool:
 
 
 def enqueue_due_builds(session: Session, now: dt.datetime) -> list[int]:
-    """Xếp một job dựng cây cho mỗi dataset có lịch đã tới hạn; trả về mã các job vừa xếp. Chỉ flush."""
+    """Xếp một job dựng cây cho mỗi dataset có lịch đã tới hạn; trả về mã các job vừa xếp. Chỉ flush.
+
+    Không xếp gì khi lịch đang tạm dừng.
+    """
+    if not _schedule_open(session, now):
+        return []
     queued = []
     for dataset in _locked(session, DatasetDef.build_interval_hours.is_not(None)):
         # Dataset mà workflow không có đích (mầm bệnh không có cấu hình, gen lạ) bị bỏ qua; dataset khác vẫn được xét.
@@ -139,10 +231,12 @@ def _ingest_due(session: Session, pathogen: str, mark: dt.datetime) -> bool:
 def enqueue_due_ingests(session: Session, now: dt.datetime, hour: int | None) -> list[int]:
     """Xếp job nạp nguồn cho mỗi mầm bệnh, mỗi `interval_days` ngày (UTC) một lần sau giờ `hour`; `None` là tắt.
 
-    Chỉ flush.
+    Chỉ flush. Không xếp gì khi lịch đang tạm dừng; lần nạp bị hoãn chạy ở lượt xét đầu tiên sau đó.
     """
     now = now.astimezone(dt.UTC)
     if hour is None or now.hour < hour:
+        return []
+    if not _schedule_open(session, now):
         return []
     mark = now.replace(hour=hour, minute=0, second=0, microsecond=0)
     session.execute(select(func.pg_advisory_xact_lock(_INGEST_LOCK)))

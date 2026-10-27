@@ -418,6 +418,16 @@ export async function setBuildInterval(slug: string, hours: number | null): Prom
     .buildIntervalHours;
 }
 
+/** Lịch tự động đang tạm dừng tới lúc nào (Phase 46); cả hai trường là `null` khi không tạm dừng. */
+export interface ScheduleHold {
+  heldUntil: string | null;
+  reason: string | null;
+}
+
+export function getScheduleHold(signal?: AbortSignal): Promise<ScheduleHold> {
+  return get<ScheduleHold>("/api/admin/schedule", signal);
+}
+
 /** Xếp một lần dựng cây ngay; trả về mã job. */
 export async function requestBuild(slug: string): Promise<number> {
   return (await send<{ id: number }>("POST", `/api/admin/datasets/${encodeURIComponent(slug)}/builds`)).id;

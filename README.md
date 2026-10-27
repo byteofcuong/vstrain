@@ -171,6 +171,8 @@ npm run e2e:https   # kiểm tra bản HTTPS; cần stack bật kèm docker-comp
 
 Hai lệnh pytest dùng chung một database test, nên chạy lần lượt, không chạy cùng lúc.
 
+Ba lệnh e2e tạm dừng lịch tự động của stack trong lúc chạy (tối đa 60 phút, gỡ khi xong), vì test nộp mẫu công bố mẫu thử và lịch sẽ dựng lại cây có chúng. Chúng từ chối chạy khi đang có job dựng cây chờ; đợi job đó xong hoặc huỷ nó ở `/admin/jobs`. Tạm dừng bằng tay (bảo trì): `python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"`, gỡ bằng `schedule-release`.
+
 ## Cấu trúc thư mục
 
 ```

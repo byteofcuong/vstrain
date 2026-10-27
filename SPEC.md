@@ -64,6 +64,7 @@ Test cần công cụ sinh học: docker compose -f deploy/docker-compose.yml ru
 Xếp một job:    docker compose -f deploy/docker-compose.yml run --rm api python -m app.cli enqueue tool_versions
 Xem một job:    docker compose -f deploy/docker-compose.yml run --rm api python -m app.cli job 1
 Log của worker: docker compose -f deploy/docker-compose.yml logs -f worker ingest
+Tạm dừng lịch:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"   (gỡ: schedule-release; e2e tự làm, xem specs/SPEC-tam-dung-lich.md)
 Tạo tài khoản:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role submitter
 Sao lưu ngay:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh once
 Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh drill

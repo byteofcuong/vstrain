@@ -14,7 +14,7 @@ from app.build.pipeline import republish_build
 from app.build.publish import builds_root, publish_build
 from app.config import settings
 from app.geo.seed import seed_geo
-from app.jobs import queue
+from app.jobs import queue, schedule
 from app.jobs.steps import JobContext
 from app.models import AppUser, AuditLog, Build, DatasetDef, Job, JobStep, PlaceAlias, Sample, Submission
 from app.operations import jobs
@@ -94,6 +94,7 @@ ADMIN_ENDPOINTS = [
     ("GET", "/api/admin/places/aliases"),
     ("POST", "/api/admin/places/aliases"),
     ("DELETE", "/api/admin/places/aliases/thuduc"),
+    ("GET", "/api/admin/schedule"),
 ]
 
 
@@ -426,6 +427,19 @@ def test_a_build_now_of_a_tree_the_current_build_path_cannot_make_is_refused_wit
     assert (response.status_code, error_code(response)) == (409, "DATASET_NOT_BUILDABLE")
     assert session.scalars(select(Job).where(Job.kind == "build_dataset")).all() == []
     assert "build_requested" not in [action for action, _ in audit(session)]
+
+
+def test_an_administrator_sees_whether_the_schedule_is_held_and_until_when(session, client, admin):
+    # Phase 46: lịch tạm dừng do e2e hay người vận hành đặt; hết hạn thì như không có.
+    assert client.get("/api/admin/schedule").json() == {"heldUntil": None, "reason": None}
+
+    now = dt.datetime.now(dt.UTC)
+    until = schedule.hold_schedule(session, now, 30, "e2e")
+    held = client.get("/api/admin/schedule").json()
+    assert (dt.datetime.fromisoformat(held["heldUntil"]), held["reason"]) == (until, "e2e")
+
+    schedule.hold_schedule(session, now - dt.timedelta(minutes=31), 30, "e2e")
+    assert client.get("/api/admin/schedule").json() == {"heldUntil": None, "reason": None}
 
 
 # --- Địa danh ---

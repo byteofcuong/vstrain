@@ -988,6 +988,10 @@ const MESSAGES = {
   scheduleEveryHours: { vi: "Mỗi {count} giờ", en: "Every {count} hours" },
   scheduleEveryDays: { vi: "Mỗi {count} ngày", en: "Every {count} days" },
   scheduleSaved: { vi: "Đã lưu lịch của {title}.", en: "The schedule of {title} is saved." },
+  scheduleHeld: {
+    vi: "Lịch tự động đang tạm dừng tới {time} ({reason}): không cây nào được dựng lại, không lần nạp nào chạy.",
+    en: "The automatic schedule is held until {time} ({reason}): no tree is rebuilt and no ingest runs.",
+  },
   buildNow: { vi: "Dựng ngay", en: "Build now" },
   buildQueued: {
     vi: "Đã xếp việc dựng cây {id} cho {title}.",

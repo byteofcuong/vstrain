@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { ApiError, listDatasets, requestBuild, setBuildInterval, type DatasetInfo } from "../../api";
+import {
+  ApiError,
+  getScheduleHold,
+  listDatasets,
+  requestBuild,
+  setBuildInterval,
+  type DatasetInfo,
+  type ScheduleHold,
+} from "../../api";
 import { adminErrorMessage, intervalLabel, intervalOptions, when } from "../../admin/format";
 import type { MessageKey } from "../../i18n";
 import { useT, useUi } from "../../state/store";
@@ -17,16 +25,24 @@ export function DatasetsPanel() {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [notice, setNotice] = useState<Notice | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  const [hold, setHold] = useState<ScheduleHold | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setLoaded({ state: "ready", items: await listDatasets(signal) });
+      const [items, held] = await Promise.all([listDatasets(signal), getScheduleHold(signal)]);
+      setLoaded({ state: "ready", items });
+      setHold(held);
     } catch (error) {
       if (signal?.aborted) return;
       console.error(error);
       setLoaded({ state: "error" });
     }
   }, []);
+  const heldUntil = hold?.heldUntil
+    ? new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+        new Date(hold.heldUntil),
+      )
+    : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,6 +81,11 @@ export function DatasetsPanel() {
     <>
       <h1>{t("adminDatasets")}</h1>
       <p>{t("datasetsAdminIntro")}</p>
+      {heldUntil && (
+        <p className="notice" role="note">
+          {t("scheduleHeld", { time: heldUntil, reason: hold?.reason ?? "" })}
+        </p>
+      )}
       {notice && (
         <p className={notice.tone === "good" ? "notice notice--good" : "notice"} role="status">
           {t(notice.key, notice.values)} {notice.jobs && <Link to="/admin/jobs">{t("seeJobs")}</Link>}

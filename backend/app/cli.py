@@ -2,6 +2,7 @@
 
 import argparse
 import dataclasses
+import datetime as dt
 import getpass
 import json
 import sys
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app import schema
@@ -17,7 +19,7 @@ from app.build.datasets import seed_datasets
 from app.build.selection import NotBuildable
 from app.db import SessionLocal
 from app.geo.seed import seed_geo
-from app.jobs import queue
+from app.jobs import queue, schedule
 from app.jobs.schedule import BUILD_JOB, BuildAlreadyWaiting, request_build
 from app.models import Build, Job, JobStep
 from app.samples.importer import import_genbank
@@ -134,6 +136,42 @@ def run_create_user(args: argparse.Namespace) -> None:
     print(f"Đã tạo tài khoản {user.email} với vai trò {user.role}.")
 
 
+_LOCK_NOT_AVAILABLE = "55P03"
+_LOCK_TIMED_OUT = "A scheduling pass held the schedule lock too long; nothing was changed"
+
+
+def _timed_out(error: OperationalError) -> bool:
+    """Lỗi là do quá `lock_timeout`, không phải mất kết nối hay lỗi khác của database."""
+    return getattr(error.orig, "sqlstate", None) == _LOCK_NOT_AVAILABLE
+
+
+def run_schedule_hold(args: argparse.Namespace) -> None:
+    """Tạm dừng lịch tự động (Phase 46); e2e gọi lệnh này lúc bắt đầu, với `--keep-other`."""
+    try:
+        with SessionLocal.begin() as session:
+            until = schedule.hold_schedule(
+                session, dt.datetime.now(dt.UTC), args.minutes, args.reason, keep_other=args.keep_other
+            )
+    except ValueError as refused:
+        raise SystemExit(str(refused)) from None
+    except OperationalError as error:
+        if not _timed_out(error):
+            raise
+        raise SystemExit(_LOCK_TIMED_OUT) from None
+    print(f"Schedule held until {until.isoformat()}")
+
+
+def run_schedule_release(args: argparse.Namespace) -> None:
+    try:
+        with SessionLocal.begin() as session:
+            released = schedule.release_schedule(session, reason=args.reason)
+    except OperationalError as error:
+        if not _timed_out(error):
+            raise
+        raise SystemExit(_LOCK_TIMED_OUT) from None
+    print("Schedule released" if released else "Nothing to release")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Lệnh quản trị VStrain")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -173,6 +211,18 @@ def main(argv: list[str] | None = None) -> None:
     user.add_argument("--role", choices=["submitter", "admin"], default="submitter")
     user.add_argument("--password-stdin", action="store_true", help="đọc mật khẩu từ dòng đầu của stdin")
     user.set_defaults(run=run_create_user)
+
+    hold = commands.add_parser("schedule-hold", help="tạm dừng lịch dựng cây và lịch nạp trong một số phút")
+    hold.add_argument("--minutes", type=int, required=True, help=f"1 tới {schedule.HOLD_MAX_MINUTES}")
+    hold.add_argument("--reason", required=True, help=f"tối đa {schedule.HOLD_REASON_CHARS} ký tự")
+    hold.add_argument(
+        "--keep-other", action="store_true", help="không thay một lần tạm dừng còn hiệu lực mang lý do khác"
+    )
+    hold.set_defaults(run=run_schedule_hold)
+
+    release = commands.add_parser("schedule-release", help="gỡ tạm dừng lịch")
+    release.add_argument("--reason", help="chỉ gỡ khi lý do của lần tạm dừng đúng bằng chuỗi này")
+    release.set_defaults(run=run_schedule_release)
 
     args = parser.parse_args(argv)
     args.run(args)

@@ -14,7 +14,7 @@ from app.apimodel import ApiModel
 from app.build.selection import NotBuildable
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
-from app.jobs.schedule import BuildAlreadyWaiting, request_build
+from app.jobs.schedule import BuildAlreadyWaiting, request_build, schedule_hold
 from app.models import DatasetDef, Job, JobStatus, JobStep
 from app.operations import jobs, places
 
@@ -288,6 +288,18 @@ def set_schedule(slug: str, body: ScheduleIn, admin: AdminUser, session: Session
     record(session, admin.id, "dataset_schedule_changed", f"dataset:{slug}", hours=body.build_interval_hours)
     session.commit()
     return ScheduleOut(slug=dataset.slug, build_interval_hours=dataset.build_interval_hours)
+
+
+class ScheduleHoldOut(ApiModel):
+    held_until: dt.datetime | None
+    reason: str | None
+
+
+@router.get("/schedule")
+def get_schedule_hold(_admin: AdminUser, session: SessionDep) -> ScheduleHoldOut:
+    """Lịch tự động có đang tạm dừng không (Phase 46); lần tạm dừng đã hết hạn coi như không có."""
+    hold = schedule_hold(session, dt.datetime.now(dt.UTC))
+    return ScheduleHoldOut(held_until=hold.until if hold else None, reason=hold.reason if hold else None)
 
 
 @router.post("/datasets/{slug}/builds", status_code=202)
