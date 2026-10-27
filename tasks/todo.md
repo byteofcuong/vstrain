@@ -959,6 +959,19 @@ Theo yêu cầu ngày 2026-10-27: bản đồ vừa khung (không cuộn trong v
 
 **Điều cần biết:** nút ⓘ mang tên "Giải thích" và "Giải thích: <tiêu đề>" ở `title` (ghi tiêu đề vào `aria-label` làm `getByLabel` của Playwright khớp hai phần tử); test tìm nó bằng `getByTitle`. Hộp ⓘ không được đóng ở mọi lần cuộn (cuộn đưa nút vào tầm nhìn tới ngay sau cú bấm).
 
+## Phase 44: đường dẫn của các trang, trang bộ dữ liệu gom theo mầm bệnh
+
+Theo yêu cầu ngày 2026-10-28: trang danh sách gọn như nextstrain.org, URL "chuyên nghiệp". API đã theo REST, không đổi. Cây có đường dẫn `/<pathogen>/<serotype>/<gene>` (người dùng chọn dạng ba đoạn cố định), các trang khác bỏ `/#`. Đặc tả: `specs/SPEC-duong-dan.md` (D1–D10); quyết định: ADR-013. Không mời reviewer (chỉ giao diện và định tuyến; nginx được `deploy.spec.ts` khoá).
+
+- [x] T44.1 Router bằng History API (`src/route.ts`: `parseRoute`, `legacyPath`, `datasetPath`, `resolveDataset`, `navigate`), `components/Link.tsx`; mọi `href="#/…"` và `window.location.hash =` đổi sang `Link`, `navigate`. Link `#/…` cũ được chuyển, giữ phần sau `?`. Kiểm chứng: `route.test.ts`, e2e `routes.spec.ts` (D1–D6)
+- [x] T44.2 DatasetView tìm cây theo slug hoặc theo các đoạn của đường dẫn, đổi sang địa chỉ chuẩn bằng `replaceState`; trạng thái xem ghi lên đường dẫn mới. Kiểm chứng: `routes.spec.ts`, `share.spec.ts`
+- [x] T44.3 Trang danh sách gom theo mầm bệnh (`src/catalogue.ts`, bảng serotype × gen), ô chọn cây trong viewer theo serotype và gen. Kiểm chứng: `catalogue.test.ts`, `viewer.spec.ts` (D8), `frame.spec.ts` (D9)
+- [x] T44.4 nginx: hai location regex trả `index.html` (trang cố định; dạng của một cây trừ đoạn đầu dành riêng), còn lại vẫn 404. Kiểm chứng: `deploy.spec.ts` (D7)
+
+**Kiểm chứng (2026-10-28, mã cuối):** `npm test` 651 passed; `npm run typecheck`, `npm run lint` sạch; `npm run e2e` 121 passed; `npm run e2e:web` 130 passed (cả hai với `--workers=1`); `nginx -t` ok. Backend không đổi. Mutation check: 14/14 bị bắt (`do-dac/scripts/mutation/mutants_p44.py`, `evidence-p44-mutation.txt`, `evidence-p44-mutation-c03.txt`). Ảnh: `do-dac/results/P44-duong-dan/anh/`.
+
+**Điều cần biết:** đường dẫn có dạng một cây mà không có cây (`/khong-co`) nhận trang ứng dụng (200) và trang báo không có, vì nginx không biết danh sách dataset. `npm run e2e` có thể va với lịch dựng cây mỗi giờ (test nộp lô công bố mẫu thử): chạy khi không có job chờ hay chạy, tránh khoảng 20:00 UTC.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

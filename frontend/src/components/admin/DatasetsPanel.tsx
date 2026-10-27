@@ -4,6 +4,7 @@ import { ApiError, listDatasets, requestBuild, setBuildInterval, type DatasetInf
 import { adminErrorMessage, intervalLabel, intervalOptions, when } from "../../admin/format";
 import type { MessageKey } from "../../i18n";
 import { useT, useUi } from "../../state/store";
+import { Link } from "../Link";
 
 type Loaded = { state: "loading" } | { state: "ready"; items: DatasetInfo[] } | { state: "error" };
 type Notice = { tone: "good" | "bad"; key: MessageKey; values?: Record<string, string | number>; jobs?: boolean };
@@ -66,7 +67,7 @@ export function DatasetsPanel() {
       <p>{t("datasetsAdminIntro")}</p>
       {notice && (
         <p className={notice.tone === "good" ? "notice notice--good" : "notice"} role="status">
-          {t(notice.key, notice.values)} {notice.jobs && <a href="#/admin/jobs">{t("seeJobs")}</a>}
+          {t(notice.key, notice.values)} {notice.jobs && <Link to="/admin/jobs">{t("seeJobs")}</Link>}
         </p>
       )}
 

@@ -1,78 +1,159 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRoute } from "./route";
+import { datasetPath, legacyPath, parseRoute, resolveDataset, type DatasetTarget } from "./route";
+
+// 12 dataset của database phát triển, theo thứ tự của `/api/datasets` (`specs/SPEC-duong-dan.md`).
+const DATASETS: (DatasetTarget & { slug: string })[] = [
+  ["dengue-all", "dengue", "all", "genome"],
+  ["dengue-all-e", "dengue", "all", "E"],
+  ["dengue-denv1", "dengue", "denv1", "genome"],
+  ["dengue-denv1-e", "dengue", "denv1", "E"],
+  ["dengue-denv2", "dengue", "denv2", "genome"],
+  ["dengue-denv2-e", "dengue", "denv2", "E"],
+  ["dengue-denv3", "dengue", "denv3", "genome"],
+  ["dengue-denv3-e", "dengue", "denv3", "E"],
+  ["dengue-denv4", "dengue", "denv4", "genome"],
+  ["dengue-denv4-e", "dengue", "denv4", "E"],
+  ["measles-n450", "measles", "global", "N450"],
+  ["sars-cov-2-vietnam", "sars-cov-2", "vietnam", "genome"],
+].map(([slug, pathogen, serotype, gene]) => ({ slug, pathogen, serotype, gene }));
+
+const tree = (segments: string[], tip: string | null = null, query = "") => ({
+  page: "dataset",
+  by: { segments },
+  tip,
+  query,
+});
 
 describe("parseRoute", () => {
-  it("reads each page from the part of the address after #", () => {
-    expect(parseRoute("")).toEqual({ page: "list" });
-    expect(parseRoute("#/")).toEqual({ page: "list" });
-    expect(parseRoute("#/d/dengue-denv1")).toEqual({ page: "dataset", slug: "dengue-denv1", tip: null, query: "" });
-    expect(parseRoute("#/login")).toEqual({ page: "login" });
-    expect(parseRoute("#/submit")).toEqual({ page: "submit" });
-    expect(parseRoute("#/mine")).toEqual({ page: "mine" });
-    expect(parseRoute("#/mine/S0059552/edit")).toEqual({ page: "editSample", internalId: "S0059552" });
-    expect(parseRoute("#/admin/jobs")).toEqual({ page: "admin", section: "jobs" });
-    expect(parseRoute("#/admin/datasets")).toEqual({ page: "admin", section: "datasets" });
-    expect(parseRoute("#/admin/places")).toEqual({ page: "admin", section: "places" });
-    expect(parseRoute("#/admin/users")).toEqual({ page: "admin", section: "users" });
-    expect(parseRoute("#/account")).toEqual({ page: "account" });
+  it("reads each page from the path (D1)", () => {
+    expect(parseRoute("/")).toEqual({ page: "list" });
+    expect(parseRoute("/login")).toEqual({ page: "login" });
+    expect(parseRoute("/submit")).toEqual({ page: "submit" });
+    expect(parseRoute("/mine")).toEqual({ page: "mine" });
+    expect(parseRoute("/mine/S0059552/edit")).toEqual({ page: "editSample", internalId: "S0059552" });
+    expect(parseRoute("/account")).toEqual({ page: "account" });
+    for (const section of ["jobs", "datasets", "places", "users"]) {
+      expect(parseRoute(`/admin/${section}`)).toEqual({ page: "admin", section });
+    }
   });
 
-  it("reads the provisional tip a dataset address points at", () => {
-    expect(parseRoute("#/d/dengue-denv1/t/S0059552")).toEqual({
-      page: "dataset",
-      slug: "dengue-denv1",
-      tip: "S0059552",
-      query: "",
-    });
+  it("reads a tree from up to three segments, its provisional tip and its view state (D1, D4)", () => {
+    expect(parseRoute("/dengue/denv1/genome")).toEqual(tree(["dengue", "denv1", "genome"]));
+    expect(parseRoute("/dengue/denv1/genome/")).toEqual(tree(["dengue", "denv1", "genome"]));
+    expect(parseRoute("/dengue/denv1")).toEqual(tree(["dengue", "denv1"]));
+    expect(parseRoute("/dengue")).toEqual(tree(["dengue"]));
+    expect(parseRoute("/sars-cov-2/vietnam/genome")).toEqual(tree(["sars-cov-2", "vietnam", "genome"]));
+    expect(parseRoute("/dengue/denv1/genome", "?c=country&f_country=Vietnam")).toEqual(
+      tree(["dengue", "denv1", "genome"], null, "c=country&f_country=Vietnam"),
+    );
+    expect(parseRoute("/dengue/denv1/genome/t/S0059552", "?ci")).toEqual(
+      tree(["dengue", "denv1", "genome"], "S0059552", "ci"),
+    );
   });
 
-  it("keeps the view state after the dataset address, for the dataset page to check", () => {
-    expect(parseRoute("#/d/dengue-denv1?c=country&f_country=Vietnam")).toEqual({
+  it("finds no page for anything else, so no odd text from the address reaches an API call (D6)", () => {
+    for (const path of [
+      "/Dengue/denv1/genome",
+      "/dengue/denv1/genome/extra",
+      "/dengue/../etc",
+      "/dengue/a b",
+      "/dengue/denv1/genome/t/",
+      "/dengue/denv1/genome/t/S123",
+      "/dengue/denv1/genome/t/S0059552/extra",
+      "/.env",
+      "/index.html",
+      "/login/extra",
+      "/submit/",
+      "/mine/S0059552",
+      "/mine/S123/edit",
+      "/mine/S0059552/delete",
+      "/admin",
+      "/admin/accounts",
+      "/admin/jobs/7",
+      "/account/password",
+      // Đoạn đầu dành riêng không bao giờ là một mầm bệnh.
+      "/api",
+      "/api/datasets",
+      "/builds/dengue-denv1",
+      "/assets/x",
+    ]) {
+      expect(parseRoute(path), path).toEqual({ page: "notFound" });
+    }
+  });
+
+  it("still reads an old address after #, ahead of the path (D3)", () => {
+    expect(parseRoute("/", "", "#/d/dengue-denv1?c=country&f_country=Vietnam")).toEqual({
       page: "dataset",
-      slug: "dengue-denv1",
+      by: { slug: "dengue-denv1" },
       tip: null,
       query: "c=country&f_country=Vietnam",
     });
-    expect(parseRoute("#/d/dengue-denv1/t/S0059552?ci")).toEqual({
+    expect(parseRoute("/", "", "#/d/dengue-denv1/t/S0059552?ci")).toEqual({
       page: "dataset",
-      slug: "dengue-denv1",
+      by: { slug: "dengue-denv1" },
       tip: "S0059552",
       query: "ci",
     });
+    expect(parseRoute("/", "", "#/mine")).toEqual({ page: "mine" });
+    expect(parseRoute("/", "", "#/admin/jobs")).toEqual({ page: "admin", section: "jobs" });
+    // Một link cũ hỏng đưa về danh sách, như trước.
+    expect(parseRoute("/", "", "#/d/Dengue")).toEqual({ page: "list" });
+    // Phần # không bắt đầu bằng "#/" (một neo trong trang) không phải link cũ.
+    expect(parseRoute("/dengue/denv1/genome", "", "#top")).toEqual(tree(["dengue", "denv1", "genome"]));
+  });
+});
+
+describe("legacyPath", () => {
+  it("turns an old address into its path, except a tree, which needs its dataset first (D3)", () => {
+    expect(legacyPath("#/")).toBe("/");
+    expect(legacyPath("#/login")).toBe("/login");
+    expect(legacyPath("#/mine")).toBe("/mine");
+    expect(legacyPath("#/mine/S0059552/edit")).toBe("/mine/S0059552/edit");
+    expect(legacyPath("#/admin/places")).toBe("/admin/places");
+    expect(legacyPath("#/account")).toBe("/account");
+    expect(legacyPath("#/d/dengue-denv1?c=country")).toBeNull();
+    expect(legacyPath("#/khong-co")).toBe("/");
+    expect(legacyPath("")).toBeNull();
+    expect(legacyPath("#top")).toBeNull();
+  });
+});
+
+describe("datasetPath and resolveDataset", () => {
+  it("gives every dataset its own three-segment path, gene in lower case (D1)", () => {
+    const paths = DATASETS.map(datasetPath);
+    expect(paths).toEqual([
+      "/dengue/all/genome",
+      "/dengue/all/e",
+      "/dengue/denv1/genome",
+      "/dengue/denv1/e",
+      "/dengue/denv2/genome",
+      "/dengue/denv2/e",
+      "/dengue/denv3/genome",
+      "/dengue/denv3/e",
+      "/dengue/denv4/genome",
+      "/dengue/denv4/e",
+      "/measles/global/n450",
+      "/sars-cov-2/vietnam/genome",
+    ]);
+    expect(new Set(paths).size).toBe(DATASETS.length);
   });
 
-  it("sends anything else to the list, so no odd text from the address reaches an API call", () => {
-    for (const hash of [
-      "#/d/",
-      "#/d/Dengue",
-      "#/d/../etc",
-      "#/d/a b",
-      "#/login/extra",
-      "#/unknown",
-      "#login",
-      "#/submit/",
-      "#/mine?all",
-      "#/mine/S0059552",
-      "#/mine/S123/edit",
-      "#/mine/abc/edit",
-      "#/mine/S0059552/edit/",
-      "#/mine/S0059552/delete",
-      "#/d/dengue-denv1/t/",
-      "#/d/dengue-denv1/t/abc",
-      "#/d/dengue-denv1/t/S123",
-      "#/d/dengue-denv1/t/S0059552/extra",
-      "#/d/dengue-denv1/x/S0059552",
-      "#/constructor",
-      "#/toString",
-      "#/admin",
-      "#/admin/",
-      "#/admin/accounts",
-      "#/account/",
-      "#/account/password",
-      "#/admin/jobs/7",
-    ]) {
-      expect(parseRoute(hash), hash).toEqual({ page: "list" });
+  it("finds each dataset from its own path", () => {
+    for (const dataset of DATASETS) {
+      const route = parseRoute(datasetPath(dataset));
+      expect(route.page).toBe("dataset");
+      const segments = (route as { by: { segments: string[] } }).by.segments;
+      expect(resolveDataset(segments, DATASETS)?.slug).toBe(dataset.slug);
     }
+  });
+
+  it("opens the first matching tree from a shorter path, in the order of the API (D4)", () => {
+    expect(resolveDataset(["dengue"], DATASETS)?.slug).toBe("dengue-all");
+    expect(resolveDataset(["dengue", "denv1"], DATASETS)?.slug).toBe("dengue-denv1");
+    expect(resolveDataset(["measles"], DATASETS)?.slug).toBe("measles-n450");
+    expect(resolveDataset(["dengue", "denv5"], DATASETS)).toBeNull();
+    expect(resolveDataset(["dengue", "denv1", "ns1"], DATASETS)).toBeNull();
+    expect(resolveDataset(["zika"], DATASETS)).toBeNull();
   });
 });

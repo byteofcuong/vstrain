@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { publishedFiles, SLUG } from "./support";
+import { publishedFiles, SLUG, TREE } from "./support";
 
 /**
  * Kịch bản "mẫu của tôi" (`specs/SPEC-viewer-du-nhap-dot-bien.md`, D4): một mẫu đã vào cây chính thức có liên kết mở
@@ -51,10 +51,10 @@ test("a sample already in the official tree links straight to its tip (D4)", asy
     }),
   );
 
-  await page.goto("/#/mine");
+  await page.goto("/mine");
   await page.getByRole("link", { name: `Xem trên cây ${title}` }).click();
 
-  await expect(page).toHaveURL(new RegExp(`#/d/${SLUG}/t/${internalId}`));
+  await expect(page).toHaveURL(new RegExp(`${TREE}/t/${internalId}`));
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   // Mẫu đã thành tip chính thức: bảng chi tiết của tip đó mở sẵn.
   await expect(page.getByRole("dialog", { name: tips.displayName[tip] })).toBeVisible();

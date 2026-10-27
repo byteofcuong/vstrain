@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { listSubmissions, publishSample, setSampleHidden, type Submission } from "../api";
+import { listDatasets, listSubmissions, publishSample, setSampleHidden, type Submission } from "../api";
 import { unitName, useProvinces } from "../data/provinces";
+import { datasetPath } from "../route";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { useSubmissions } from "../state/submissions";
 import { canCorrect, canPublish, rejectionMessage } from "../submit/form";
 import { Choice } from "./Choice";
+import { Link } from "./Link";
 
 type Scope = "mine" | "all";
 type Loaded = { state: "loading" } | { state: "ready"; items: Submission[] } | { state: "error" };
@@ -29,6 +31,17 @@ export function MySamplesPage() {
   const [justSubmitted] = useState(() => useSubmissions.getState().justSubmitted);
   const [justCorrected] = useState(() => useSubmissions.getState().justCorrected);
   const provinces = useProvinces();
+  // Đường dẫn của từng cây (theo slug), cho lối tắt "Xem trên cây". Chưa tải xong hay tải không được thì lối tắt dùng
+  // link cũ `#/d/<slug>`, trang cây tự đổi nó sang đường dẫn đầy đủ.
+  const [paths, setPaths] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    const controller = new AbortController();
+    listDatasets(controller.signal).then(
+      (datasets) => setPaths(new Map(datasets.map((one) => [one.slug, datasetPath(one)]))),
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
   const [scope, setScope] = useState<Scope>("mine");
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [actionFailed, setActionFailed] = useState(false);
@@ -82,7 +95,7 @@ export function MySamplesPage() {
       <main className="page">
         <h1>{t("mySamples")}</h1>
         <p>
-          {t("submitNeedsLogin")} <a href="#/login">{t("logIn")}</a>
+          {t("submitNeedsLogin")} <Link to="/login">{t("logIn")}</Link>
         </p>
       </main>
     );
@@ -121,7 +134,7 @@ export function MySamplesPage() {
     <main className="page page--wide">
       <h1>{t(everyone ? "allSubmissions" : "mySamples")}</h1>
       <p>
-        {t(everyone ? "allSubmissionsIntro" : "mySamplesIntro")} <a href="#/submit">{t("submitSample")}</a>
+        {t(everyone ? "allSubmissionsIntro" : "mySamplesIntro")} <Link to="/submit">{t("submitSample")}</Link>
       </p>
       {admin && (
         <Choice<Scope>
@@ -188,9 +201,12 @@ export function MySamplesPage() {
                   {item.publishedAt === null && <span className="tag tag--private">{t("unpublishedTag")}</span>}
                   {item.stage === "rejected" && <small>{t(rejectionMessage(item.rejectCode))}</small>}
                   {[...item.placements, ...item.inDatasets].map((where) => (
-                    <a key={where.dataset} href={`#/d/${where.dataset}/t/${item.internalId}`}>
+                    <Link
+                      key={where.dataset}
+                      to={`${paths.get(where.dataset) ?? `/#/d/${where.dataset}`}/t/${item.internalId}`}
+                    >
                       {t("viewOnTree", { title: where.title })}
-                    </a>
+                    </Link>
                   ))}
                   {item.stage === "placed" && <small className="placed-note">{t("placedNote")}</small>}
                   {item.droppedFrom.map((where) => (
@@ -199,7 +215,9 @@ export function MySamplesPage() {
                     </small>
                   ))}
                   {/* Chỉ ở danh sách của chính mình: mẫu của người khác thì admin xem được nhưng không sửa hộ. */}
-                  {!everyone && canCorrect(item) && <a href={`#/mine/${item.internalId}/edit`}>{t("correctSample")}</a>}
+                  {!everyone && canCorrect(item) && (
+                    <Link to={`/mine/${item.internalId}/edit`}>{t("correctSample")}</Link>
+                  )}
                   {canPublish(item) && (
                     <button
                       type="button"

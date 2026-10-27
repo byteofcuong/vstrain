@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { createAccount, removeAccount, type Account } from "./accounts.mjs";
-import { SLUG } from "./support";
+import { SLUG, TREE } from "./support";
 
 /**
  * Bản triển khai sau HTTPS. Chỉ chạy với `npm run e2e:https`, khi stack được bật kèm `deploy/docker-compose.https.yml`
@@ -54,7 +54,7 @@ test("over HTTPS the page keeps its security headers and tells the browser to st
 test("a person logs in over HTTPS, the session cookie only travels over HTTPS, and the tree opens", async ({
   page,
 }) => {
-  await page.goto(`${HTTPS}/#/login`);
+  await page.goto(`${HTTPS}/login`);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Mật khẩu").fill(account.password);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
@@ -63,7 +63,7 @@ test("a person logs in over HTTPS, the session cookie only travels over HTTPS, a
   const session = (await page.context().cookies(HTTPS)).find((cookie) => cookie.name === "vs_session");
   expect(session).toMatchObject({ secure: true, httpOnly: true, sameSite: "Lax" });
 
-  await page.goto(`${HTTPS}/#/d/${SLUG}`);
+  await page.goto(`${HTTPS}${TREE}`);
   await expect(page.locator("canvas").first()).toBeVisible();
   await expect(page.locator(".masthead")).toContainText(account.displayName);
 });

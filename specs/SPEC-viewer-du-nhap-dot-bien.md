@@ -27,7 +27,7 @@ Khi tô theo trait địa lý suy luận (`country`, `region`, `division` có `h
 
 ### Mẫu của tôi (V6.2)
 
-Đã có liên kết `#/d/<dataset>/t/<mã nội bộ>` từ trang "Mẫu của tôi". Chỉ thêm e2e: mẫu đã lên cây mở đúng cây và chọn đúng tip.
+Đã có liên kết `#/d/<dataset>/t/<mã nội bộ>` từ trang "Mẫu của tôi" (từ Phase 44: `/<pathogen>/<serotype>/<gene>/t/<mã nội bộ>`, `SPEC-duong-dan.md`). Chỉ thêm e2e: mẫu đã lên cây mở đúng cây và chọn đúng tip.
 
 ## Tiêu chí nghiệm thu
 

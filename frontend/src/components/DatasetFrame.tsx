@@ -1,12 +1,15 @@
 import { useEffect, useId, useState } from "react";
 
-import { byPathogen, listDatasets, type DatasetInfo } from "../api";
+import { listDatasets, type DatasetInfo } from "../api";
+import { catalogue, geneLabel, serotypeLabel } from "../catalogue";
 import type { DatasetMeta, Link, Manifest } from "../data/load";
 import { formatNumber } from "../i18n";
+import { datasetPath, navigate } from "../route";
 import { useT, useUi } from "../state/store";
 import { isoDate } from "../tree/dates";
 import type { Tree } from "../tree/parse";
 import type { SamplingSummary } from "../tree/sampling";
+import { Choice } from "./Choice";
 
 /**
  * Khung trang của một dataset (`specs/SPEC-viewer-chia-se.md`, V3.5, V3.6): chọn dataset, byline, tóm tắt, ghi công,
@@ -23,7 +26,10 @@ function Linked({ link }: { link: Link }) {
   );
 }
 
-/** Chọn dataset khác ngay trong viewer; giữ cách tô màu nếu dataset mới có cột đó (URL tự kiểm). */
+/**
+ * Chọn cây khác ngay trong viewer (`specs/SPEC-duong-dan.md`, D9): một ô chọn theo mầm bệnh và serotype, cạnh đó các
+ * nút gen khi nhóm có hơn một gen, như trang danh sách. Giữ cách tô màu nếu cây mới có cột đó (URL tự kiểm).
+ */
 export function DatasetPicker({ slug }: { slug: string }) {
   const t = useT();
   const id = useId();
@@ -37,29 +43,58 @@ export function DatasetPicker({ slug }: { slug: string }) {
     return () => controller.abort();
   }, []);
 
-  if (!datasets || datasets.length < 2) return null;
+  const current = datasets?.find((one) => one.slug === slug);
+  if (!datasets || datasets.length < 2 || !current) return null;
+  const open = (target: DatasetInfo) =>
+    navigate(`${datasetPath(target)}${colorKey ? `?c=${encodeURIComponent(colorKey)}` : ""}`);
+  const groupOf = (one: DatasetInfo) => `${one.pathogen}/${one.serotype}`;
+  const sameGroup = (key: string) => datasets.filter((one) => groupOf(one) === key);
+  const genes = sameGroup(groupOf(current));
+
   return (
     <div className="dataset-picker">
       <label htmlFor={id}>{t("dataset")}</label>
       <select
         id={id}
-        value={slug}
+        value={groupOf(current)}
         onChange={(event) => {
-          const query = colorKey ? `?c=${encodeURIComponent(colorKey)}` : "";
-          window.location.hash = `#/d/${event.target.value}${query}`;
+          // Đổi serotype thì giữ gen đang xem nếu serotype mới có cây cho gen đó.
+          const group = sameGroup(event.target.value);
+          const target =
+            group.find((one) => one.gene === current.gene && one.currentBuild) ??
+            group.find((one) => one.currentBuild) ??
+            group[0];
+          if (target) open(target);
         }}
       >
-        {byPathogen(datasets).map((group) => (
-          <optgroup key={group[0].pathogen} label={group[0].pathogenName[lang]}>
-            {group.map((dataset) => (
-              <option key={dataset.slug} value={dataset.slug} disabled={!dataset.currentBuild && dataset.slug !== slug}>
-                {dataset.title}
-                {dataset.currentBuild ? "" : ` (${t("notBuilt")})`}
-              </option>
-            ))}
+        {catalogue(datasets).map((block) => (
+          <optgroup key={block.pathogen} label={block.name[lang]}>
+            {(block.grid ? block.grid.rows : [block.datasets[0].serotype]).map((serotype) => {
+              const group = block.datasets.filter((one) => one.serotype === serotype);
+              const key = `${block.pathogen}/${serotype}`;
+              const built = group.some((one) => one.currentBuild);
+              return (
+                <option key={key} value={key} disabled={!built && key !== groupOf(current)}>
+                  {block.grid ? serotypeLabel(serotype, t) : group[0].title}
+                  {built ? "" : ` (${t("notBuilt")})`}
+                </option>
+              );
+            })}
           </optgroup>
         ))}
       </select>
+      {genes.length > 1 && (
+        <Choice<string>
+          compact
+          legend={t("catalogueGeneLegend")}
+          value={current.gene}
+          options={genes.map((one): [string, string] => [one.gene, geneLabel(one.gene, t)])}
+          onChange={(gene) => {
+            const target = genes.find((one) => one.gene === gene);
+            if (target) open(target);
+          }}
+        />
+      )}
     </div>
   );
 }

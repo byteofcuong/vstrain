@@ -42,7 +42,7 @@ test("logins from one address beyond the limit are refused at the gateway, and t
   expect((await request.get("/api/auth/session")).status()).toBe(200);
 
   // Người dùng thấy lời báo riêng, không phải lời "lỗi máy chủ" chung.
-  await page.goto("/#/login");
+  await page.goto("/login");
   await page.getByLabel("Email").fill("khong-co-ai@example.org");
   await page.getByLabel("Mật khẩu").fill("khong quan trong");
   await page.getByRole("button", { name: "Đăng nhập" }).click();

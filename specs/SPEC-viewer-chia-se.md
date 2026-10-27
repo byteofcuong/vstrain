@@ -10,7 +10,7 @@ Người xem muốn gửi cho đồng nghiệp đúng góc nhìn mình đang xem
 
 ### Trạng thái trên URL (V3.1)
 
-- Đặt sau route hash: `#/d/<slug>?c=…&f_country=Vietnam,Laos`. Dùng tên tham số của Auspice khi có tương ứng (`auspice/src/actions/recomputeReduxState.js`, `middleware/changeURL.js`):
+- Đặt sau route hash: `#/d/<slug>?c=…&f_country=Vietnam,Laos`. Từ Phase 44 là query string của đường dẫn cây: `/dengue/denv1/genome?c=…` (`SPEC-duong-dan.md`); link `#/d/…` cũ được chuyển, giữ nguyên phần sau `?`. Dùng tên tham số của Auspice khi có tương ứng (`auspice/src/actions/recomputeReduxState.js`, `middleware/changeURL.js`):
 
   | Tham số | Nghĩa | Giá trị |
   |---|---|---|

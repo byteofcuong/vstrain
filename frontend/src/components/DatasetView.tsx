@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ApiError, getDataset, getPlacements, type DatasetInfo, type Placements } from "../api";
+import { ApiError, getDataset, getPlacements, listDatasets, type DatasetInfo, type Placements } from "../api";
 import type { Manifest } from "../data/load";
 import { DatasetSession } from "../data/session";
+import { datasetPath, resolveDataset, type DatasetAddress } from "../route";
 import { AUTHORS_KEY } from "./FilterPanel";
 import { useMapData } from "../map/load";
 import { codesSelectionMask, homeMask, selectionMask } from "../map/placement";
@@ -77,6 +78,8 @@ interface OpenProps {
   /** Mã nội bộ của mẫu mà địa chỉ trang chỉ vào; được chọn sẵn khi cây mở. */
   wantedTip: string | null;
   slug: string;
+  /** Đường dẫn của cây (`/dengue/denv1/genome`), phần đầu của địa chỉ khi ghi trạng thái xem. */
+  path: string;
   /** Trạng thái xem đọc từ URL lúc mở (`state/view.ts`); `fromLink` khi URL có phần `?…`. */
   request: ViewRequest;
   fromLink: boolean;
@@ -91,6 +94,7 @@ function OpenDataset({
   onReloadPlacements,
   wantedTip,
   slug,
+  path,
   request,
   fromLink,
   manifestUrl,
@@ -295,8 +299,10 @@ function OpenDataset({
       defaultColor,
     );
     const provisionalPart = selectedProvisional ? `/t/${selectedProvisional}` : "";
-    const hash = `#/d/${slug}${provisionalPart}${query ? `?${query}` : ""}`;
-    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
+    const address = `${path}${provisionalPart}${query ? `?${query}` : ""}`;
+    if (window.location.pathname + window.location.search + window.location.hash !== address) {
+      window.history.replaceState(window.history.state, "", address);
+    }
   }, [
     restored,
     tree,
@@ -719,7 +725,15 @@ function OpenDataset({
   );
 }
 
-export function DatasetView({ slug, tip, query }: { slug: string; tip: string | null; query: string }) {
+/** Dataset mà các đoạn của đường dẫn chỉ tới; không có thì báo như API báo một slug không có. */
+async function findDataset(by: DatasetAddress, signal: AbortSignal): Promise<DatasetInfo> {
+  if ("slug" in by) return getDataset(by.slug, signal);
+  const found = resolveDataset(by.segments, await listDatasets(signal));
+  if (!found) throw new ApiError(404, "DATASET_NOT_FOUND", "No such dataset");
+  return found;
+}
+
+export function DatasetView({ by, tip, query }: { by: DatasetAddress; tip: string | null; query: string }) {
   const t = useT();
   const resetForDataset = useUi((state) => state.resetForDataset);
   const [lookup, setLookup] = useState<Lookup>({ state: "loading" });
@@ -734,15 +748,25 @@ export function DatasetView({ slug, tip, query }: { slug: string; tip: string | 
     const controller = new AbortController();
     setLookup({ state: "loading" });
     resetForDataset();
-    getDataset(slug, controller.signal)
-      .then((dataset) => setLookup({ state: "found", dataset }))
+    findDataset(by, controller.signal)
+      .then((dataset) => {
+        if (controller.signal.aborted) return;
+        // Link cũ (`#/d/<slug>`) hay đường dẫn ngắn (`/dengue`): thay bằng đường dẫn đầy đủ, giữ trạng thái xem.
+        const address = `${datasetPath(dataset)}${tip ? `/t/${tip}` : ""}${query ? `?${query}` : ""}`;
+        if (window.location.pathname + window.location.search + window.location.hash !== address) {
+          window.history.replaceState(window.history.state, "", address);
+        }
+        setLookup({ state: "found", dataset });
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && error.status === 404) setLookup({ state: "missing" });
         else setLookup({ state: "failed", message: error instanceof Error ? error.message : String(error) });
       });
     return () => controller.abort();
-  }, [slug, attempt, resetForDataset]);
+  }, [by, tip, query, attempt, resetForDataset]);
+
+  const slug = lookup.state === "found" ? lookup.dataset.slug : "";
 
   const manifestUrl = lookup.state === "found" ? (lookup.dataset.currentBuild?.manifestUrl ?? null) : null;
 
@@ -810,6 +834,7 @@ export function DatasetView({ slug, tip, query }: { slug: string; tip: string | 
       onReloadPlacements={() => setPlacementsAttempt((count) => count + 1)}
       wantedTip={tip}
       slug={slug}
+      path={datasetPath(lookup.dataset)}
       request={request}
       fromLink={query !== ""}
       manifestUrl={manifestUrl}

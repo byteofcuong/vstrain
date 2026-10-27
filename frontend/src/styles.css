@@ -2635,7 +2635,7 @@ div.notice {
 }
 
 /* Tên dataset đã là tiêu đề ngay dưới ô chọn: nhãn "Bộ dữ liệu" chỉ còn cho trình đọc màn hình. */
-.dataset-picker label {
+.dataset-picker > label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2651,4 +2651,65 @@ div.notice {
 .date-slider__buttons button {
   padding: 0.2rem 0.65rem;
   font-size: var(--step--1);
+}
+
+/* Trang danh sách gom theo mầm bệnh (Phase 44, `specs/SPEC-duong-dan.md`): bảng serotype × gen, hay một dòng. */
+.catalogue__group > h2 {
+  display: inline-block;
+  margin-right: 0.6rem;
+}
+
+.catalogue__count {
+  display: inline-block;
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+
+.catalogue__grid thead th {
+  width: auto;
+}
+
+.catalogue__grid tbody th {
+  width: 12rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.catalogue__grid td {
+  width: auto;
+  white-space: normal;
+}
+
+.catalogue__part {
+  white-space: nowrap;
+}
+
+.catalogue__list td a,
+.catalogue__single a {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.catalogue__empty {
+  color: var(--ink-faint);
+}
+
+.catalogue__single {
+  margin-top: 0.4rem;
+  padding: 0;
+  list-style: none;
+}
+
+.catalogue__single li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.65rem 0.75rem;
+  border-top: 1px solid var(--ink-faint);
+  border-bottom: 1px solid var(--line);
+}
+
+.catalogue__title {
+  font-weight: 500;
 }

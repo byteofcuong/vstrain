@@ -13,6 +13,7 @@ import {
 } from "../submit/batch";
 import { MAX_FASTA_BYTES, identicalSampleNote, limitMessage } from "../submit/form";
 import { VisibilityChoice, type Visibility } from "./VisibilityChoice";
+import { Link } from "./Link";
 
 type FileField = "fasta" | "metadata";
 type Problems = Partial<Record<FileField, MessageKey>>;
@@ -174,7 +175,7 @@ export function BatchSubmit() {
           <h2>{t("batchResultTitle", { submitted: shown.result.submitted, refused: shown.result.refused })}</h2>
           {shown.result.submitted > 0 && (
             <p>
-              <a href="#/mine">{t("batchSeeMine")}</a>
+              <Link to="/mine">{t("batchSeeMine")}</Link>
             </p>
           )}
           <ul className="batch-result__list">

@@ -17,6 +17,8 @@ import {
   type IdenticalSamples,
 } from "../submit/form";
 import { METADATA_FIELDS, SampleFields, missingFields, useSampleFields, type MetadataField } from "./SampleFields";
+import { Link } from "./Link";
+import { navigate } from "../route";
 
 type Field = MetadataField | "fasta";
 type Problems = Partial<Record<Field, MessageKey>>;
@@ -35,7 +37,7 @@ export function SubmitPage() {
       <main className="page">
         <h1>{t("submitSample")}</h1>
         <p>
-          {t("submitNeedsLogin")} <a href="#/login">{t("logIn")}</a>
+          {t("submitNeedsLogin")} <Link to="/login">{t("logIn")}</Link>
         </p>
       </main>
     );
@@ -120,7 +122,7 @@ function SingleSubmit() {
         { allowIdentical, publish: visibility === "public" },
       );
       setJustSubmitted(created.displayName);
-      window.location.hash = "#/mine";
+      navigate("/mine");
     } catch (error) {
       const sameSequence = error instanceof ApiError ? identicalSamples(error) : null;
       if (sameSequence) {

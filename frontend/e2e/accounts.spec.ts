@@ -28,7 +28,7 @@ test.afterAll(() => {
 const masthead = (page: Page) => page.locator(".masthead");
 
 async function attempt(page: Page, email: string, password: string): Promise<void> {
-  await page.goto("/#/login");
+  await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Mật khẩu").fill(password);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
@@ -66,7 +66,7 @@ test("an administrator creates an account on the accounts page", async ({ page }
   await logIn(page, admin.email, admin.password, admin.displayName);
   await page.getByRole("link", { name: "Quản trị" }).click();
   await page.getByRole("navigation", { name: "Quản trị" }).getByRole("link", { name: "Tài khoản" }).click();
-  await expect(page).toHaveURL(/#\/admin\/users$/);
+  await expect(page).toHaveURL(/\/admin\/users$/);
 
   // Dòng của chính mình: không có nút khoá, và mật khẩu đổi ở trang Tài khoản.
   const mine = accountRow(page, admin.email);
@@ -109,7 +109,7 @@ test("the new user logs in with the initial password and changes it; other login
   const other = await elsewhere(browser, INITIAL);
   await logIn(page, EMAIL, INITIAL, NAME);
   await masthead(page).getByRole("link", { name: NAME }).click();
-  await expect(page).toHaveURL(/#\/account$/);
+  await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByRole("main")).toContainText(EMAIL);
   await expect(page.getByRole("main")).toContainText("Người nộp mẫu");
 
@@ -152,7 +152,7 @@ test("the new user logs in with the initial password and changes it; other login
 test("an administrator locks the account, unlocks it, and sets a new password", async ({ page, browser }) => {
   const theirs = await elsewhere(browser, OWN);
   await logIn(page, admin.email, admin.password, admin.displayName);
-  await page.goto("/#/admin/users");
+  await page.goto("/admin/users");
   const row = accountRow(page, EMAIL);
 
   await row.getByRole("button", { name: "Khoá", exact: true }).click();
@@ -187,14 +187,14 @@ test("an administrator locks the account, unlocks it, and sets a new password", 
 });
 
 test("a lab account and a guest are turned away from the accounts page and from its API", async ({ page }) => {
-  await page.goto("/#/admin/users");
+  await page.goto("/admin/users");
   await expect(page.getByRole("main")).toContainText("Trang này cần đăng nhập.");
-  await page.goto("/#/account");
+  await page.goto("/account");
   await expect(page.getByRole("main")).toContainText("Trang này cần đăng nhập.");
   expect((await page.request.get("/api/admin/users")).status()).toBe(401);
 
   await logIn(page, EMAIL, RESET, NAME);
-  await page.goto("/#/admin/users");
+  await page.goto("/admin/users");
   await expect(page.getByRole("main")).toContainText("Trang này chỉ dành cho quản trị viên.");
   await expect(page.locator("table")).toHaveCount(0);
   expect((await page.request.get("/api/admin/users")).status()).toBe(403);

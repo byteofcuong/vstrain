@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { publishedFiles, SLUG, vi, type ColumnFile } from "./support";
+import { type ColumnFile, publishedFiles, TREE, vi } from "./support";
 
 /**
  * Kịch bản "du nhập" của viewer (`specs/SPEC-viewer-du-nhap-dot-bien.md`, D1): tô nhánh theo nước suy luận, rê chuột
@@ -25,7 +25,7 @@ test("hovering a branch coloured by an inferred country lists its likeliest coun
     .sort((a, b) => tree.descendants[b.node] - tree.descendants[a.node]);
   expect(candidates.length, "some branch has more than one likely country").toBeGreaterThan(0);
 
-  await page.goto(`/#/d/${SLUG}?c=country`);
+  await page.goto(`${TREE}?c=country`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   const tooltip = page.getByRole("status");
   let checked = false;

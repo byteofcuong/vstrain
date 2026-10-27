@@ -4,6 +4,7 @@ import { ApiError } from "../api";
 import type { MessageKey } from "../i18n";
 import { useAuth } from "../state/auth";
 import { useT } from "../state/store";
+import { navigate } from "../route";
 
 /** Lời báo cho từng mã lỗi của `POST /api/auth/login`; mã khác (lỗi server, mất mạng) dùng lời chung. */
 const FAILURES: Record<string, MessageKey> = {
@@ -27,7 +28,7 @@ export function LoginPage() {
 
   // Đã đăng nhập (vừa xong, hoặc mở trang này khi đang có phiên): về trang danh sách.
   useEffect(() => {
-    if (user) window.location.hash = "#/";
+    if (user) navigate("/");
   }, [user]);
 
   const submit = async (event: FormEvent) => {

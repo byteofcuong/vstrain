@@ -10,7 +10,7 @@ import {
   type Account,
   type Genome,
 } from "./accounts.mjs";
-import { publishedFiles, SLUG } from "./support";
+import { publishedFiles, SLUG, TREE } from "./support";
 
 /**
  * Luồng nộp mẫu trên stack thật: form, kiểm tra và gắn tạm bằng Nextclade ở worker, tip tạm trên cây, admin ẩn mẫu.
@@ -41,7 +41,7 @@ test.afterAll(() => {
 });
 
 async function logIn(page: Page, account: Account): Promise<void> {
-  await page.goto("/#/login");
+  await page.goto("/login");
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Mật khẩu").fill(account.password);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
@@ -54,26 +54,26 @@ const submitButton = (page: Page) => page.getByRole("button", { name: "Nộp m�
 const hook = (page: Page) => page.evaluate(() => window.__vietstrain?.provisionalDrawn ?? -1);
 
 async function openTip(page: Page, id: string): Promise<void> {
-  await page.goto(`/#/d/${SLUG}/t/${id}`);
+  await page.goto(`${TREE}/t/${id}`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
 }
 
 test("a guest is told to log in before submitting, and has no links to the lab pages", async ({ page }) => {
-  await page.goto("/#/submit");
+  await page.goto("/submit");
 
   await expect(page.getByRole("heading", { name: "Nộp mẫu" })).toBeVisible();
   await expect(page.getByText("Đăng nhập để nộp mẫu.")).toBeVisible();
   await expect(page.getByLabel("Tên mẫu")).toHaveCount(0);
   await expect(page.locator(".masthead").getByRole("link", { name: "Nộp mẫu" })).toHaveCount(0);
 
-  await page.goto("/#/mine");
+  await page.goto("/mine");
   await expect(page.getByText("Đăng nhập để nộp mẫu.")).toBeVisible();
 });
 
 test("the list of provinces follows the collection date", async ({ page }) => {
   await logIn(page, lab);
   await page.locator(".masthead").getByRole("link", { name: "Nộp mẫu" }).click();
-  await expect(page).toHaveURL(/#\/submit$/);
+  await expect(page).toHaveURL(/\/submit$/);
 
   // Chưa có ngày thì chưa chọn được tỉnh.
   await expect(province(page)).toBeDisabled();
@@ -99,7 +99,7 @@ test("a form with nothing in it, or with a file that is not FASTA, says what to 
   page,
 }) => {
   await logIn(page, lab);
-  await page.goto("/#/submit");
+  await page.goto("/submit");
 
   await submitButton(page).click();
 
@@ -124,7 +124,7 @@ test("a form with nothing in it, or with a file that is not FASTA, says what to 
   await expect(page.getByText("File không phải FASTA")).toBeVisible();
   await expect(page.getByLabel("File FASTA")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Tên mẫu")).not.toHaveAttribute("aria-invalid", "true");
-  await expect(page).toHaveURL(/#\/submit$/);
+  await expect(page).toHaveURL(/\/submit$/);
   expect((await (await page.request.get("/api/submissions")).json()).total).toBe(0);
 });
 
@@ -132,7 +132,7 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   page,
 }) => {
   await logIn(page, lab);
-  await page.goto("/#/submit");
+  await page.goto("/submit");
   await page.getByLabel("Tên mẫu").fill(SAMPLE_NAME);
   await date(page).fill(genome.date);
   await province(page).selectOption({ label: "Hà Nội" });
@@ -156,7 +156,7 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await question.getByRole("button", { name: "Vẫn nộp" }).click();
 
   // Sang trang "Mẫu của tôi": có lời báo đã nhận, và dòng của mẫu tự chuyển sang "mẫu tạm" khi worker làm xong.
-  await expect(page).toHaveURL(/#\/mine$/);
+  await expect(page).toHaveURL(/\/mine$/);
   await expect(page.getByRole("status")).toContainText(`Đã nhận mẫu ${SAMPLE_NAME}`);
   const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
   await expect(row).toContainText("Đang là mẫu tạm trên cây", { timeout: 30_000 });
@@ -177,7 +177,7 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
 
   // Từ đó đi thẳng tới cây, với mẫu này được chọn sẵn.
   await row.getByRole("link", { name: /Xem trên cây/ }).click();
-  await expect(page).toHaveURL(new RegExp(`#/d/${SLUG}/t/${internalId}$`));
+  await expect(page).toHaveURL(new RegExp(`${TREE}/t/${internalId}$`));
   const panel = page.getByRole("complementary", { name: "Mẫu tạm" });
   await expect(panel.getByRole("heading")).toContainText(SAMPLE_NAME);
   await expect(panel.getByRole("heading")).toContainText("tạm");
@@ -226,7 +226,7 @@ test("an unpublished sample is on the tree for its lab and for an administrator 
   const at = (await point())!;
   await page.mouse.move(at.x, at.y);
   await expect(tooltip).toContainText("Chưa công bố");
-  await page.goto("/#/mine");
+  await page.goto("/mine");
   const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
   page.once("dialog", (dialog) => {
     expect(dialog.message()).toContain("không rút lại được");
@@ -250,7 +250,7 @@ test("a lab is told which tree left its sample out at the last build", async ({ 
   try {
     const { title } = await (await page.request.get(`/api/datasets/${SLUG}`)).json();
     await logIn(page, lab);
-    await page.goto("/#/mine");
+    await page.goto("/mine");
     const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
     await expect(row).toContainText(`Không vào cây ${title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này`);
     // Kèm lý do thường gặp, và mẫu đi đâu tiếp (Phase 34).
@@ -322,7 +322,7 @@ test("the provisional sample filters as it will once it is in the tree, and coun
   // Mỗi lần mở là một lần tải trang mới: đổi mỗi phần sau `#` thì trình duyệt không tải lại, và cây đã vẽ từ trước.
   const open = async (query: string) => {
     await page.goto("about:blank");
-    await page.goto(`/#/d/${SLUG}?${query}`);
+    await page.goto(`${TREE}?${query}`);
     await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0);
     // `provisionalPoint` là `null` cả khi tip tạm chưa tải: chờ thanh bên có nhóm "Mẫu tạm" (đã tải) và bản đồ (bộ
     // lọc địa bàn cần nó), để "ẩn" là ẩn thật.
@@ -393,14 +393,14 @@ test("an administrator hides the sample, which takes it off the tree, and can br
   const labContext = await browser.newContext();
   const labPage = await labContext.newPage();
   await logIn(labPage, lab);
-  await labPage.goto("/#/mine");
+  await labPage.goto("/mine");
   await expect(labPage.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) })).toContainText(
     "Đã bị quản trị viên ẩn",
   );
   await labContext.close();
 
   // Admin xem mọi mẫu đã nộp và hiện lại mẫu này.
-  await page.goto("/#/mine");
+  await page.goto("/mine");
   await page.getByRole("group", { name: "Danh sách" }).getByText("Mọi mẫu đã nộp").click();
   const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
   await expect(row).toContainText(lab.displayName);
@@ -416,14 +416,14 @@ test("a lab corrects the name and province of its sample, and the tree shows the
 }) => {
   const corrected = "Đà_Nẵng/02/2024 đã sửa";
   await logIn(page, lab);
-  await page.goto("/#/mine");
+  await page.goto("/mine");
   await page
     .getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) })
     .getByRole("link", { name: "Sửa" })
     .click();
 
   // Form sửa mở ra với đúng các giá trị đang có; không có ô chọn file, vì chuỗi không sửa được.
-  await expect(page).toHaveURL(new RegExp(`#/mine/${internalId}/edit$`));
+  await expect(page).toHaveURL(new RegExp(`/mine/${internalId}/edit$`));
   await expect(page.getByRole("heading", { name: "Sửa thông tin mẫu" })).toBeVisible();
   await expect(page.getByLabel("Tên mẫu")).toHaveValue(SAMPLE_NAME);
   await expect(date(page)).toHaveValue(genome.date);
@@ -442,7 +442,7 @@ test("a lab corrects the name and province of its sample, and the tree shows the
   await page.getByRole("button", { name: "Lưu thay đổi" }).click();
 
   // Về trang "Mẫu của tôi": lời báo đã lưu, và dòng của mẫu mang tên và tỉnh mới, vẫn là mẫu đó.
-  await expect(page).toHaveURL(/#\/mine$/);
+  await expect(page).toHaveURL(/\/mine$/);
   await expect(page.getByRole("status")).toContainText(`Đã lưu thay đổi của mẫu ${corrected}`);
   const row = page.getByRole("row", { name: new RegExp(corrected.slice(0, 14)) });
   await expect(row).toContainText("Đà Nẵng");
@@ -459,7 +459,7 @@ test("a lab corrects the name and province of its sample, and the tree shows the
   await expect(panel).toContainText("Đà Nẵng");
   await expect(panel).not.toContainText("Hà Nội");
   // Khách mở thẳng địa chỉ của form sửa thì được mời đăng nhập.
-  await guestPage.goto(`/#/mine/${internalId}/edit`);
+  await guestPage.goto(`/mine/${internalId}/edit`);
   await expect(guestPage.getByText("Đăng nhập để nộp mẫu.")).toBeVisible();
   await expect(guestPage.getByLabel("Tên mẫu")).toHaveCount(0);
   await guest.close();
@@ -467,14 +467,14 @@ test("a lab corrects the name and province of its sample, and the tree shows the
 
 test("an administrator sees the sample of a lab but cannot correct it", async ({ page }) => {
   await logIn(page, admin);
-  await page.goto("/#/mine");
+  await page.goto("/mine");
   await page.getByRole("group", { name: "Danh sách" }).getByText("Mọi mẫu đã nộp").click();
   const row = page.getByRole("row", { name: new RegExp(lab.displayName) });
   await expect(row).toContainText(internalId);
   await expect(row.getByRole("link", { name: "Sửa" })).toHaveCount(0);
 
   // Gõ thẳng địa chỉ của form: quyền được kiểm ở API, và lời từ chối nói rõ lý do.
-  await page.goto(`/#/mine/${internalId}/edit`);
+  await page.goto(`/mine/${internalId}/edit`);
   await page.getByLabel("Tên mẫu").fill("tên do admin đặt");
   await page.getByRole("button", { name: "Lưu thay đổi" }).click();
   await expect(page.getByRole("alert")).toContainText("Chỉ tài khoản đã nộp mẫu mới sửa được nó.");
@@ -505,7 +505,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
 
   await logIn(page, lab);
   const send = async () => {
-    await page.goto("/#/submit");
+    await page.goto("/submit");
     await page.getByLabel("Nhiều mẫu").check();
     await page.getByLabel("File FASTA (nhiều genome)").setInputFiles(fastaFile("lo.fasta", fasta));
     await page.getByLabel("File TSV thông tin mẫu").setInputFiles(fastaFile("lo.tsv", metadata));
@@ -542,7 +542,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/api/submissions/batch")) posted++;
   });
-  await page.goto("/#/submit");
+  await page.goto("/submit");
   await page.getByLabel("Nhiều mẫu").check();
   await page.getByLabel("File FASTA (nhiều genome)").setInputFiles(fastaFile("lo.fasta", fasta));
   await page.getByLabel("File TSV thông tin mẫu").setInputFiles(fastaFile("lo.tsv", metadata));

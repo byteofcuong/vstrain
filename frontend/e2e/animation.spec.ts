@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openTree, SLUG } from "./support";
+import { openTree, TREE } from "./support";
 
 /**
  * Animation theo thời gian (`specs/SPEC-viewer-animation.md`, A1–A4): nút chạy, URL `animate=` như Auspice, thanh
@@ -11,7 +11,7 @@ const shown = async (page: Page) => {
   const text = (await page.getByText(/^Đang hiện /).textContent()) ?? "";
   return Number(/Đang hiện ([\d.]+)/.exec(text)![1].replace(/\./g, ""));
 };
-const query = (page: Page) => new URL(page.url()).hash.split("?")[1] ?? "";
+const query = (page: Page) => new URL(page.url()).search.slice(1);
 
 test("play shows a window of time sliding over the tree, with animate in the link and no dates; pause brings the dates back (A1, A2)", async ({
   page,
@@ -50,7 +50,7 @@ test("play shows a window of time sliding over the tree, with animate in the lin
 
 test("a run that is not looped ends on its own and gives back the range it started from (A1)", async ({ page }) => {
   // Từ 2018 tới hết cây, tốc độ nhanh: lượt chạy chỉ vài chục nhịp.
-  await page.goto(`/#/d/${SLUG}?dmin=2018-01-01`);
+  await page.goto(`${TREE}?dmin=2018-01-01`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   await page.getByRole("group", { name: "Tốc độ chạy" }).getByLabel("Nhanh").check();
   await page.getByRole("button", { name: "Chạy theo thời gian" }).click();
@@ -71,7 +71,7 @@ test("a link with animate starts the run it describes, and the address is not re
       return original(...args);
     };
   });
-  await page.goto(`/#/d/${SLUG}?d=tree,map,frequencies&animate=2000-01-01,2020-01-01,1,1,60000`);
+  await page.goto(`${TREE}?d=tree,map,frequencies&animate=2000-01-01,2020-01-01,1,1,60000`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   await expect(page.getByRole("button", { name: "Dừng" })).toBeVisible();
   await expect(page.getByLabel("Lặp lại")).toBeChecked();

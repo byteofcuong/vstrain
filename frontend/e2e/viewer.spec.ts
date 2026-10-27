@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { detailValue, openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
+import { type ColumnFile, detailValue, openTree, publishedFiles, TREE, vi } from "./support";
 
 /**
  * Test đầu-cuối của viewer trên build DENV1 thật. Giá trị mong đợi được tính trong test từ chính các file
@@ -79,8 +79,46 @@ test("the dataset list links to the tree of a built dataset", async ({ page, req
   const dengue = page.getByRole("region", { name: "Sốt xuất huyết Dengue" });
   await dengue.getByRole("link", { name: data.manifest.dataset.title, exact: true }).click();
 
-  await expect(page).toHaveURL(new RegExp(`#/d/${SLUG}$`));
+  await expect(page).toHaveURL(new RegExp(`${TREE}$`));
   await expect(page.getByRole("img", { name: /Cây phát sinh loài/ })).toBeVisible();
+});
+
+test("the dataset list lays the dengue trees out as serotypes by genes, one line for a pathogen with one tree (D8)", async ({
+  page,
+  request,
+}) => {
+  const { items } = (await (await request.get("/api/datasets?limit=500")).json()) as {
+    items: { slug: string; title: string; pathogen: string; serotype: string; gene: string; currentBuild: unknown }[];
+  };
+  await page.goto("/");
+  const dengue = page.getByRole("region", { name: "Sốt xuất huyết Dengue" });
+  const table = dengue.getByRole("table");
+  await expect(table.locator("thead th")).toHaveText(["Cả bộ gen", "Gen E"]);
+  await expect(table.locator("tbody th")).toHaveText(["Gộp các serotype", "DENV1", "DENV2", "DENV3", "DENV4"]);
+  const built = items.filter((one) => one.pathogen === "dengue" && one.currentBuild).length;
+  await expect(table.locator("tbody td a")).toHaveCount(built);
+
+  // Sởi chỉ có một cây: một dòng, không có bảng.
+  const measles = page.getByRole("region", { name: "Sởi" });
+  await expect(measles.getByRole("table")).toHaveCount(0);
+  await expect(measles.getByRole("link")).toHaveCount(1);
+
+  const denv1E = items.find((one) => one.slug === "dengue-denv1-e");
+  test.skip(!denv1E?.currentBuild, "DENV1 gen E has no tree");
+  await table.getByRole("link", { name: denv1E!.title, exact: true }).click();
+  await expect(page).toHaveURL(/\/dengue\/denv1\/e$/);
+  await expect(page.getByRole("img", { name: /Cây phát sinh loài/ })).toBeVisible();
+});
+
+test("the dataset list fits a phone screen without scrolling sideways (D8)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator(".catalogue__grid").waitFor();
+  const across = await page.evaluate(() => {
+    const root = document.scrollingElement!;
+    return root.scrollWidth - root.clientWidth;
+  });
+  expect(across).toBe(0);
 });
 
 test("the tree shows every tip of the published build (criterion V2)", async ({ page, request }) => {

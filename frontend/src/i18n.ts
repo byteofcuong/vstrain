@@ -33,6 +33,12 @@ const MESSAGES = {
   mapViewList: { vi: "Danh sách", en: "List" },
   entropyPositions: { vi: "Nhập vị trí", en: "Enter positions" },
   catalogueSamples: { vi: "Số mẫu", en: "Samples" },
+  catalogueAllSerotypes: { vi: "Gộp các serotype", en: "All serotypes" },
+  catalogueGenome: { vi: "Cả bộ gen", en: "Whole genome" },
+  catalogueGene: { vi: "Gen {gene}", en: "{gene} gene" },
+  catalogueGeneLegend: { vi: "Gen", en: "Gene" },
+  catalogueTrees: { vi: "{count} cây", en: "{count} trees" },
+  pageNotFound: { vi: "Không có trang này", en: "This page does not exist" },
   catalogueBuilt: { vi: "Dựng ngày", en: "Built" },
   datasets: { vi: "Bộ dữ liệu", en: "Datasets" },
   datasetsIntro: {

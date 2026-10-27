@@ -33,10 +33,12 @@ describe("translate", () => {
   });
 });
 
-describe("parseRoute", () => {
+// Link `#/…` cũ (trước Phase 44): slug vẫn đọc được, thứ gì khác về danh sách. Đường dẫn mới ở `route.test.ts`.
+describe("parseRoute, old addresses", () => {
   it("reads the dataset slug from the fragment of the URL", () => {
-    expect(parseRoute("#/d/dengue-denv1")).toEqual({ page: "dataset", slug: "dengue-denv1", tip: null, query: "" });
-    expect(parseRoute("#/d/synth-35000")).toEqual({ page: "dataset", slug: "synth-35000", tip: null, query: "" });
+    const tree = (slug: string) => ({ page: "dataset", by: { slug }, tip: null, query: "" });
+    expect(parseRoute("/", "", "#/d/dengue-denv1")).toEqual(tree("dengue-denv1"));
+    expect(parseRoute("/", "", "#/d/synth-35000")).toEqual(tree("synth-35000"));
   });
 
   it.each([
@@ -53,6 +55,6 @@ describe("parseRoute", () => {
     "#/x/denv1",
     `#/d/${"a".repeat(101)}`,
   ])("shows the dataset list for %j", (hash) => {
-    expect(parseRoute(hash)).toEqual({ page: "list" });
+    expect(parseRoute("/", "", hash)).toEqual({ page: "list" });
   });
 });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openTree, publishedFiles, SLUG } from "./support";
+import { openTree, publishedFiles, TREE } from "./support";
 
 /**
  * Kịch bản "theo dõi đột biến" của viewer (`specs/SPEC-viewer-du-nhap-dot-bien.md`, D2, D3): panel đa dạng theo vị
@@ -87,7 +87,7 @@ test("genotype colour, the zoomed positions and an allele filter travel in a lin
   const inside = rows.filter(([at]) => at >= from && at <= to).length;
   const [allele] = [...alleleCounts(tree, mutations, "E", position)].sort((a, b) => a[1] - b[1])[0];
 
-  await page.goto(`/#/d/${SLUG}?c=gt-E_${position}&d=tree,entropy&gmin=${from}&gmax=${to}`);
+  await page.goto(`${TREE}?c=gt-E_${position}&d=tree,entropy&gmin=${from}&gmax=${to}`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await expect(page.getByLabel("Tô màu theo")).toHaveValue(`gt-E_${position}`);
@@ -120,7 +120,7 @@ test("genotype colour, the zoomed positions and an allele filter travel in a lin
 test("a genotype colour for a gene or position the tree does not have falls back to the default colouring", async ({
   page,
 }) => {
-  await page.goto(`/#/d/${SLUG}?c=gt-E_999999`);
+  await page.goto(`${TREE}?c=gt-E_999999`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue("clade");
   await expect(page).not.toHaveURL(/gt-E_999999/);
@@ -161,7 +161,7 @@ test("the diversity panel counts again over the samples on show once a filter se
   const entropy = await read<EntropyFile>("entropy.json");
   const [position] = [...entropy.genes.E].sort((a, b) => b[2] - a[2])[0];
 
-  await page.goto(`/#/d/${SLUG}?d=tree,entropy`);
+  await page.goto(`${TREE}?d=tree,entropy`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await panel.getByRole("tab", { name: "Số sự kiện" }).click();
@@ -188,7 +188,7 @@ test("the diversity panel has a gene track and a navigation track: drag to zoom,
   const read = await publishedFiles(request);
   const entropy = await read<EntropyFile>("entropy.json");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`/#/d/${SLUG}?d=tree,entropy`);
+  await page.goto(`${TREE}?d=tree,entropy`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await panel.getByLabel("Gen", { exact: true }).selectOption("nuc");
@@ -230,7 +230,7 @@ test("a click on a bar colours by the genotype there and shift + click adds a se
   const entropy = await read<EntropyFile>("entropy.json");
   const [first, second] = [...entropy.genes.E].sort((a, b) => b[1] - a[1]).map(([position]) => position);
 
-  await page.goto(`/#/d/${SLUG}?d=tree,entropy`);
+  await page.goto(`${TREE}?d=tree,entropy`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   const panel = page.getByRole("region", { name: "Đa dạng theo vị trí" });
   await panel.locator(`rect[data-position="${first}"]`).click();
@@ -243,6 +243,6 @@ test("a click on a bar colours by the genotype there and shift + click adds a se
 
   // Mở lại link: vẫn đúng hai vị trí.
   await page.goto("about:blank");
-  await page.goto(`/#/d/${SLUG}?d=tree,entropy&c=${both.replace(",", "%2C")}`);
+  await page.goto(`${TREE}?d=tree,entropy&c=${both.replace(",", "%2C")}`);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue(both);
 });

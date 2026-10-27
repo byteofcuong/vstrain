@@ -29,6 +29,34 @@ test("the page comes with security headers and is checked again on every visit",
   expect(headers["server"]).toBe("nginx");
 });
 
+test("every page of the app is served as the page, with its headers (D7)", async ({ request }) => {
+  const page = await (await request.get("/")).text();
+  for (const path of [
+    "/login",
+    "/submit",
+    "/mine",
+    "/mine/S0059552/edit",
+    "/account",
+    "/admin/jobs",
+    "/admin/users",
+    "/dengue",
+    "/dengue/denv1",
+    "/dengue/denv1/genome",
+    "/dengue/denv1/e/",
+    "/measles/global/n450",
+    "/sars-cov-2/vietnam/genome",
+    "/dengue/denv1/genome/t/S0059552",
+    // Có dạng của một cây mà không có cây đó: nginx không biết danh sách dataset, trang tự báo không có.
+    "/khong-co",
+  ]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(await response.text(), path).toBe(page);
+    expect(response.headers()["cache-control"], path).toBe("no-cache");
+    expect(response.headers()["x-content-type-options"], path).toBe("nosniff");
+  }
+});
+
 test("the script of the page is compressed and kept by the browser for good", async ({ request }) => {
   const html = await (await request.get("/")).text();
   const script = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
@@ -86,8 +114,14 @@ test("nothing but the page, its assets, published files and the API can be fetch
     "/assets/",
     "/assets/khong-co.js",
     "/index.html",
-    "/khong-co",
     "/.env",
+    "/khong-co.php",
+    "/Dengue/denv1/genome",
+    "/dengue/denv1/genome/extra",
+    "/login/extra",
+    "/admin",
+    "/admin/khong-co",
+    "/assets",
   ]) {
     const response = await request.get(path);
     expect(response.status(), path).toBe(404);

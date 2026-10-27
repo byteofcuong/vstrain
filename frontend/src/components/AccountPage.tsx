@@ -5,6 +5,7 @@ import { ApiError, changePassword } from "../api";
 import type { MessageKey } from "../i18n";
 import { useAuth } from "../state/auth";
 import { useT } from "../state/store";
+import { Link } from "./Link";
 
 type Problems = Partial<Record<ChangeField, MessageKey>>;
 type Notice = { tone: "good" | "bad"; key: MessageKey };
@@ -28,7 +29,7 @@ export function AccountPage() {
       <main className="page">
         <h1>{t("account")}</h1>
         <p>
-          {t("adminNeedsLogin")} <a href="#/login">{t("logIn")}</a>
+          {t("adminNeedsLogin")} <Link to="/login">{t("logIn")}</Link>
         </p>
       </main>
     );

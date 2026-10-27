@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { detailValue, openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
+import { type ColumnFile, detailValue, openTree, publishedFiles, TREE, vi } from "./support";
 
 /**
  * Cây hiển thị và thao tác như Auspice (`specs/SPEC-viewer-hien-thi-auspice.md`, A5, A7–A10), trên build DENV1 thật.
@@ -268,7 +268,7 @@ test("on a narrow screen the details start below the tree buttons, which stay us
   await page.setViewportSize({ width: 390, height: 844 });
   await openTree(page);
   const name = await page.evaluate(() => window.__vietstrain!.tipName(0));
-  await page.goto(`/#/d/${SLUG}?s=${encodeURIComponent(name)}`);
+  await page.goto(`${TREE}?s=${encodeURIComponent(name)}`);
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   const bar = (await page.locator(".tree__bar").boundingBox())!;

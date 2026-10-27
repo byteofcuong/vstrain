@@ -45,7 +45,7 @@ test.afterAll(() => {
 });
 
 async function logIn(page: Page, account: Account): Promise<void> {
-  await page.goto("/#/login");
+  await page.goto("/login");
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Mật khẩu").fill(account.password);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
@@ -57,14 +57,14 @@ const notice = (page: Page) => page.getByRole("status");
 const filter = (page: Page, label: string) => page.locator(".choice label").filter({ hasText: label });
 
 test("the administration pages turn away a guest and a lab account", async ({ page }) => {
-  await page.goto("/#/admin/jobs");
+  await page.goto("/admin/jobs");
   await expect(page.getByRole("main")).toContainText("Trang này cần đăng nhập.");
   await expect(page.getByRole("link", { name: "Quản trị" })).toHaveCount(0);
 
   await logIn(page, lab);
   await expect(page.getByRole("link", { name: "Quản trị" })).toHaveCount(0);
   for (const section of ["jobs", "datasets", "places", "users"]) {
-    await page.goto(`/#/admin/${section}`);
+    await page.goto(`/admin/${section}`);
     await expect(page.getByRole("main")).toContainText("Trang này chỉ dành cho quản trị viên.");
     await expect(page.locator("table")).toHaveCount(0);
   }
@@ -105,7 +105,7 @@ test("an administrator gives a dataset a build schedule, and it is still there a
 
 test("an administrator asks for a build, sees it fail, reads why, and runs it again", async ({ page }) => {
   await logIn(page, admin);
-  await page.goto("/#/admin/datasets");
+  await page.goto("/admin/datasets");
 
   await page.getByRole("button", { name: `Dựng ngay: ${dataset.title}` }).click();
 
@@ -150,7 +150,7 @@ test("an administrator is told that a dataset the workflow has no target for can
   const unbuildable = createUnbuildableDataset();
   try {
     await logIn(page, admin);
-    await page.goto("/#/admin/datasets");
+    await page.goto("/admin/datasets");
 
     await page.getByRole("button", { name: `Dựng ngay: ${unbuildable.title}` }).click();
 
@@ -164,7 +164,7 @@ test("an administrator is told that a dataset the workflow has no target for can
 test("an administrator maps an unknown spelling to a province, and takes it back", async ({ page }) => {
   expect(placeOf(place)).toEqual({ status: "unresolved", unit: null });
   await logIn(page, admin);
-  await page.goto("/#/admin/places");
+  await page.goto("/admin/places");
   const row = page.locator(`tr[data-place="${place.key}"]`);
   await expect(row).toContainText(place.text);
   const assign = page.getByRole("button", { name: `Gán: ${place.text}` });
@@ -197,12 +197,12 @@ test("an administrator cancels a build while it runs; the tools stop and the wor
   // Một lần dựng cây thật trên vài trăm mẫu: bước `workflow` chạy workflow của Nextstrain trong vài phút.
   test.setTimeout(240_000);
   await logIn(page, admin);
-  await page.goto("/#/admin/datasets");
+  await page.goto("/admin/datasets");
   await page.getByRole("button", { name: `Dựng ngay: ${small.title}` }).click();
   await expect(notice(page)).toContainText("Đã xếp việc dựng cây");
   const [first] = buildJobs(small);
 
-  await page.goto("/#/admin/jobs");
+  await page.goto("/admin/jobs");
   const row = jobRow(page, first.id);
   await row.getByRole("button", { name: `Chi tiết công việc ${first.id}` }).click();
   const details = page.locator(".job");

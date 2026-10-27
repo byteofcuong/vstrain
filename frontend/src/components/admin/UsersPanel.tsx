@@ -14,6 +14,7 @@ import {
 import type { MessageKey } from "../../i18n";
 import { useAuth } from "../../state/auth";
 import { useT, useUi } from "../../state/store";
+import { Link } from "../Link";
 
 type Loaded = { state: "loading" } | { state: "ready"; accounts: Account[] } | { state: "error" };
 type Notice = { tone: "bad"; key: MessageKey } | { tone: "good"; key: MessageKey; email: string };
@@ -198,7 +199,7 @@ export function UsersPanel() {
                   <td>
                     {/* Tài khoản của chính mình: không tự khoá được, và mật khẩu đổi ở trang Tài khoản. */}
                     {mine ? (
-                      <a href="#/account">{t("changePassword")}</a>
+                      <Link to="/account">{t("changePassword")}</Link>
                     ) : resetting === account.id ? (
                       <form className="inline-form" onSubmit={(event) => void reset(event, account)}>
                         <label htmlFor={ids.reset}>{t("newPasswordFor", { email: account.email })}</label>

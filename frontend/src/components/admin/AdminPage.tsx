@@ -6,6 +6,7 @@ import { DatasetsPanel } from "./DatasetsPanel";
 import { JobsPanel } from "./JobsPanel";
 import { PlacesPanel } from "./PlacesPanel";
 import { UsersPanel } from "./UsersPanel";
+import { Link } from "../Link";
 
 const SECTIONS: [AdminSection, MessageKey][] = [
   ["jobs", "adminJobs"],
@@ -29,7 +30,7 @@ export function AdminPage({ section }: { section: AdminSection }) {
       <main className="page">
         <h1>{t("admin")}</h1>
         <p>
-          {t("adminNeedsLogin")} <a href="#/login">{t("logIn")}</a>
+          {t("adminNeedsLogin")} <Link to="/login">{t("logIn")}</Link>
         </p>
       </main>
     );
@@ -47,9 +48,9 @@ export function AdminPage({ section }: { section: AdminSection }) {
     <main className="page page--wide">
       <nav className="tabs" aria-label={t("admin")}>
         {SECTIONS.map(([key, label]) => (
-          <a key={key} href={`#/admin/${key}`} aria-current={section === key ? "page" : undefined}>
+          <Link key={key} to={`/admin/${key}`} aria-current={section === key ? "page" : undefined}>
             {t(label)}
-          </a>
+          </Link>
         ))}
       </nav>
       {section === "jobs" && <JobsPanel />}

@@ -2,6 +2,8 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 /** Dataset mà các test đầu-cuối mở: build DENV1 thật. */
 export const SLUG = "dengue-denv1";
+/** Đường dẫn của dataset đó (`specs/SPEC-duong-dan.md`): mầm bệnh, serotype, gen. */
+export const TREE = "/dengue/denv1/genome";
 
 /** `col.<key>.json` của bản publish: cột mã hoá từ điển; cột theo node có một mã cho mỗi node. */
 export interface ColumnFile {
@@ -22,7 +24,7 @@ export async function publishedFiles(request: APIRequestContext): Promise<<T>(na
 
 /** Mở trang của dataset và chờ tới khi cây đã vẽ khung hình đầu. */
 export async function openTree(page: Page): Promise<void> {
-  await page.goto(`/#/d/${SLUG}`);
+  await page.goto(TREE);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
 }
 

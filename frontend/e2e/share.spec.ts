@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openTree, publishedFiles, SLUG, vi, type ColumnFile } from "./support";
+import { type ColumnFile, openTree, publishedFiles, TREE, vi } from "./support";
 
 /**
  * Kịch bản "chia sẻ" của viewer (`specs/SPEC-viewer-chia-se.md`): trạng thái xem nằm trên URL; mở link ở trang khác
@@ -72,7 +72,7 @@ test("a copied link opens the same view in another page", async ({ page, context
   await expect(page.getByText("Đã chép liên kết")).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toBe(page.url());
-  const query = new URL(link).hash.split("?")[1];
+  const query = new URL(link).search.slice(1);
   expect(query).toContain("c=country");
   expect(query).toContain(`f_clade=${genotypes.map(encodeURIComponent).join(",")}`);
   expect(query).toContain("dmin=2005-01-01");
@@ -118,7 +118,7 @@ test("a copied link opens the same view in another page", async ({ page, context
 
 test("a link with broken or unknown parts still opens, ignoring just those parts", async ({ page }) => {
   await page.goto(
-    `/#/d/${SLUG}?c=nope&f_country=Atlantis&f_nope=x&dmin=2015-99-01&l=globe&m=clock&branchLabel=all` +
+    `${TREE}?c=nope&f_country=Atlantis&f_nope=x&dmin=2015-99-01&l=globe&m=clock&branchLabel=all` +
       "&label=clade:none&s=S9999999999&area=planet:x&tl=nope&zzz=1&d=tree,map",
   );
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
@@ -128,11 +128,11 @@ test("a link with broken or unknown parts still opens, ignoring just those parts
   await expect(page.getByRole("group", { name: "Bố cục" }).getByLabel("Chữ nhật")).toBeChecked();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // Không còn gì khác mặc định, nên địa chỉ được ghi lại không còn tham số nào.
-  await expect.poll(() => new URL(page.url()).hash).toBe(`#/d/${SLUG}`);
+  await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).search).toBe(TREE);
 });
 
 test("a plain link to the dataset keeps the default view and adds nothing to the address", async ({ page }) => {
   await openTree(page);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue("clade");
-  await expect.poll(() => new URL(page.url()).hash).toBe(`#/d/${SLUG}`);
+  await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).search).toBe(TREE);
 });

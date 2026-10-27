@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { SLUG } from "./support";
+import { TREE } from "./support";
 
 /**
  * Giao diện gọn (`specs/SPEC-viewer-giao-dien.md`, G1–G4): mọi panel nằm trọn trong khung của nó, chữ giải thích chỉ
@@ -8,7 +8,7 @@ import { SLUG } from "./support";
  */
 
 async function openAll(page: Page): Promise<void> {
-  await page.goto(`/#/d/${SLUG}?d=tree,map,frequencies,entropy`);
+  await page.goto(`${TREE}?d=tree,map,frequencies,entropy`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   await expect(page.locator(".map__svg")).toBeVisible();
   await expect(page.locator("text.frequencies__stream-label").first()).toBeVisible();
@@ -50,7 +50,7 @@ test("the map shrinks with its column when the charts open below it or the windo
 }) => {
   // Hình đã có cỡ rồi khung mới co lại: khung phải co theo (`min-height: 0`), không bị hình giữ cao.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/#/d/${SLUG}?d=tree,map`);
+  await page.goto(`${TREE}?d=tree,map`);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
   await expect(page.locator(".map__svg")).toBeVisible();
   const tall = (await page.locator(".map__svg").boundingBox())!.height;

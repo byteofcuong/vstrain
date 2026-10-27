@@ -7,22 +7,44 @@ import { AccountPage } from "./components/AccountPage";
 import { EditSamplePage } from "./components/EditSamplePage";
 import { MySamplesPage } from "./components/MySamplesPage";
 import { SubmitPage } from "./components/SubmitPage";
+import { Link } from "./components/Link";
 import type { Lang } from "./i18n";
-import { parseRoute } from "./route";
+import { legacyPath, NAVIGATE_EVENT, parseRoute, type Route } from "./route";
 import { useAuth } from "./state/auth";
 import { useT, useUi } from "./state/store";
 
 // Ba trang quản trị chỉ vài người dùng tới: mã của chúng được tải riêng, người xem cây không phải tải.
 const AdminPage = lazy(() => import("./components/admin/AdminPage").then((module) => ({ default: module.AdminPage })));
 
-function useRoute() {
-  const [hash, setHash] = useState(() => window.location.hash);
+const here = () => parseRoute(window.location.pathname, window.location.search, window.location.hash);
+
+/**
+ * Trang hiện tại, đọc lại mỗi khi địa chỉ đổi: Back, Forward (`popstate`) hay một link trong ứng dụng
+ * (`NAVIGATE_EVENT`). Link `#/…` cũ của một trang thường được thay ngay bằng đường dẫn mới; link cũ của một cây do
+ * trang cây thay, khi đã biết cây đó.
+ */
+function useRoute(): Route {
+  const [route, setRoute] = useState(() => {
+    const moved = legacyPath(window.location.hash);
+    if (moved) window.history.replaceState(window.history.state, "", moved);
+    return here();
+  });
   useEffect(() => {
-    const onChange = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
+    const onChange = () => setRoute(here());
+    window.addEventListener("popstate", onChange);
+    window.addEventListener(NAVIGATE_EVENT, onChange);
+    return () => {
+      window.removeEventListener("popstate", onChange);
+      window.removeEventListener(NAVIGATE_EVENT, onChange);
+    };
   }, []);
-  return parseRoute(hash);
+  return route;
+}
+
+/** Khoá của trang cây: đổi cây, tip hay trạng thái xem qua một lần chuyển trang thì mở lại trang. */
+function datasetKey(route: Extract<Route, { page: "dataset" }>): string {
+  const by = "slug" in route.by ? `#${route.by.slug}` : route.by.segments.join("/");
+  return `${by}/${route.tip ?? ""}?${route.query}`;
 }
 
 const LANGUAGES: [Lang, string, string][] = [
@@ -52,40 +74,40 @@ export function App() {
   return (
     <div className={route.page === "dataset" ? "app app--workspace" : "app"}>
       <header className="masthead">
-        <a className="masthead__name" href="#/">
+        <Link className="masthead__name" to="/">
           {t("appName")}
-        </a>
+        </Link>
         {/* Đường dẫn về danh sách: tên dataset đang xem đã có ở đầu thanh bên, không lặp lại ở đây. */}
-        <a className="masthead__back" href="#/" aria-current={route.page === "list" ? "page" : undefined}>
+        <Link className="masthead__back" to="/" aria-current={route.page === "list" ? "page" : undefined}>
           {t("datasets")}
-        </a>
+        </Link>
         <div className="masthead__end">
           {/* Chưa biết ai đang dùng (đang hỏi server) thì chưa hiện gì, để nút không nhấp nháy lúc mở trang. */}
           {user === null && route.page !== "login" && (
-            <a className="masthead__account" href="#/login">
+            <Link className="masthead__account" to="/login">
               {t("logIn")}
-            </a>
+            </Link>
           )}
           {user && (
             <nav className="masthead__nav" aria-label={t("submitSample")}>
-              <a href="#/submit" aria-current={route.page === "submit" ? "page" : undefined}>
+              <Link to="/submit" aria-current={route.page === "submit" ? "page" : undefined}>
                 {t("submitSample")}
-              </a>
-              <a href="#/mine" aria-current={route.page === "mine" ? "page" : undefined}>
+              </Link>
+              <Link to="/mine" aria-current={route.page === "mine" ? "page" : undefined}>
                 {t("mySamples")}
-              </a>
+              </Link>
               {user.role === "admin" && (
-                <a href="#/admin/jobs" aria-current={route.page === "admin" ? "page" : undefined}>
+                <Link to="/admin/jobs" aria-current={route.page === "admin" ? "page" : undefined}>
                   {t("admin")}
-                </a>
+                </Link>
               )}
             </nav>
           )}
           {user && (
             <span className="masthead__account">
-              <a href="#/account" aria-current={route.page === "account" ? "page" : undefined}>
+              <Link to="/account" aria-current={route.page === "account" ? "page" : undefined}>
                 {user.displayName}
-              </a>
+              </Link>
               {/* Đăng xuất không thành thì phiên còn sống ở server: tên vẫn hiện, để không ai tưởng mình đã ra. */}
               <button type="button" onClick={() => void logOut().catch((error: unknown) => console.error(error))}>
                 {t("logOut")}
@@ -110,7 +132,7 @@ export function App() {
         </div>
       </header>
       {route.page === "dataset" && (
-        <DatasetView key={`${route.slug}?${route.query}`} slug={route.slug} tip={route.tip} query={route.query} />
+        <DatasetView key={datasetKey(route)} by={route.by} tip={route.tip} query={route.query} />
       )}
       {route.page === "login" && <LoginPage />}
       {route.page === "submit" && <SubmitPage />}
@@ -123,6 +145,12 @@ export function App() {
         </Suspense>
       )}
       {route.page === "list" && <DatasetList />}
+      {route.page === "notFound" && (
+        <main className="message">
+          <p>{t("pageNotFound")}</p>
+          <Link to="/">{t("datasets")}</Link>
+        </main>
+      )}
     </div>
   );
 }

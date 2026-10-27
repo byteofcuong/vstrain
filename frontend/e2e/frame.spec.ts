@@ -132,27 +132,42 @@ test("the side panel folds away, stays folded after a reload, and opens again", 
   await expect(page.locator(".sidebar")).toBeVisible();
 });
 
-test("another dataset opens from the viewer, keeping the coloring when it has that column", async ({
+test("another tree opens from the viewer by serotype and gene, keeping the coloring (D9)", async ({
   page,
   request,
 }) => {
   const datasets = (await (await request.get("/api/datasets?limit=500")).json()).items as {
     slug: string;
+    pathogen: string;
+    serotype: string;
+    gene: string;
     currentBuild: unknown;
     pathogenName: { vi: string };
   }[];
-  const other = datasets.find((one) => one.slug !== SLUG && one.currentBuild);
-  test.skip(!other, "only one dataset has a tree");
+  const built = (pathogen: string, serotype: string, gene: string) =>
+    datasets.some(
+      (one) => one.pathogen === pathogen && one.serotype === serotype && one.gene === gene && one.currentBuild,
+    );
+  test.skip(!built("dengue", "denv1", "E") || !built("dengue", "denv2", "E"), "the E trees are not built");
   await openTree(page);
-  // Mỗi mầm bệnh một nhóm trong danh sách chọn.
+  // Mỗi mầm bệnh một nhóm trong ô chọn; mỗi lựa chọn là một serotype (hay một cây, khi mầm bệnh chỉ có một).
   const groups = [...new Set(datasets.map((one) => one.pathogenName.vi))];
-  await expect(page.getByLabel("Bộ dữ liệu").locator("optgroup")).toHaveCount(groups.length);
-  await expect(page.getByLabel("Bộ dữ liệu").locator("optgroup").first()).toHaveAttribute("label", groups[0]);
+  const picker = page.getByLabel("Bộ dữ liệu");
+  await expect(picker.locator("optgroup")).toHaveCount(groups.length);
+  await expect(picker.locator("optgroup").first()).toHaveAttribute("label", groups[0]);
+  await expect(picker).toHaveValue("dengue/denv1");
   await page.getByLabel("Tô màu theo").selectOption("country");
 
-  await page.getByLabel("Bộ dữ liệu").selectOption(other!.slug);
-  await page.waitForURL(new RegExp(`#/d/${other!.slug}`));
+  const gene = page.getByRole("group", { name: "Gen", exact: true });
+  await gene.getByText("Gen E", { exact: true }).click();
+  await page.waitForURL(/\/dengue\/denv1\/e\?c=country$/);
   await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
-  await expect(page.getByLabel("Bộ dữ liệu")).toHaveValue(other!.slug);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue("country");
+
+  // Đổi serotype thì giữ gen đang xem.
+  await picker.selectOption("dengue/denv2");
+  await page.waitForURL(/\/dengue\/denv2\/e\?c=country$/);
+  await page.waitForFunction(() => (window.__vietstrain?.frames ?? 0) > 0 && window.__vietstrain!.stats !== null);
+  await expect(picker).toHaveValue("dengue/denv2");
+  await expect(gene.getByLabel("Gen E", { exact: true })).toBeChecked();
 });

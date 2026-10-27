@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openTree, publishedFiles, SLUG, vi } from "./support";
+import { openTree, publishedFiles, TREE, vi } from "./support";
 
 /**
  * Bố cục clock (`specs/SPEC-viewer-clock.md`, K1–K5) trên build DENV1 thật: ngày theo trục ngang, độ phân kỳ theo
@@ -15,7 +15,7 @@ interface TreeFile {
   descendants: number[];
 }
 
-const query = (page: Page) => new URL(page.url()).hash.split("?")[1] ?? "";
+const query = (page: Page) => new URL(page.url()).search.slice(1);
 
 /** Độ dốc của hồi quy qua gốc trên các tip được giữ, tính độc lập với mã của trang. */
 function slopeOf(tree: TreeFile, kept: (tip: number) => boolean): number {
@@ -33,7 +33,7 @@ function slopeOf(tree: TreeFile, kept: (tip: number) => boolean): number {
 
 async function openClock(page: Page, extra = ""): Promise<void> {
   await page.goto("about:blank");
-  await page.goto(`/#/d/${SLUG}?l=clock${extra}`);
+  await page.goto(`${TREE}?l=clock${extra}`);
   await page.waitForFunction(
     () =>
       window.__vietstrain?.layout === "clock" && window.__vietstrain.frames > 0 && window.__vietstrain.stats !== null,

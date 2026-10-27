@@ -7,6 +7,8 @@ import { useT } from "../state/store";
 import { useSubmissions } from "../state/submissions";
 import { canCorrect, correctionMessage, problemMessage, typedDate } from "../submit/form";
 import { METADATA_FIELDS, SampleFields, missingFields, useSampleFields, type MetadataField } from "./SampleFields";
+import { Link } from "./Link";
+import { navigate } from "../route";
 
 type Problems = Partial<Record<MetadataField, MessageKey>>;
 type Loaded =
@@ -55,7 +57,7 @@ export function EditSamplePage({ internalId }: { internalId: string }) {
 
   const back = (
     <p>
-      <a href="#/mine">{t("backToMySamples")}</a>
+      <Link to="/mine">{t("backToMySamples")}</Link>
     </p>
   );
   return (
@@ -63,7 +65,7 @@ export function EditSamplePage({ internalId }: { internalId: string }) {
       <h1>{t("editSample")}</h1>
       {user === null && (
         <p>
-          {t("submitNeedsLogin")} <a href="#/login">{t("logIn")}</a>
+          {t("submitNeedsLogin")} <Link to="/login">{t("logIn")}</Link>
         </p>
       )}
       {user !== null && loaded.state === "loading" && <p className="hint">{t("loading")}</p>}
@@ -129,7 +131,7 @@ function EditForm({ submission }: { submission: Submission }) {
         host: fields.host || null,
       });
       setJustCorrected(saved.displayName);
-      window.location.hash = "#/mine";
+      navigate("/mine");
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) {
         const fromServer: Problems = {};
@@ -160,7 +162,7 @@ function EditForm({ submission }: { submission: Submission }) {
         <button type="submit" className="button button--primary" disabled={saving}>
           {t(saving ? "savingChanges" : "saveChanges")}
         </button>{" "}
-        <a href="#/mine">{t("backToMySamples")}</a>
+        <Link to="/mine">{t("backToMySamples")}</Link>
       </form>
     </>
   );
