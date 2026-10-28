@@ -64,6 +64,7 @@ export interface HeavyParts {
   paint: EncodedPaint;
   branchLabels: Scene["branchLabels"];
   tipLabels: Scene["tipLabels"];
+  emphasisTips: Scene["emphasisTips"];
   provisionalPositions: ProvisionalPositions;
   provisionalVisible: Uint8Array;
 }
@@ -137,6 +138,7 @@ export class SceneSender {
     if (this.changed("paint", scene.paint)) heavy.paint = encodePaint(scene.paint);
     if (this.changed("branchLabels", scene.branchLabels)) heavy.branchLabels = scene.branchLabels;
     if (this.changed("tipLabels", scene.tipLabels)) heavy.tipLabels = scene.tipLabels;
+    if (this.changed("emphasisTips", scene.emphasisTips)) heavy.emphasisTips = scene.emphasisTips;
     if (layer) {
       if (this.changed("provisionalPositions", layer.positions)) heavy.provisionalPositions = layer.positions;
       if (this.changed("provisionalVisible", layer.visible)) heavy.provisionalVisible = layer.visible;
@@ -203,6 +205,7 @@ export class SceneReceiver {
       branchLabelKind: light.branchLabelKind,
       tipLabels,
       emphasisCode: light.emphasisCode,
+      emphasisTips: heavy.emphasisTips ?? null,
       clock: light.clock,
     };
     const { provisionalPositions, provisionalVisible } = heavy;

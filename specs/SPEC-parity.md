@@ -148,7 +148,7 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 
 | Chức năng của Auspice | Viewer | Ghi chú |
 |---|---|---|
-| Bản đồ vẽ mỗi nơi chốn là một biểu đồ tròn chia theo màu đang tô (`mapHelpers.js`, `pieChart`), cỡ theo số mẫu, trên bản đồ thế giới; chọn cấp `country`/`region` (`r=`) | bản đồ tô màu theo **số mẫu** của từng miền, vùng, tỉnh Việt Nam; không có bản đồ thế giới | khác thiết kế lớn nhất: bản đồ không cho thấy kiểu gen nào ở đâu, phải lọc rồi đọc legend |
+| Bản đồ vẽ mỗi nơi chốn là một biểu đồ tròn chia theo màu đang tô (`mapHelpers.js`, `pieChart`), cỡ theo số mẫu, trên bản đồ thế giới; chọn cấp `country`/`region` (`r=`) | **làm ở P47** (`SPEC-viewer-ban-do-tron.md`): biểu đồ tròn theo màu đang tô trên từng miền, vùng, tỉnh Việt Nam, cùng công thức cỡ, cùng lát xám, hình tròn màu trung bình khi tô theo ngày, rê thì tip to lên; chế độ "Mật độ" giữ bản đồ cũ (`mapStyle=density`). Vẫn không có bản đồ thế giới | mẫu bối cảnh ngoài Việt Nam không có trên bản đồ |
 | "Focus on selected" (`focus=selected`) | không | |
 | "Explode tree by" | không | |
 | "Show all labels" cho nhãn nhánh (`showBranchLabels=all`) | không (luôn ẩn bớt nhãn đè nhau, P31) | |

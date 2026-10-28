@@ -7,7 +7,14 @@ import { countsAsDrawn, WorkerRenderer, type DrawnReport } from "./renderer";
 import type { RenderReply } from "./renderProtocol";
 
 const tree = parseTree(smallTree());
-const STATS = { tipsVisible: 5, tipsDrawn: 5, branchesDrawn: 10, branchMilliseconds: 1, tipMilliseconds: 1 };
+const STATS = {
+  tipsVisible: 5,
+  tipsDrawn: 5,
+  branchesDrawn: 10,
+  branchMilliseconds: 1,
+  tipMilliseconds: 1,
+  tipsEmphasized: 0,
+};
 
 function setup() {
   const posted: { type: string; sequence?: number; id?: number }[] = [];

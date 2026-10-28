@@ -26,6 +26,8 @@ export interface ViewState {
   showBranches: boolean;
   showRegression: boolean;
   mapOpen: boolean;
+  /** Bản đồ biểu đồ tròn theo màu đang tô (như Auspice, mặc định) hay tô theo số mẫu (`mapStyle=density`; Phase 47). */
+  mapStyle: MapStyle;
   frequenciesOpen: boolean;
   /** Panel entropy (`d=…,entropy`). */
   entropyOpen: boolean;
@@ -39,6 +41,8 @@ export interface ViewState {
   /** Animation đang chạy (tham số `animate` của Auspice, Phase 40); khi đó URL không ghi `dmin`, `dmax`. */
   animate: AnimateState | null;
 }
+
+export type MapStyle = "pie" | "density";
 
 export interface AnimateState {
   /** Điểm đầu và điểm cuối của lượt, dạng YYYY-MM-DD. */
@@ -69,6 +73,7 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   showBranches: true,
   showRegression: true,
   mapOpen: true,
+  mapStyle: "pie",
   frequenciesOpen: false,
   entropyOpen: false,
   entropyZoom: null,
@@ -94,6 +99,7 @@ const LAYOUTS: Record<string, Layout> = { rect: "rect", radial: "radial", clock:
 const SHOW_HIDE: Record<string, boolean> = { show: true, hide: false };
 const AXES: Record<string, Axis> = { num_date: "time", div: "div" };
 const BRANCH_LABELS: readonly BranchLabel[] = ["clade", "aa", "none"];
+const MAP_STYLES: readonly MapStyle[] = ["pie", "density"];
 
 const encode = encodeURIComponent;
 
@@ -126,6 +132,7 @@ export function viewQuery(state: ViewState, defaultColor: string | null): string
   if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
   if (state.tipLabel !== DEFAULT_VIEW.tipLabel) parts.push(`tl=${encode(state.tipLabel)}`);
   if (state.showConfidence) parts.push("ci");
+  if (state.mapStyle !== DEFAULT_VIEW.mapStyle) parts.push(`mapStyle=${state.mapStyle}`);
   if (
     state.mapOpen !== DEFAULT_VIEW.mapOpen ||
     state.frequenciesOpen !== DEFAULT_VIEW.frequenciesOpen ||
@@ -213,6 +220,9 @@ export function parseViewQuery(query: string): ViewRequest {
         break;
       case "regression":
         if (Object.hasOwn(SHOW_HIDE, raw)) request.showRegression = SHOW_HIDE[raw];
+        break;
+      case "mapStyle":
+        if (MAP_STYLES.includes(raw as MapStyle)) request.mapStyle = raw as MapStyle;
         break;
       case "branchLabel":
         if (BRANCH_LABELS.includes(raw as BranchLabel)) request.branchLabel = raw as BranchLabel;

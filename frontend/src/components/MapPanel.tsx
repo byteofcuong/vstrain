@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 
 import { formatNumber } from "../i18n";
 import type { MapState } from "../map/load";
@@ -11,9 +11,11 @@ import {
   placeTips,
   type OpeningLevel,
 } from "../map/placement";
+import { makePies, pieRadius, slicePath, type Pie } from "../map/pies";
 import { colorOf, EMPTY_COLOR, SCALE, scaleLabels } from "../map/scale";
 import type { MapData, MapLevel } from "../map/types";
 import { useT, useUi, type MapGrain, type ProvinceSet } from "../state/store";
+import type { MapStyle } from "../state/view";
 import type { Column } from "../tree/columns";
 import { Choice } from "./Choice";
 import { InfoTip } from "./InfoTip";
@@ -34,7 +36,29 @@ interface Props {
   tipVisible: Uint8Array;
   /** Tip tạm đang được hiện trên cây (công tắc bật): mã tỉnh, mã vùng, và tip nào qua bộ lọc; `null` khi không có. */
   provisional: ProvisionalPlaces | null;
+  /** Cách tô đang dùng, cho biểu đồ tròn (Phase 47); `null` khi không tô màu: bản đồ tô theo số mẫu. */
+  coloring: MapColoring | null;
+  /** Số node của cây: bán kính của biểu đồ tròn tính theo nó, như Auspice. */
+  nodeCount: number;
 }
+
+/** Màu của từng tip theo cách tô đang dùng (như `FrequencyCategories`), cộng phần riêng của bản đồ. */
+export interface MapColoring {
+  tipCodes: Int32Array;
+  order: readonly number[];
+  label(code: number): string;
+  color(code: number): string;
+  /** Mã của từng tip tạm (cùng thứ tự với `ProvisionalPlaces`), -1 là không có giá trị. */
+  provisionalCodes: Int32Array | null;
+  /** Cách tô liên tục (ngày): màu của từng tip và từng tip tạm; `null` là biểu đồ tròn. */
+  continuous: { tipColor(tip: number): string; extraColor(index: number): string } | null;
+}
+
+const FULL_TURN = 2 * Math.PI;
+/** Nền của địa bàn có mẫu khi bản đồ vẽ biểu đồ tròn: đủ đậm để thấy ranh giới, không tranh màu với lát. */
+const PIE_GROUND = "#cfd8d4";
+/** Số giá trị nhiều nhất ghi trong tooltip của một biểu đồ tròn. */
+const TOOLTIP_SLICES = 5;
 
 export interface ProvisionalPlaces {
   units: (string | null)[];
@@ -59,6 +83,8 @@ export function MapPanel({
   homeCountry,
   tipVisible,
   provisional,
+  coloring,
+  nodeCount,
 }: Props) {
   const t = useT();
   const failed = state.status === "error" || places === "error";
@@ -96,6 +122,8 @@ export function MapPanel({
           homeCountry={homeCountry}
           tipVisible={tipVisible}
           provisional={provisional}
+          coloring={coloring}
+          nodeCount={nodeCount}
         />
       )}
     </section>
@@ -104,12 +132,22 @@ export function MapPanel({
 
 interface FigureProps extends Pick<
   Props,
-  "unit" | "region" | "country" | "homeCountry" | "tipVisible" | "provisional"
+  "unit" | "region" | "country" | "homeCountry" | "tipVisible" | "provisional" | "coloring" | "nodeCount"
 > {
   map: MapData;
 }
 
-function Figure({ map, unit, region, country, homeCountry, tipVisible, provisional }: FigureProps) {
+function Figure({
+  map,
+  unit,
+  region,
+  country,
+  homeCountry,
+  tipVisible,
+  provisional,
+  coloring,
+  nodeCount,
+}: FigureProps) {
   const t = useT();
   const lang = useUi((ui) => ui.lang);
   const chosenGrain = useUi((ui) => ui.mapGrain);
@@ -170,6 +208,56 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
       placed: built.placed + extra.placed,
     };
   }, [areaOfTip, home, tipVisible, provisional, provisionalAreas]);
+  // Biểu đồ tròn theo màu đang tô (Phase 47): mặc định, như Auspice; không tô màu thì chỉ có bản đồ mật độ.
+  const mapStyle = useUi((ui) => ui.mapStyle);
+  const setMapStyle = useUi((ui) => ui.setMapStyle);
+  const setMapEmphasis = useUi((ui) => ui.setMapEmphasis);
+  const pieMode = mapStyle === "pie" && coloring !== null;
+  const pies = useMemo((): (Pie | null)[] | null => {
+    if (!pieMode || !coloring) return null;
+    const extra =
+      provisional && provisionalAreas && coloring.provisionalCodes
+        ? { areaOf: provisionalAreas, visible: provisional.visible, codes: coloring.provisionalCodes }
+        : null;
+    return makePies({
+      areaCount: areas.length,
+      areaOfTip,
+      visible: tipVisible,
+      codes: coloring.tipCodes,
+      order: coloring.order,
+      color: coloring.color,
+      extra,
+      continuous: coloring.continuous,
+    });
+  }, [pieMode, coloring, provisional, provisionalAreas, areas.length, areaOfTip, tipVisible]);
+  const visibleTips = useMemo(() => tipVisible.reduce((sum, shown) => sum + shown, 0), [tipVisible]);
+  // Hình lớn vẽ trước, hình nhỏ nằm trên: hình nhỏ cạnh một hình lớn vẫn thấy và rê chuột được.
+  const pieOrder = useMemo(
+    () =>
+      pies
+        ? areas
+            .map((_, index) => index)
+            .filter((index) => pies[index] !== null)
+            .sort((a, b) => pies[b]!.count - pies[a]!.count)
+        : [],
+    [pies, areas],
+  );
+
+  // Rê một địa bàn (hay biểu đồ của nó): tip của nó to lên trên cây, như `updateTipRadii({ geoFilter })` của Auspice.
+  useEffect(() => {
+    if (active < 0) {
+      setMapEmphasis(null);
+      return;
+    }
+    const tips = new Uint8Array(areaOfTip.length);
+    for (let tip = 0; tip < tips.length; tip++) if (areaOfTip[tip] === active) tips[tip] = 1;
+    setMapEmphasis(tips);
+  }, [active, areaOfTip, setMapEmphasis]);
+  useEffect(() => () => setMapEmphasis(null), [setMapEmphasis]);
+
+  /** Tên của một lát trong tooltip và trong thuộc tính `data-value`; `""` là không có giá trị. */
+  const sliceValue = (code: number) => (code < 0 || !coloring ? "" : coloring.label(code));
+
   const selected = areaFilter?.level === level ? areaFilter.codes : [];
   // Bộ lọc đặt ở một cấp khác (chọn một miền rồi xem theo tỉnh): các địa bàn của nó không có hình ở cấp này.
   const context =
@@ -234,6 +322,7 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
               t("mapUnplaced", { count: placed.home - placed.placed })}
           </p>
           {grain === "province" && <p>{t(provinceSet === "vn34" ? "setCurrentHint" : "setOldHint")}</p>}
+          {pieMode && <p>{t("mapPieNote")}</p>}
           <p>{t("mapListHint")}</p>
           <p>{t("mapNote")}</p>
           <p>{t("mapCredit")}</p>
@@ -273,6 +362,18 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
             onChange={setProvinceSet}
           />
         )}
+        {coloring && (
+          <Choice<MapStyle>
+            compact
+            legend={t("mapStyle")}
+            value={mapStyle}
+            options={[
+              ["pie", t("mapStylePie")],
+              ["density", t("mapStyleDensity")],
+            ]}
+            onChange={setMapStyle}
+          />
+        )}
       </div>
 
       {view === "map" && (
@@ -290,7 +391,8 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
             >
               {areas.map((area, index) => {
                 const has = counts.total[index] > 0;
-                const color = colorOf(counts.visible[index]);
+                // Biểu đồ tròn mang màu; nền chỉ cho thấy địa bàn nào có mẫu.
+                const color = pieMode ? (has ? PIE_GROUND : EMPTY_COLOR) : colorOf(counts.visible[index]);
                 const interactive = has
                   ? {
                       role: "button",
@@ -326,6 +428,46 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
                   </g>
                 );
               })}
+              {pies &&
+                scale > 0 &&
+                pieOrder.map((index) => {
+                  const area = areas[index];
+                  const pie = pies[index]!;
+                  // Bán kính tính bằng pixel trên màn hình như Auspice, đổi sang đơn vị của hình.
+                  const r = pieRadius(pie.count, visibleTips, nodeCount) / scale;
+                  const [cx, cy] = area.at;
+                  return (
+                    <g
+                      key={area.code}
+                      className="map__pie"
+                      data-code={area.code}
+                      data-count={pie.count}
+                      aria-hidden="true"
+                      onPointerEnter={() => setActive(index)}
+                      onPointerLeave={() => setActive((current) => (current === index ? -1 : current))}
+                      onClick={() => toggleArea(level, area.code)}
+                    >
+                      {pie.mean !== null ? (
+                        <circle className="map__mean" cx={cx} cy={cy} r={r} fill={pie.mean} stroke={pie.mean} />
+                      ) : (
+                        pie.slices.map((slice) => {
+                          const shape = {
+                            className: "map__slice",
+                            "data-value": sliceValue(slice.code),
+                            "data-count": slice.count,
+                            fill: slice.color,
+                            stroke: slice.color,
+                          };
+                          return slice.end - slice.start > FULL_TURN - 1e-9 ? (
+                            <circle key={slice.code} cx={cx} cy={cy} r={r} {...shape} />
+                          ) : (
+                            <path key={slice.code} d={slicePath(cx, cy, r, slice.start, slice.end)} {...shape} />
+                          );
+                        })
+                      )}
+                    </g>
+                  );
+                })}
               {/* Đường viền của địa bàn đang chọn và đang trỏ tới vẽ đè lên trên, để không bị địa bàn bên cạnh che. */}
               {areas.map(
                 (area, index) =>
@@ -357,20 +499,35 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
               >
                 <strong className="tooltip__name">{name(active)}</strong>
                 <span>{counts.total[active] > 0 ? amount(active) : t("areaEmpty")}</span>
+                {pies?.[active] && pies[active]!.mean === null && (
+                  <ul className="tooltip__slices">
+                    {[...pies[active]!.slices]
+                      .sort((a, b) => b.count - a.count)
+                      .slice(0, TOOLTIP_SLICES)
+                      .map((slice) => (
+                        <li key={slice.code}>
+                          <i className="swatch" style={{ background: slice.color }} />
+                          {sliceValue(slice.code) || t("missingValue")}: {formatNumber(lang, slice.count)}
+                        </li>
+                      ))}
+                  </ul>
+                )}
               </div>
             )}
           </div>
-          <div className="map__scale">
-            <span>{t("mapScale")}</span>
-            <ol>
-              {SCALE.map((step, index) => (
-                <li key={step.from}>
-                  <i className="swatch" style={{ background: step.color }} />
-                  {labels[index]}
-                </li>
-              ))}
-            </ol>
-          </div>
+          {!pieMode && (
+            <div className="map__scale">
+              <span>{t("mapScale")}</span>
+              <ol>
+                {SCALE.map((step, index) => (
+                  <li key={step.from}>
+                    <i className="swatch" style={{ background: step.color }} />
+                    {labels[index]}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
         </div>
       )}
 
@@ -397,7 +554,11 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
                         aria-pressed={selected.includes(areas[index].code)}
                         onClick={() => toggleArea(level, areas[index].code)}
                       >
-                        <i className="swatch" style={{ background: colorOf(counts.visible[index]) }} />
+                        {pies?.[index] ? (
+                          <PieMix pie={pies[index]!} />
+                        ) : (
+                          <i className="swatch" style={{ background: colorOf(counts.visible[index]) }} />
+                        )}
                         {name(index)}
                       </button>
                     </th>
@@ -421,5 +582,17 @@ function Figure({ map, unit, region, country, homeCountry, tipVisible, provision
         {view === "map" && <p className="map__credit">{t("mapCreditShort")}</p>}
       </div>
     </>
+  );
+}
+
+/** Dải màu nhỏ theo các lát của biểu đồ, cho chế độ "Danh sách". */
+function PieMix({ pie }: { pie: Pie }) {
+  if (pie.mean !== null) return <i className="swatch" style={{ background: pie.mean }} />;
+  return (
+    <i className="map__mix" aria-hidden="true">
+      {pie.slices.map((slice) => (
+        <i key={slice.code} style={{ background: slice.color, flexGrow: slice.count }} />
+      ))}
+    </i>
   );
 }

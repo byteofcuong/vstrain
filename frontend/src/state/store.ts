@@ -5,6 +5,7 @@ import type { MapLevel } from "../map/types";
 import { NO_FILTERS, toggleArea, type AreaFilter, type Filters } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 import { DEFAULT_DURATION, type AnimationSettings } from "./animation";
+import type { MapStyle } from "./view";
 
 /**
  * Trạng thái giao diện: những lựa chọn của người xem. Dữ liệu cây KHÔNG nằm ở đây (xem `data/session.ts`):
@@ -55,6 +56,10 @@ interface UiState {
   mapGrain: MapGrain | null;
   /** Bộ đơn vị cấp tỉnh dùng khi xem theo tỉnh: 34 đơn vị hiện hành hoặc 63 tỉnh trước 1/7/2025. */
   provinceSet: ProvinceSet;
+  /** Bản đồ biểu đồ tròn (mặc định) hay tô theo số mẫu (Phase 47). */
+  mapStyle: MapStyle;
+  /** Tip của địa bàn đang được rê chuột trên bản đồ, để cây vẽ chúng to lên; `null` khi không rê. */
+  mapEmphasis: Uint8Array | null;
   branchLabel: BranchLabel;
   /** Nhãn tip: `name` là tên hiển thị của mẫu, `none` là tắt, còn lại là khoá của một cột. */
   tipLabel: string;
@@ -100,6 +105,8 @@ interface UiState {
   setFrequencyNormalized(normalized: boolean): void;
   setMapGrain(grain: MapGrain): void;
   setProvinceSet(set: ProvinceSet): void;
+  setMapStyle(style: MapStyle): void;
+  setMapEmphasis(tips: Uint8Array | null): void;
   setBranchLabel(label: BranchLabel): void;
   setTipLabel(label: string): void;
   setShowConfidence(show: boolean): void;
@@ -174,6 +181,8 @@ export const useUi = create<UiState>((set) => ({
   frequencyNormalized: true,
   mapGrain: null,
   provinceSet: "vn34",
+  mapStyle: "pie",
+  mapEmphasis: null,
   branchLabel: "clade",
   tipLabel: "name",
   showConfidence: false,
@@ -245,6 +254,8 @@ export const useUi = create<UiState>((set) => ({
   setFrequencyNormalized: (frequencyNormalized) => set({ frequencyNormalized }),
   setMapGrain: (mapGrain) => set({ mapGrain }),
   setProvinceSet: (provinceSet) => set({ provinceSet }),
+  setMapStyle: (mapStyle) => set({ mapStyle }),
+  setMapEmphasis: (mapEmphasis) => set({ mapEmphasis }),
   setBranchLabel: (branchLabel) => set({ branchLabel }),
   setTipLabel: (tipLabel) => set({ tipLabel }),
   setShowConfidence: (showConfidence) => set({ showConfidence }),
@@ -290,6 +301,8 @@ export const useUi = create<UiState>((set) => ({
       legendHover: null,
       selectedProvisional: null,
       mapGrain: null,
+      mapStyle: "pie",
+      mapEmphasis: null,
       branchLabel: "clade",
       tipLabel: "name",
       showConfidence: false,

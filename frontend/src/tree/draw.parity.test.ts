@@ -108,6 +108,21 @@ describe("rê chuột vào legend", () => {
     expect(big.map((arc) => arc.style)).toEqual(["f1", "s1", "f2", "s2"]);
   });
 
+  it("rê một địa bàn trên bản đồ: tip đang hiện của nó được vẽ to, và được đếm (Phase 47, M6)", () => {
+    const { recorder, stats } = draw(
+      scene(tree, "rect", 400, {
+        paint: namedPaint(tree),
+        emphasisTips: Uint8Array.from([0, 1, 0, 1, 1]),
+        tipVisible: Uint8Array.from([1, 1, 1, 1, 0]),
+      }),
+    );
+
+    const big = recorder.arcs.filter((arc) => arc.radius === TIP_RADIUS_EMPHASIS);
+    // Tip 1 và 3 nằm trong mặt nạ và đang hiện; tip 4 nằm trong mặt nạ nhưng bị lọc ra.
+    expect(big.map((arc) => arc.style)).toEqual(["f1", "s1", "f3", "s3"]);
+    expect(stats.tipsEmphasized).toBe(2);
+  });
+
   it("không có giá trị nào được rê chuột thì không tip nào to", () => {
     const { recorder } = draw(scene(tree, "rect", 400, { tipCodes: Int32Array.from([0, 1, 1, -1, 1]) }));
 

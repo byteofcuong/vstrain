@@ -156,6 +156,7 @@ export function scene(tree: Tree, layout: Layout, size: number, overrides: Parti
     branchLabelKind: "clade",
     tipLabels: null,
     emphasisCode: null,
+    emphasisTips: null,
     clock: null,
     ...overrides,
   };

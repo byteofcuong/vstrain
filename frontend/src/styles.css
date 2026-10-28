@@ -2713,3 +2713,42 @@ div.notice {
 .catalogue__title {
   font-weight: 500;
 }
+
+/* Bản đồ biểu đồ tròn theo màu đang tô (Phase 47, `specs/SPEC-viewer-ban-do-tron.md`): nét và độ mờ như Auspice. */
+.map__pie {
+  cursor: pointer;
+}
+
+.map__slice,
+.map__mean {
+  fill-opacity: 0.65;
+  stroke-opacity: 0.85;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.tooltip__slices {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.tooltip__slices .swatch {
+  margin-right: 0.3rem;
+}
+
+.map__mix {
+  display: inline-flex;
+  width: 2.5rem;
+  height: 0.7rem;
+  margin-right: 0.4rem;
+  overflow: hidden;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.map__mix > i {
+  flex-basis: 0;
+  opacity: 0.8;
+}

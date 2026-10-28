@@ -31,6 +31,13 @@ const MESSAGES = {
   mapView: { vi: "Cách xem", en: "View" },
   mapViewMap: { vi: "Bản đồ", en: "Map" },
   mapViewList: { vi: "Danh sách", en: "List" },
+  mapStyle: { vi: "Kiểu bản đồ", en: "Map style" },
+  mapStylePie: { vi: "Tròn", en: "Pies" },
+  mapStyleDensity: { vi: "Mật độ", en: "Density" },
+  mapPieNote: {
+    vi: "Mỗi hình tròn là một địa bàn: cỡ theo số mẫu đang hiện, chia theo màu đang tô, như bản đồ của Nextstrain. Tô theo ngày thì hình mang màu trung bình.",
+    en: "Each circle is one area, sized by the samples on show and cut by the current colouring, as on the Nextstrain map. Coloured by date, a circle has the mean colour.",
+  },
   entropyPositions: { vi: "Nhập vị trí", en: "Enter positions" },
   catalogueSamples: { vi: "Số mẫu", en: "Samples" },
   catalogueAllSerotypes: { vi: "Gộp các serotype", en: "All serotypes" },

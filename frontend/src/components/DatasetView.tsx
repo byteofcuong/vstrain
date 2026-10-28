@@ -10,7 +10,7 @@ import { codesSelectionMask, homeMask, selectionMask } from "../map/placement";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
-import { colorize } from "../tree/colors";
+import { colorize, UNKNOWN_COLOR } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
 import { dateExtent, isoDate } from "../tree/dates";
@@ -23,7 +23,7 @@ import { samplingSummary } from "../tree/sampling";
 import { EntropyPanel } from "./EntropyPanel";
 import { FrequencyPanel, type FrequencyCategories } from "./FrequencyPanel";
 import { rangeLabel } from "./Legend";
-import { MapPanel } from "./MapPanel";
+import { MapPanel, type MapColoring } from "./MapPanel";
 import { ProvisionalPanel } from "./ProvisionalPanel";
 import { NodeDetail } from "./NodeDetail";
 import { CopyLink } from "./ShareTools";
@@ -120,6 +120,7 @@ function OpenDataset({
   const showConfidence = useUi((state) => state.showConfidence);
   const showBranches = useUi((state) => state.showBranches);
   const showRegression = useUi((state) => state.showRegression);
+  const mapStyle = useUi((state) => state.mapStyle);
   const setColorKey = useUi((state) => state.setColorKey);
   const selectTip = useUi((state) => state.selectTip);
   const data = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -166,6 +167,7 @@ function OpenDataset({
     if (request.showConfidence) ui.setShowConfidence(true);
     if (request.showBranches !== undefined) ui.setShowBranches(request.showBranches);
     if (request.showRegression !== undefined) ui.setShowRegression(request.showRegression);
+    if (request.mapStyle !== undefined) ui.setMapStyle(request.mapStyle);
     // Link chia sẻ mang đủ góc nhìn: không có `d` là người gửi để các panel mặc định. Link trần giữ thói quen.
     if (fromLink) {
       ui.setMapOpen(request.mapOpen ?? DEFAULT_VIEW.mapOpen);
@@ -279,6 +281,7 @@ function OpenDataset({
         showBranches,
         showRegression,
         mapOpen: mapWanted,
+        mapStyle,
         frequenciesOpen,
         entropyOpen,
         entropyZoom,
@@ -318,6 +321,7 @@ function OpenDataset({
     showBranches,
     showRegression,
     mapWanted,
+    mapStyle,
     frequenciesOpen,
     entropyOpen,
     entropyZoom,
@@ -492,6 +496,33 @@ function OpenDataset({
         : null,
     [provisional, provisionalVisible, showProvisional, homeCountry],
   );
+  // Cách tô của biểu đồ tròn trên bản đồ (Phase 47): như panel tần suất, cộng mã của từng tip tạm, và màu của từng
+  // tip khi tô theo ngày (hình tròn màu trung bình).
+  const mapColoring = useMemo((): MapColoring | null => {
+    if (!frequencyCategories || !coloring) return null;
+    const legend = colorKey === NUM_DATE ? (coloring as TemporalColoring).legend : null;
+    const provisionalCodes = provisional
+      ? Int32Array.from(provisional.tips, (tip, index) => {
+          // Ngày không có (NaN) không nằm trong khoảng nào: -1.
+          if (legend) return legend.findIndex((range) => provisional.date[index] <= range.to);
+          const value = colorKey && colorColumn ? tip.attributes[colorKey] : null;
+          return value === null || value === undefined || !colorColumn ? -1 : colorColumn.values.indexOf(value);
+        })
+      : null;
+    const continuous = legend
+      ? {
+          tipColor: (tip: number) => {
+            const slot = coloring.tipSlots[tip];
+            return slot < 0 ? UNKNOWN_COLOR : coloring.colors[slot];
+          },
+          extraColor: (index: number) => {
+            const code = provisionalCodes?.[index] ?? -1;
+            return code < 0 ? UNKNOWN_COLOR : legend[code].color;
+          },
+        }
+      : null;
+    return { ...frequencyCategories, provisionalCodes, continuous };
+  }, [frequencyCategories, coloring, colorKey, colorColumn, provisional]);
   const provisionalIndex = provisional
     ? provisional.tips.findIndex((one) => one.internalId === selectedProvisional)
     : -1;
@@ -681,6 +712,8 @@ function OpenDataset({
                 homeCountry={homeCountry}
                 tipVisible={tipVisible}
                 provisional={mapProvisional}
+                coloring={mapColoring}
+                nodeCount={tree?.nodeCount ?? 0}
               />
             )}
           </div>

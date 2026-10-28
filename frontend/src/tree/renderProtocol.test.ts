@@ -79,6 +79,7 @@ describe("SceneSender", () => {
 
     expect(heavyKeys(sender.message(first))).toEqual([
       "branchLabels",
+      "emphasisTips",
       "nodeVisible",
       "paint",
       "positions",
@@ -160,6 +161,9 @@ describe("SceneReceiver", () => {
         scene: { ...first.scene, tipVisible, hoverBranch: -1, emphasisCode: 1 },
         layer: { ...layer, hover: 0 },
       },
+      // Rê một địa bàn trên bản đồ, rồi rời ra (Phase 47).
+      { ...first, scene: { ...first.scene, tipVisible, emphasisTips: Uint8Array.from([1, 0, 1, 0, 0]) }, layer },
+      { ...first, scene: { ...first.scene, tipVisible, emphasisTips: null }, layer },
       // Màu đổi sang một bảng màu khác hẳn: worker phải giải mã màu mới, không giữ màu cũ.
       { ...first, scene: { ...first.scene, tipVisible, paint: paintTree(tree, null, null) }, layer },
     ];

@@ -55,6 +55,11 @@ export interface Scene {
   tipLabels: readonly (string | null)[] | null;
   /** Mã đang được rê chuột trong legend: các tip mang mã đó được vẽ to (`tipRadiusOnLegendMatch`). */
   emphasisCode: number | null;
+  /**
+   * Tip của địa bàn đang được rê chuột trên bản đồ (1 là có), cũng được vẽ to như `updateTipRadii({ geoFilter })` của
+   * Auspice (Phase 47); `null` khi không rê địa bàn nào.
+   */
+  emphasisTips: Uint8Array | null;
   /** Phần riêng của bố cục clock; `null` ở hai bố cục kia (và ở clock thì như hiện nhánh, không hồi quy). */
   clock: ClockScene | null;
 }
@@ -79,6 +84,8 @@ export interface DrawStats {
   /** Thời gian vẽ nhánh và vẽ tip của khung hình này (mili giây). */
   branchMilliseconds: number;
   tipMilliseconds: number;
+  /** Số tip được vẽ to vì legend hay bản đồ đang được rê chuột (trong khung nhìn). */
+  tipsEmphasized: number;
 }
 
 /** Phần của Canvas 2D mà việc vẽ cây dùng tới; test thay nó bằng một bản ghi lại các lệnh vẽ. */
@@ -938,12 +945,18 @@ function redrawTip(ctx: Surface, scene: Scene, tip: number, radius: number): voi
   ctx.stroke();
 }
 
-/** Các tip đang hiện, nằm trong khung nhìn, mang mã đang được rê chuột trong legend: vẽ lại to hơn. */
-function emphasizeLegendMatch(ctx: Surface, scene: Scene): void {
-  const { emphasisCode, tipCodes, tree, positions, view, tipVisible, width, height } = scene;
-  if (emphasisCode === null || tipCodes === null) return;
+/**
+ * Các tip đang hiện, nằm trong khung nhìn, mang mã đang được rê chuột trong legend hoặc thuộc địa bàn đang được rê
+ * trên bản đồ: vẽ lại to hơn. Trả về số tip được vẽ to.
+ */
+function emphasizeLegendMatch(ctx: Surface, scene: Scene): number {
+  const { emphasisCode, emphasisTips, tipCodes, tree, positions, view, tipVisible, width, height } = scene;
+  const byCode = emphasisCode !== null && tipCodes !== null;
+  if (!byCode && !emphasisTips) return 0;
+  let emphasized = 0;
   for (let k = 0; k < tree.tipCount; k++) {
-    if (tipCodes[k] !== emphasisCode || !tipVisible[k]) continue;
+    if (!tipVisible[k]) continue;
+    if (!(byCode && tipCodes![k] === emphasisCode) && !emphasisTips?.[k]) continue;
     const node = tree.tipNode[k];
     const px = view.offsetX + positions.x[node] * view.scaleX;
     const py = view.offsetY + positions.y[node] * view.scaleY;
@@ -951,7 +964,9 @@ function emphasizeLegendMatch(ctx: Surface, scene: Scene): void {
       continue;
     }
     redrawTip(ctx, scene, k, TIP_RADIUS_EMPHASIS);
+    emphasized += 1;
   }
+  return emphasized;
 }
 
 /** Phần chữ của `theme.font` sau cỡ chữ, để dựng font với cỡ và độ đậm khác. */
@@ -1176,7 +1191,7 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
   const tips = drawTips(ctx, scene, scratch, groups);
   const tipsDone = performance.now();
 
-  emphasizeLegendMatch(ctx, scene);
+  const tipsEmphasized = emphasizeLegendMatch(ctx, scene);
   if (scene.hoverTip >= 0 && scene.hoverTip < scene.tree.tipCount && scene.tipVisible[scene.hoverTip]) {
     redrawTip(ctx, scene, scene.hoverTip, TIP_RADIUS_HOVER);
   }
@@ -1191,5 +1206,6 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
     branchesDrawn,
     branchMilliseconds: branchesDone - started,
     tipMilliseconds: tipsDone - branchesDone,
+    tipsEmphasized,
   };
 }

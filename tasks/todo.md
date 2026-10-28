@@ -994,6 +994,18 @@ Theo plan P45–P50: ở P44 lịch (xét mỗi 60 giây) đã công bố một 
 
 **Điều cần biết:** e2e giờ từ chối chạy khi có job dựng cây đang chờ (đợi nó xong hoặc huỷ ở `/admin/jobs`). Mutant giao diện kiểu `{false && x && (` làm `tsc` hỏng (bị bắt giả); dùng `{x === "never" && (`.
 
+## Phase 47: bản đồ biểu đồ tròn theo màu đang tô
+
+Theo plan P45–P50: chỗ khác Auspice lớn nhất của viewer. Đặc tả: `specs/SPEC-viewer-ban-do-tron.md` (M1–M9). Không mời reviewer (chỉ giao diện).
+
+- [x] T47.1 Module thuần `map/pies.ts` (`makePies`, `pieRadius`, `meanColor`, `slicePath`) theo `mapHelpers.js`, `mapHelpersLatLong.js` của Auspice. Kiểm chứng: `map/pies.test.ts`
+- [x] T47.2 `MapPanel.tsx`: chế độ "Tròn" (mặc định) và "Mật độ" (`mapStyle=density`), hình lớn vẽ trước, tooltip có các giá trị nhiều nhất, dải màu ở chế độ "Danh sách"; `DatasetView` dựng `MapColoring` (gồm mã của tip tạm, màu từng tip khi tô theo ngày). Kiểm chứng: e2e `map-pies.spec.ts` (M1–M5, M7)
+- [x] T47.3 Rê một địa bàn: tip của nó to lên trên cây (`emphasisTips` của cảnh vẽ, phần nặng của giao thức worker, `DrawStats.tipsEmphasized`). Kiểm chứng: `draw.parity.test.ts`, `renderProtocol.test.ts`, `map-pies.spec.ts` (M6)
+
+**Kiểm chứng (2026-10-28, mã cuối):** `npm test` 671 passed; typecheck, lint sạch; `npm run e2e` 128 passed; `npm run e2e:web` 137 passed. Backend không đổi. Mutation check: 14/14 bị bắt (`do-dac/scripts/mutation/mutants_p47.py`). Đo DENV1 qua nginx: đổi màu, lọc như P42; một nhịp animation khoảng 8,3 ms (P42: 5,3; ngưỡng 30). Ảnh: `do-dac/results/P47-bieu-do-tron/anh/`.
+
+**Điều cần biết:** dataset tổng hợp 35 nghìn tip không có cột địa danh nên không đo được biểu đồ tròn ở cỡ đó. Bán kính tính bằng pixel màn hình như Auspice, nên trên điện thoại hình tròn lớn so với bản đồ.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

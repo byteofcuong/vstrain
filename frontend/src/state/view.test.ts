@@ -196,3 +196,17 @@ describe("bố cục clock, như tham số của Auspice (Phase 41)", () => {
     expect([request.layout, request.showBranches, request.showRegression]).toEqual([undefined, undefined, undefined]);
   });
 });
+
+describe("kiểu bản đồ (Phase 47, M7)", () => {
+  it("biểu đồ tròn là mặc định và không lên URL; mật độ thì ghi mapStyle=density", () => {
+    expect(DEFAULT_VIEW.mapStyle).toBe("pie");
+    expect(viewQuery(view({}), "clade")).toBe("");
+    expect(viewQuery(view({ mapStyle: "density" }), "clade")).toBe("mapStyle=density");
+  });
+
+  it("đi và về qua URL; bỏ giá trị lạ", () => {
+    expect(parseViewQuery("mapStyle=density").mapStyle).toBe("density");
+    expect(parseViewQuery("mapStyle=pie").mapStyle).toBe("pie");
+    expect(parseViewQuery("mapStyle=bubbles").mapStyle).toBeUndefined();
+  });
+});
