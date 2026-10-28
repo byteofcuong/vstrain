@@ -1034,6 +1034,16 @@ Theo plan P45–P50. Đặc tả: `specs/SPEC-viewer-auspice-lon.md` (X1–X4). 
 
 **Điều cần biết:** Focus trên cây đã tách từng chỉ bao cây con chứa gốc (thấy khi xem ảnh 390 px); đã sửa có test hỏng trước. Focus ở 35 nghìn tip chưa đo.
 
+## Phase 50: báo cáo và tài liệu
+
+Theo plan P45–P50. Không đổi mã.
+
+- [x] T50.1 `docs/KET-QUA.md`: mục "Bản đồ biểu đồ tròn và các chức năng Auspice cuối" (M8 của P47 trên DENV1, số đo Focus của P49), số test của mã cuối, hai việc chưa đo (biểu đồ tròn và Focus ở 35 nghìn tip)
+- [x] T50.2 README: chức năng mới ở mục "Ứng dụng làm được gì"; mục "Giới hạn" bỏ các chức năng đã làm, thêm "không có lịch sử bản dựng"
+- [x] T50.3 Báo cáo đồ án, bản gọn và báo cáo kỹ thuật 1.2 (ngoài repo, `do-dac/bao-cao/`): tiêu đề mới có tên VStrain, chương viewer, tên image `vstrain-*`, số test, ảnh so sánh chụp lại
+
+**Kiểm chứng (2026-10-28):** `npx vitest run src/name.test.ts` qua (tên sản phẩm trong mã và tài liệu). Báo cáo đồ án: `kiem-tra.mjs`, `kiem-chuong.js` không lỗi, 167 trang; bản gọn: `gon/kiem.js`, `gon/kiem-so.js` không lỗi; báo cáo kỹ thuật: `kiem.js` không lỗi. Hậu xử lý Word của bản gọn và báo cáo kỹ thuật do người dùng chạy.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

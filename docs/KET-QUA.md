@@ -135,6 +135,22 @@ Sau Phase 38–41 (mẫu chưa công bố, bố cục "Lai" với hai panel theo
 - Cây 100 nghìn tip mở trong 1,72 giây ở lượt này và 1,45 giây ở lượt trước khi sửa lưới, với cùng mã ở phần tải; khoảng dao động này **chưa tìm hiểu**.
 - Số liệu: `viewer_35000_tip_p42.json`, `viewer_100000_tip_p42.json`, `viewer_denv1_p42.json`.
 
+## Bản đồ biểu đồ tròn và các chức năng Auspice cuối (2026-10-28)
+
+Phase 47 vẽ mỗi địa bàn trên bản đồ thành một biểu đồ tròn theo màu đang tô, như Auspice (`specs/SPEC-viewer-ban-do-tron.md`). Dataset tổng hợp 35 nghìn tip không có cột địa danh, nên trên nó bản đồ không hiện; phép đo M8 chạy trên DENV1 (1.705 tip, bản đồ ở chế độ tròn), cùng harness P42, qua nginx, 5 lần:
+
+| Thao tác, DENV1 | P42 | P47 |
+|---|---:|---:|
+| Đổi cột màu, bận main thread trung vị | 15,6 ms | 16,9 ms |
+| Lọc theo giá trị | 15,7 ms | 15,0 ms |
+| Lọc theo ngày | 9,1 ms | 9,2 ms |
+| Animation, tổng bận trong 3 giây | 318,8 ms | 498,4 ms |
+| Animation, task dài nhất | 6,5 ms | 17,9 ms |
+
+Mỗi nhịp animation nay tính và vẽ lại các biểu đồ tròn: khoảng 8,3 ms thay vì 5,3 ms, dưới ngưỡng 30 ms (A5). Số liệu: `do-dac/results/P47-bieu-do-tron/do/`.
+
+Phase 48 và 49 thêm các chức năng Auspice còn thiếu (`specs/SPEC-viewer-auspice-nho.md`, `SPEC-viewer-auspice-lon.md`). Lọc DENV1 theo clade DENV1/III (21 tip) rồi bật "Tập trung vào mẫu đang hiện" thì 21 tip đó trải từ 8 px lên 627 px theo chiều dọc ở khung 1.280 × 800 (`do-dac/results/P49-auspice-lon/anh/ket-qua.json`).
+
 ## Điều ứng dụng không làm tốt hơn
 
 Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer mở cây lớn chậm hơn (0,78 so với 0,47 giây ở 35 nghìn tip; các mục trên).
@@ -238,7 +254,7 @@ Chromium headless qua Playwright, cửa sổ 1920 × 1080, cache tắt, mỗi l�
 
 ## Kiểm thử
 
-Bản cuối (2026-10-27, sau Phase 42): 1.231 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1246 test trong image worker với công cụ thật, 643 test logic của frontend, 106 test đầu-cuối và 114 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
+Bản cuối (2026-10-28, sau Phase 49): 1.257 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.272 test trong image worker với công cụ thật (cả hai là lần chạy ở Phase 46; backend không đổi từ đó), 711 test logic của frontend, 137 test đầu-cuối và 146 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
 
 Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một request ghi lớn hơn trần của API có lúc nhận trang 502 của nginx thay cho lời từ chối 413 của API (2 trong 160 request 4,5 MB), vì API trả lời rồi đóng kết nối khi nginx còn đang gửi thân. Sau khi sửa (API đọc bỏ thân rồi mới trả lời): 640 request liền đều nhận 413.
 
@@ -246,6 +262,7 @@ Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một 
 
 - Nhiều người dùng cùng lúc, mạng chậm, máy khác.
 - Bộ nhớ và thời gian của viewer trên điện thoại.
+- Bản đồ biểu đồ tròn ở 35 nghìn tip (dataset tổng hợp không có cột địa danh; đã đo trên DENV1), và "Tập trung vào mẫu đang hiện" ở 35 nghìn tip: khi bật, thứ tự dọc và lưới tìm tip được tính lại ở mỗi lần đổi bộ lọc.
 - Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao cây 100 nghìn tip mở chậm hơn lần đo trước (và dao động khoảng 300 ms giữa hai lượt đo của Phase 42): đã ghi số, chưa tìm nguyên nhân. Vì sao lọc và đổi màu chậm đi sau Phase 32 thì đã tìm ra và sửa ở Phase 33 (raster canvas trên main thread).
 - Chất lượng khoa học của cách chọn mẫu: workflow của Nextstrain tính phần khoa học (đối chứng K9 ở `SPEC-parity.md`), còn việc chọn mẫu đưa vào workflow vẫn là quy tắc của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm), chưa so với cách chọn theo độ gần di truyền.
 - Cây sởi và SARS-CoV-2 mới chạy thật một lần mỗi cây (P29); chưa đối chứng như K9.
