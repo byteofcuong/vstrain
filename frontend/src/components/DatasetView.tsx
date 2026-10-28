@@ -116,11 +116,14 @@ function OpenDataset({
   const setEntropyGene = useUi((state) => state.setEntropyGene);
   const setEntropyZoom = useUi((state) => state.setEntropyZoom);
   const branchLabel = useUi((state) => state.branchLabel);
+  const showAllBranchLabels = useUi((state) => state.showAllBranchLabels);
+  const entropyMode = useUi((state) => state.entropyMode);
   const tipLabel = useUi((state) => state.tipLabel);
   const showConfidence = useUi((state) => state.showConfidence);
   const showBranches = useUi((state) => state.showBranches);
   const showRegression = useUi((state) => state.showRegression);
   const mapStyle = useUi((state) => state.mapStyle);
+  const panelLayout = useUi((state) => state.panelLayout);
   const setColorKey = useUi((state) => state.setColorKey);
   const selectTip = useUi((state) => state.selectTip);
   const data = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -162,12 +165,14 @@ function OpenDataset({
     if (request.layout) ui.setLayout(request.layout);
     if (request.axis) ui.setAxis(request.axis);
     if (request.branchLabel) ui.setBranchLabel(request.branchLabel);
+    if (request.showAllBranchLabels) ui.setShowAllBranchLabels(true);
     if (request.tipLabel && (request.tipLabel === "none" || keys.has(request.tipLabel)))
       ui.setTipLabel(request.tipLabel);
     if (request.showConfidence) ui.setShowConfidence(true);
     if (request.showBranches !== undefined) ui.setShowBranches(request.showBranches);
     if (request.showRegression !== undefined) ui.setShowRegression(request.showRegression);
     if (request.mapStyle !== undefined) ui.setMapStyle(request.mapStyle);
+    if (request.panelLayout !== undefined) ui.setPanelLayout(request.panelLayout);
     // Link chia sẻ mang đủ góc nhìn: không có `d` là người gửi để các panel mặc định. Link trần giữ thói quen.
     if (fromLink) {
       ui.setMapOpen(request.mapOpen ?? DEFAULT_VIEW.mapOpen);
@@ -276,12 +281,14 @@ function OpenDataset({
         layout,
         axis,
         branchLabel,
+        showAllBranchLabels,
         tipLabel,
         showConfidence,
         showBranches,
         showRegression,
         mapOpen: mapWanted,
         mapStyle,
+        panelLayout,
         frequenciesOpen,
         entropyOpen,
         entropyZoom,
@@ -316,12 +323,14 @@ function OpenDataset({
     layout,
     axis,
     branchLabel,
+    showAllBranchLabels,
     tipLabel,
     showConfidence,
     showBranches,
     showRegression,
     mapWanted,
     mapStyle,
+    panelLayout,
     frequenciesOpen,
     entropyOpen,
     entropyZoom,
@@ -549,6 +558,8 @@ function OpenDataset({
   }, [session, entropyOpen, mutations, tree, shownGene, settledVisible]);
   const diversity = data.diversity?.gene === shownGene ? data.diversity.data : null;
   // Animation theo thời gian (Phase 40): khoảng ngày của các tip, và vòng nhịp đổi khoảng ngày mỗi 50 ms.
+  // Animation chạy trong khoảng ngày của các tip (P40), không từ ngày của gốc như thanh trượt: lượt chạy không có một
+  // quãng dài không tip nào.
   const dateSpan = useMemo(() => (tree ? dateExtent(tree.numDate, tree.tipNode) : null), [tree]);
   useAnimation(dateSpan);
 
@@ -560,6 +571,18 @@ function OpenDataset({
     );
   }
   // Khung hình đầu được vẽ khi đã biết các tip tạm, để trục không co giãn ngay sau khi cây hiện ra.
+  // Các gen của mục "Kiểu gen…" (Phase 48): theo chú thích genome như Auspice; độ dài từ chuỗi gốc khi đã tải đột
+  // biến, không thì từ chú thích (số nucleotide với `nuc`, số codon với một gen).
+  const genotypeGenes = useMemo(
+    () =>
+      Object.entries(meta?.genomeAnnotations ?? {}).map(([name, span]) => ({
+        name,
+        length:
+          mutations?.rootSequence[name]?.length ??
+          (name === "nuc" ? span.end : Math.floor((span.end - span.start + 1) / 3)),
+      })),
+    [meta, mutations],
+  );
   if (!manifest || !tree || placements.state === "loading") return <Message>{t("loadingTree")}</Message>;
 
   const colorTitle =
@@ -624,12 +647,13 @@ function OpenDataset({
           meta={meta}
           homeCount={home ? home.reduce((sum, value) => sum + value, 0) : null}
           sampling={sampling}
+          genotypeGenes={genotypeGenes}
         />
       )}
       <main
         className={`stage${provisionalIndex >= 0 || mapOpen ? " stage--side" : ""}${
           frequenciesOpen || entropyOpen ? " stage--bottom" : ""
-        }`}
+        }${panelLayout === "hybrid" ? "" : ` stage--${panelLayout}`}`}
       >
         <TreeCanvas
           title={manifest.dataset.title}
@@ -682,6 +706,9 @@ function OpenDataset({
                 colorTitle={colorTitle}
                 workflowRepository={meta?.workflowRepository ?? null}
                 exportRef={exportRef}
+                diversity={
+                  entropyOpen && shownEntropy ? { gene: shownGene, data: shownEntropy, mode: entropyMode } : null
+                }
               />
             </>
           }

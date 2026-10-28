@@ -1,21 +1,22 @@
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import type { DatasetMeta, Manifest, TipInfo } from "../data/load";
 import type { MapData } from "../map/types";
 import { useT, useUi } from "../state/store";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
-import { dateExtent, isoDate } from "../tree/dates";
+import { isoDate, sliderExtent } from "../tree/dates";
 import { hasFilters, MISSING } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "../state/store";
+import type { PanelLayout } from "../state/view";
 import type { Tree } from "../tree/parse";
 import { Choice } from "./Choice";
 import { DateSlider } from "./DateSlider";
 import { Byline, Credits, DatasetPicker, Summary, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
 import { Legend, TemporalLegend } from "./Legend";
-import { parseGenotypeKey } from "../tree/genotype";
+import { genotypeKey, parseGenotypeKey, parsePositions } from "../tree/genotype";
 import { biasedTrait, type SamplingSummary } from "../tree/sampling";
 import { NUM_DATE, type TemporalColoring } from "../tree/temporal";
 import { Icon } from "./Icon";
@@ -49,7 +50,19 @@ interface Props {
   homeCount: number | null;
   /** Cây lệch về Việt Nam ra sao (cột `role`); `null` khi chưa biết. */
   sampling: SamplingSummary | null;
+  /** Các gen tô theo kiểu gen được, kèm độ dài (số codon, hay số nucleotide với `nuc`; `null` khi không biết). */
+  genotypeGenes: GenotypeGene[];
 }
+
+export interface GenotypeGene {
+  name: string;
+  length: number | null;
+}
+
+/** Giá trị của mục "Kiểu gen…" trong ô tô màu; không trùng khoá cột nào (khoá cột không có dấu `:`). */
+const PICK_GENOTYPE = "pick:genotype";
+/** Chờ người dùng ngừng gõ rồi mới đổi cách tô, như `debounce` 400 ms của Auspice. */
+const GENOTYPE_DELAY = 400;
 
 export function Sidebar({
   manifest,
@@ -70,11 +83,14 @@ export function Sidebar({
   meta,
   homeCount,
   sampling,
+  genotypeGenes,
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const ui = useUi();
   const genotype = ui.colorKey ? parseGenotypeKey(ui.colorKey) : null;
+  // Đã chọn mục "Kiểu gen…" mà chưa gõ đủ gen và vị trí: cách tô chưa đổi.
+  const [picking, setPicking] = useState(false);
   const colorInfo = manifest.columns.find((column) => column.key === ui.colorKey) ?? null;
   const colorId = useId();
   const tipLabelId = useId();
@@ -95,7 +111,7 @@ export function Sidebar({
 
   const { dateFrom, dateTo } = ui.filters;
   // Khoảng của thanh trượt và animation; cây không có ngày thì không có hai thứ đó.
-  const extent = useMemo(() => dateExtent(tree.numDate, tree.tipNode), [tree]);
+  const extent = useMemo(() => sliderExtent(tree.numDate, tree.tipNode), [tree]);
   const typeDates = (from: string | null, to: string | null) => {
     if (ui.animation.playing) ui.pauseAnimation();
     ui.setDateRange(from, to);
@@ -197,7 +213,15 @@ export function Sidebar({
           <label htmlFor={colorId}>{t("colorBy")}</label>
           <InfoTip topic={t("colorBy")}>{t("legendHint")}</InfoTip>
         </div>
-        <select id={colorId} value={ui.colorKey ?? ""} onChange={(event) => ui.setColorKey(event.target.value || null)}>
+        <select
+          id={colorId}
+          value={picking && !genotype ? PICK_GENOTYPE : (ui.colorKey ?? "")}
+          onChange={(event) => {
+            const value = event.target.value;
+            setPicking(value === PICK_GENOTYPE);
+            if (value !== PICK_GENOTYPE) ui.setColorKey(value || null);
+          }}
+        >
           <option value="">{t("noColor")}</option>
           {manifest.columns.map((column) => (
             <option key={column.key} value={column.key}>
@@ -210,7 +234,11 @@ export function Sidebar({
               {t("genotypeAt", { gene: genotype.gene, position: genotype.positions.join(", ") })}
             </option>
           )}
+          {genotypeGenes.length > 0 && <option value={PICK_GENOTYPE}>{t("genotypeOption")}</option>}
         </select>
+        {(genotype || picking) && genotypeGenes.length > 0 && (
+          <GenotypePicker genes={genotypeGenes} current={genotype} onPick={(key) => ui.setColorKey(key)} />
+        )}
         {colorError && (
           <div className="notice" role="alert">
             <p>{t("columnLoadFailed")}</p>
@@ -366,6 +394,19 @@ export function Sidebar({
             onChange={ui.setBranchLabel}
           />
         )}
+        {(tree.branchLabels.clade.length > 0 || tree.branchLabels.aa.length > 0) &&
+          ui.layout === "rect" &&
+          ui.branchLabel !== "none" && (
+            // "Show all labels" của Auspice (Phase 48).
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={ui.showAllBranchLabels}
+                onChange={(event) => ui.setShowAllBranchLabels(event.target.checked)}
+              />
+              {t("showAllBranchLabels")}
+            </label>
+          )}
         {ui.layout === "rect" && ui.axis === "time" && (
           <Choice<"shown" | "hidden">
             legend={t("dateConfidence")}
@@ -429,7 +470,82 @@ export function Sidebar({
           ]}
           onChange={(value) => ui.setEntropyOpen(value === "shown")}
         />
+        {/* `p=full`, `p=grid` của Auspice; "Lai" (P39) là mặc định (Phase 48). */}
+        <Choice<PanelLayout>
+          legend={t("panelLayout")}
+          value={ui.panelLayout}
+          options={[
+            ["hybrid", t("panelLayoutHybrid")],
+            ["full", t("panelLayoutFull")],
+            ["grid", t("panelLayoutGrid")],
+          ]}
+          onChange={ui.setPanelLayout}
+        />
       </section>
     </aside>
+  );
+}
+
+/**
+ * Mục "Kiểu gen…" của ô tô màu (`color-by.js` của Auspice, Phase 48): chọn gen, gõ vị trí; đủ và hợp lệ thì đổi cách
+ * tô sau `GENOTYPE_DELAY`. Vị trí sai thì không đổi gì và báo dưới ô.
+ */
+function GenotypePicker({
+  genes,
+  current,
+  onPick,
+}: {
+  genes: GenotypeGene[];
+  current: { gene: string; positions: number[] } | null;
+  onPick(key: string): void;
+}) {
+  const t = useT();
+  const geneId = useId();
+  const positionId = useId();
+  const [gene, setGene] = useState(current?.gene ?? (genes.some((one) => one.name === "E") ? "E" : genes[0].name));
+  const [text, setText] = useState(current ? current.positions.join(",") : "");
+  // Cách tô đổi từ chỗ khác (bấm một thanh của panel đa dạng): hai ô theo nó.
+  const currentKey = current ? genotypeKey(current.gene, current.positions) : null;
+  useEffect(() => {
+    if (!current) return;
+    setGene(current.gene);
+    setText(current.positions.join(","));
+    // Chỉ chạy lại khi khoá đổi, không phải mỗi lần `current` là một đối tượng mới.
+  }, [currentKey]);
+  const length = genes.find((one) => one.name === gene)?.length ?? null;
+  const positions = parsePositions(text, length);
+  const wanted = positions ? genotypeKey(gene, positions) : null;
+  useEffect(() => {
+    if (!wanted || wanted === currentKey) return;
+    const timer = setTimeout(() => onPick(wanted), GENOTYPE_DELAY);
+    return () => clearTimeout(timer);
+  }, [wanted, currentKey, onPick]);
+
+  return (
+    <div className="genotype-picker">
+      <label htmlFor={geneId}>{t("genotypeGene")}</label>
+      <select id={geneId} value={gene} onChange={(event) => setGene(event.target.value)}>
+        {genes.map((one) => (
+          <option key={one.name} value={one.name}>
+            {one.name}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={positionId}>{t("genotypePositions")}</label>
+      <input
+        id={positionId}
+        type="text"
+        inputMode="numeric"
+        value={text}
+        placeholder={length ? t("genotypePositionHint", { gene, length }) : t("genotypePositionHintAny")}
+        onChange={(event) => setText(event.target.value)}
+        aria-invalid={text.trim() !== "" && !positions}
+      />
+      {text.trim() !== "" && !positions && (
+        <p className="hint" role="status">
+          {length ? t("genotypePositionsBad", { length }) : t("genotypePositionsBadAny")}
+        </p>
+      )}
+    </div>
   );
 }

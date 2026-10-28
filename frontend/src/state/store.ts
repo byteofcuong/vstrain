@@ -5,7 +5,8 @@ import type { MapLevel } from "../map/types";
 import { NO_FILTERS, toggleArea, type AreaFilter, type Filters } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 import { DEFAULT_DURATION, type AnimationSettings } from "./animation";
-import type { MapStyle } from "./view";
+import type { EntropyMode } from "../tree/entropy";
+import type { MapStyle, PanelLayout } from "./view";
 
 /**
  * Trạng thái giao diện: những lựa chọn của người xem. Dữ liệu cây KHÔNG nằm ở đây (xem `data/session.ts`):
@@ -46,6 +47,8 @@ interface UiState {
   entropyOpen: boolean;
   /** Gen người xem chọn trong panel entropy; `null` là mặc định (gen của màu kiểu gen, gen E, hay nt). */
   entropyGene: string | null;
+  /** Panel đa dạng vẽ entropy hay số lần đổi; ở store để file TSV tải về theo đúng cái đang xem (Phase 48). */
+  entropyMode: EntropyMode;
   /** Khoảng vị trí đang phóng của panel entropy; `null` là cả gen. */
   entropyZoom: [number, number] | null;
   /** Panel tần suất tính trên tip Việt Nam (`home`) hay trên mọi tip đang hiện. */
@@ -58,9 +61,11 @@ interface UiState {
   provinceSet: ProvinceSet;
   /** Bản đồ biểu đồ tròn (mặc định) hay tô theo số mẫu (Phase 47). */
   mapStyle: MapStyle;
+  panelLayout: PanelLayout;
   /** Tip của địa bàn đang được rê chuột trên bản đồ, để cây vẽ chúng to lên; `null` khi không rê. */
   mapEmphasis: Uint8Array | null;
   branchLabel: BranchLabel;
+  showAllBranchLabels: boolean;
   /** Nhãn tip: `name` là tên hiển thị của mẫu, `none` là tắt, còn lại là khoá của một cột. */
   tipLabel: string;
   /** Vẽ thanh khoảng tin cậy của ngày ở các node (tham số `ci` của Auspice). */
@@ -100,14 +105,17 @@ interface UiState {
   setFrequenciesOpen(open: boolean): void;
   setEntropyOpen(open: boolean): void;
   setEntropyGene(gene: string | null): void;
+  setEntropyMode(mode: EntropyMode): void;
   setEntropyZoom(zoom: [number, number] | null): void;
   setFrequencyScope(scope: FrequencyScope): void;
   setFrequencyNormalized(normalized: boolean): void;
   setMapGrain(grain: MapGrain): void;
   setProvinceSet(set: ProvinceSet): void;
   setMapStyle(style: MapStyle): void;
+  setPanelLayout(layout: PanelLayout): void;
   setMapEmphasis(tips: Uint8Array | null): void;
   setBranchLabel(label: BranchLabel): void;
+  setShowAllBranchLabels(showAll: boolean): void;
   setTipLabel(label: string): void;
   setShowConfidence(show: boolean): void;
   setShowBranches(showBranches: boolean): void;
@@ -176,14 +184,17 @@ export const useUi = create<UiState>((set) => ({
   frequenciesOpen: false,
   entropyOpen: false,
   entropyGene: null,
+  entropyMode: "entropy",
   entropyZoom: null,
   frequencyScope: "home",
   frequencyNormalized: true,
   mapGrain: null,
   provinceSet: "vn34",
   mapStyle: "pie",
+  panelLayout: "hybrid",
   mapEmphasis: null,
   branchLabel: "clade",
+  showAllBranchLabels: false,
   tipLabel: "name",
   showConfidence: false,
   showBranches: true,
@@ -249,14 +260,17 @@ export const useUi = create<UiState>((set) => ({
   setEntropyOpen: (entropyOpen) => set({ entropyOpen }),
   // Đổi gen thì khoảng phóng của gen cũ không còn nghĩa.
   setEntropyGene: (entropyGene) => set({ entropyGene, entropyZoom: null }),
+  setEntropyMode: (entropyMode) => set({ entropyMode }),
   setEntropyZoom: (entropyZoom) => set({ entropyZoom }),
   setFrequencyScope: (frequencyScope) => set({ frequencyScope }),
   setFrequencyNormalized: (frequencyNormalized) => set({ frequencyNormalized }),
   setMapGrain: (mapGrain) => set({ mapGrain }),
   setProvinceSet: (provinceSet) => set({ provinceSet }),
   setMapStyle: (mapStyle) => set({ mapStyle }),
+  setPanelLayout: (panelLayout) => set({ panelLayout }),
   setMapEmphasis: (mapEmphasis) => set({ mapEmphasis }),
   setBranchLabel: (branchLabel) => set({ branchLabel }),
+  setShowAllBranchLabels: (showAllBranchLabels) => set({ showAllBranchLabels }),
   setTipLabel: (tipLabel) => set({ tipLabel }),
   setShowConfidence: (showConfidence) => set({ showConfidence }),
   setShowBranches: (showBranches) => set({ showBranches }),
@@ -302,8 +316,10 @@ export const useUi = create<UiState>((set) => ({
       selectedProvisional: null,
       mapGrain: null,
       mapStyle: "pie",
+      panelLayout: "hybrid",
       mapEmphasis: null,
       branchLabel: "clade",
+      showAllBranchLabels: false,
       tipLabel: "name",
       showConfidence: false,
       showBranches: true,
@@ -311,6 +327,7 @@ export const useUi = create<UiState>((set) => ({
       zoomClade: null,
       cladeRequest: null,
       entropyGene: null,
+      entropyMode: "entropy",
       entropyZoom: null,
       animation: { playing: false, loop: false, cumulative: false, duration: DEFAULT_DURATION },
       animationBounds: null,

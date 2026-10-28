@@ -5,7 +5,7 @@ import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
 import { brushMove, brushStart, type BrushDrag } from "../tree/brush";
 import { niceTicks } from "../tree/dates";
-import { entropyBars, type EntropyMode, type GeneEntropy } from "../tree/entropy";
+import { entropyBars, type GeneEntropy } from "../tree/entropy";
 import { InfoTip } from "./InfoTip";
 import { useSize } from "./useSize";
 
@@ -71,7 +71,8 @@ export function EntropyPanel(props: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const id = useId();
-  const [mode, setMode] = useState<EntropyMode>("entropy");
+  const mode = useUi((state) => state.entropyMode);
+  const setMode = useUi((state) => state.setEntropyMode);
   const [typed, setTyped] = useState("");
   const [hover, setHover] = useState<Hover | null>(null);
   const [dragging, setDragging] = useState<[number, number] | null>(null);

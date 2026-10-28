@@ -4,6 +4,7 @@ import { columnFromValues } from "./columns";
 import {
   acknowledgementTable,
   authorTable,
+  diversityTable,
   metadataTable,
   newickName,
   toNewick,
@@ -118,5 +119,35 @@ describe("bảng TSV của phần đang lọc", () => {
       ["a2", "", "", ""],
       ["b'1", "OR3", "Henn et al.", "Broad"],
     ]);
+  });
+});
+
+describe("diversityTable: Genetic diversity data (TSV) as Auspice writes it (Phase 48, N3)", () => {
+  const data = {
+    positions: Int32Array.from([3, 160, 161]),
+    entropy: Float32Array.from([0.1234567, 0, 0.5]),
+    events: Int32Array.from([2, 0, 7]),
+  };
+
+  it("has gene, position and entropy for a gene, entropy to three decimals", () => {
+    expect(diversityTable("E", data, "entropy")).toEqual({
+      header: ["gene", "position", "entropy"],
+      rows: [
+        ["E", "3", "0.123"],
+        ["E", "160", "0.000"],
+        ["E", "161", "0.500"],
+      ],
+    });
+  });
+
+  it("has base and events for the whole genome", () => {
+    expect(diversityTable("nuc", data, "events")).toEqual({
+      header: ["base", "events"],
+      rows: [
+        ["3", "2"],
+        ["160", "0"],
+        ["161", "7"],
+      ],
+    });
   });
 });

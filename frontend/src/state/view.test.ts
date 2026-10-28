@@ -210,3 +210,23 @@ describe("kiểu bản đồ (Phase 47, M7)", () => {
     expect(parseViewQuery("mapStyle=bubbles").mapStyle).toBeUndefined();
   });
 });
+
+describe("hiện mọi nhãn nhánh (Phase 48, N1)", () => {
+  it("ghi showBranchLabels=all khi bật, như Auspice; đi và về qua URL", () => {
+    expect(DEFAULT_VIEW.showAllBranchLabels).toBe(false);
+    expect(viewQuery(view({ showAllBranchLabels: true }), "clade")).toBe("showBranchLabels=all");
+    expect(parseViewQuery("showBranchLabels=all").showAllBranchLabels).toBe(true);
+    expect(parseViewQuery("showBranchLabels=some").showAllBranchLabels).toBeUndefined();
+  });
+});
+
+describe("bố cục panel (Phase 48, N4)", () => {
+  it("Lai là mặc định và không lên URL; full và grid ghi p= như Auspice", () => {
+    expect(DEFAULT_VIEW.panelLayout).toBe("hybrid");
+    expect(viewQuery(view({ panelLayout: "full" }), "clade")).toBe("p=full");
+    expect(viewQuery(view({ panelLayout: "grid" }), "clade")).toBe("p=grid");
+    expect(parseViewQuery("p=grid").panelLayout).toBe("grid");
+    expect(parseViewQuery("p=hybrid").panelLayout).toBeUndefined();
+    expect(parseViewQuery("p=columns").panelLayout).toBeUndefined();
+  });
+});

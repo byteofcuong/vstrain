@@ -292,6 +292,28 @@ describe("nhãn nhánh không chồng nhau", () => {
     ).toEqual(["A"]);
   });
 
+  it("hiện mọi nhãn (Phase 48, N1): vẽ cả nhãn đè nhau và nhãn dưới ngưỡng 3%, như showAllBranchLabels của Auspice", () => {
+    const big = parseTree(randomTree(40, 2));
+    const padded = { view: { scaleX: 400, scaleY: 400, offsetX: 20, offsetY: 20 }, width: 440, height: 440 };
+    // Tip 0 chỉ là 2,5% số tip: dưới ngưỡng.
+    expect(
+      draw(
+        scene(big, "rect", 400, { ...padded, branchLabels: [[big.tipNode[0], "T"]], showAllBranchLabels: true }),
+      ).recorder.texts.map((text) => text.text),
+    ).toEqual(["T"]);
+    expect(
+      texts({
+        branchLabels: [
+          [3, long],
+          [1, "A"],
+        ],
+        showAllBranchLabels: true,
+      }).sort(),
+    ).toEqual(["A", long].sort());
+    // Node bị lọc ra vẫn không có nhãn.
+    expect(texts({ branchLabels: [[3, long]], showAllBranchLabels: true, tipVisible: new Uint8Array(5) })).toEqual([]);
+  });
+
   it("nhãn không giao nhau vẫn vẽ đủ; phóng to cho hai nhãn rời nhau thì cả hai hiện", () => {
     expect(
       texts({

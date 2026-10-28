@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { smallTree } from "./fixtures";
-import { genotypeColumn, genotypeKey, parseGenotypeKey, toggleGenotypePosition } from "./genotype";
+import { genotypeColumn, genotypeKey, parseGenotypeKey, parsePositions, toggleGenotypePosition } from "./genotype";
 import { parseMutations, type MutationFile } from "./mutations";
 import { parseTree } from "./parse";
 
@@ -104,5 +104,21 @@ describe("genotypeColumn with several positions (Phase 39)", () => {
       "K / A",
       "K / A",
     ]);
+  });
+});
+
+describe("parsePositions: the positions typed under the genotype colouring (Phase 48, N2)", () => {
+  it("reads one position or several separated by commas, as decodePositions of Auspice", () => {
+    expect(parsePositions("160", 495)).toEqual([160]);
+    expect(parsePositions(" 161, 160 ,160", 495)).toEqual([160, 161]);
+  });
+
+  it("refuses the whole input when one position is not a whole number within the gene", () => {
+    for (const text of ["", "0", "-3", "abc", "1.5", "160,", "496", "12a"])
+      expect(parsePositions(text, 495), text).toBeNull();
+  });
+
+  it("takes any positive position when the length of the gene is not known", () => {
+    expect(parsePositions("9000", null)).toEqual([9000]);
   });
 });

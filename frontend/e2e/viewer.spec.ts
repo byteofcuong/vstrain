@@ -179,6 +179,8 @@ test("the colour columns and the legend counts agree with the manifest and the c
     "Không tô màu",
     ...data.manifest.columns.map((column) => column.title.vi),
     "Ngày (trên cây)",
+    // Mục chọn kiểu gen theo gen và vị trí (Phase 48), vì bản publish có chú thích genome.
+    "Kiểu gen…",
   ]);
   // Mặc định tô màu theo genotype.
   await expect(select).toHaveValue("clade");

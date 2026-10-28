@@ -2752,3 +2752,62 @@ div.notice {
   flex-basis: 0;
   opacity: 0.8;
 }
+
+/* Mục "Kiểu gen…" của ô tô màu (Phase 48). */
+.genotype-picker {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.5rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.genotype-picker .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/*
+ * Bố cục panel `p=grid` và `p=full` của Auspice (Phase 48). Lưới: hai cột bằng nhau. Đầy đủ: mỗi panel một hàng cả
+ * chiều ngang, vùng làm việc cuộn; mỗi panel cao cố định để vẫn vừa một màn hình.
+ */
+.stage--grid.stage--side {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.stage--full,
+.stage--full.stage--side,
+.stage--full.stage--bottom,
+.stage--full.stage--side.stage--bottom {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  grid-auto-rows: auto;
+  grid-template-areas: none;
+  overflow-y: auto;
+}
+
+.stage--full > * {
+  grid-area: auto;
+}
+
+.stage--full .tree {
+  height: 75vh;
+}
+
+.stage--full .context {
+  height: 70vh;
+  border-top: 1px solid var(--line);
+}
+
+.stage--full .bottom {
+  grid-auto-flow: row;
+}
+
+.stage--full .bottom > * {
+  height: 45vh;
+}
+
+.stage--full .bottom > * + * {
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}

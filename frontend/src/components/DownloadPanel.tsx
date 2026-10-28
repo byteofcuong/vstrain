@@ -6,7 +6,17 @@ import type { DatasetSession } from "../data/session";
 import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
 import type { Column } from "../tree/columns";
-import { acknowledgementTable, authorTable, metadataTable, toNewick, toNexus, tsv, type Table } from "../tree/export";
+import type { EntropyMode, GeneEntropy } from "../tree/entropy";
+import {
+  acknowledgementTable,
+  authorTable,
+  diversityTable,
+  metadataTable,
+  toNewick,
+  toNexus,
+  tsv,
+  type Table,
+} from "../tree/export";
 import type { Tree } from "../tree/parse";
 import { composeSvg, type LegendEntry } from "../tree/svg";
 import { Icon } from "./Icon";
@@ -26,10 +36,21 @@ interface Props {
   /** Kho của workflow dựng cây, ghi vào chú thích ảnh; không biết thì không ghi. */
   workflowRepository: string | null;
   exportRef: React.MutableRefObject<TreeExport | null>;
+  /** Các thanh của panel đa dạng đang xem, cho file "Genetic diversity data" (Phase 48); `null` khi panel đóng. */
+  diversity: { gene: string; data: GeneEntropy; mode: EntropyMode } | null;
 }
 
 type Kind =
-  "newickTime" | "newickDiv" | "nexus" | "metadata" | "authors" | "acknowledgements" | "fasta" | "svg" | "png";
+  | "newickTime"
+  | "newickDiv"
+  | "nexus"
+  | "metadata"
+  | "authors"
+  | "acknowledgements"
+  | "fasta"
+  | "diversity"
+  | "svg"
+  | "png";
 
 const MIME = {
   text: "text/plain;charset=utf-8",
@@ -155,6 +176,13 @@ export function DownloadPanel(props: Props) {
           }
           break;
         }
+        case "diversity":
+          if (!props.diversity) throw new Error(t("loading"));
+          save(
+            `${prefix}_diversity.tsv`,
+            table(diversityTable(props.diversity.gene, props.diversity.data, props.diversity.mode)),
+          );
+          break;
         case "svg":
         case "png": {
           const drawn = picture();
@@ -188,6 +216,9 @@ export function DownloadPanel(props: Props) {
     ["authors", t("downloadAuthors"), t("downloadFiltered")],
     ["acknowledgements", t("downloadAcknowledgements"), t("downloadFiltered")],
     ["fasta", t("downloadFasta"), t("downloadFiltered")],
+    ...(props.diversity
+      ? [["diversity", t("downloadDiversity"), t("downloadDiversityScope")] as [Kind, string, string]]
+      : []),
     ["svg", t("downloadSvg"), t("downloadView")],
     ["png", t("downloadPng"), t("downloadView")],
   ];

@@ -200,6 +200,7 @@ export function TreeCanvas({
   const cladeRequest = useUi((state) => state.cladeRequest);
   const setZoomClade = useUi((state) => state.setZoomClade);
   const legendHover = useUi((state) => state.legendHover);
+  const showAllBranchLabels = useUi((state) => state.showAllBranchLabels);
   const mapEmphasis = useUi((state) => state.mapEmphasis);
   const showBranches = useUi((state) => state.showBranches);
   const showRegression = useUi((state) => state.showRegression);
@@ -304,6 +305,7 @@ export function TreeCanvas({
       showConfidence,
       branchLabels,
       branchLabelKind,
+      showAllBranchLabels,
       tipLabels,
       // Mã của cột thành mã vẽ; giá trị thiếu (-1) giữ nguyên.
       emphasisCode: legendHover === null || !coloring ? null : legendHover < 0 ? -1 : coloring.slotOfValue[legendHover],
@@ -322,6 +324,7 @@ export function TreeCanvas({
     showConfidence,
     branchLabels,
     branchLabelKind,
+    showAllBranchLabels,
     tipLabels,
     legendHover,
     mapEmphasis,

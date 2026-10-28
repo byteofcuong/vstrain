@@ -32,6 +32,19 @@ export function parseGenotypeKey(key: string): { gene: string; positions: number
 }
 
 /**
+ * Các vị trí gõ ở mục "Kiểu gen…" của ô tô màu (Phase 48): số nguyên dương cách nhau bằng dấu phẩy, như
+ * `decodePositions` của Auspice, mỗi số không quá `length` khi biết độ dài của gen. Khác Auspice (bỏ lặng lẽ số sai):
+ * có một số sai thì `null`, để ô báo lỗi thay vì tô theo một phần của thứ người dùng gõ.
+ */
+export function parsePositions(text: string, length: number | null): number[] | null {
+  const parts = text.split(",").map((part) => part.trim());
+  if (!parts.every((part) => /^[0-9]{1,6}$/.test(part))) return null;
+  const positions = parts.map(Number);
+  if (!positions.every((position) => position >= 1 && (length === null || position <= length))) return null;
+  return sorted(positions);
+}
+
+/**
  * Shift + bấm một vị trí (`encodeColorByGenotypeCumulative` của Auspice): đang tô theo kiểu gen của cùng gen thì thêm
  * vị trí, hay bỏ nó nếu đã có (trừ khi nó là vị trí duy nhất); khác gen hay không tô theo kiểu gen thì thay hẳn.
  */

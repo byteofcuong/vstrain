@@ -151,12 +151,12 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | Bản đồ vẽ mỗi nơi chốn là một biểu đồ tròn chia theo màu đang tô (`mapHelpers.js`, `pieChart`), cỡ theo số mẫu, trên bản đồ thế giới; chọn cấp `country`/`region` (`r=`) | **làm ở P47** (`SPEC-viewer-ban-do-tron.md`): biểu đồ tròn theo màu đang tô trên từng miền, vùng, tỉnh Việt Nam, cùng công thức cỡ, cùng lát xám, hình tròn màu trung bình khi tô theo ngày, rê thì tip to lên; chế độ "Mật độ" giữ bản đồ cũ (`mapStyle=density`). Vẫn không có bản đồ thế giới | mẫu bối cảnh ngoài Việt Nam không có trên bản đồ |
 | "Focus on selected" (`focus=selected`) | không | |
 | "Explode tree by" | không | |
-| "Show all labels" cho nhãn nhánh (`showBranchLabels=all`) | không (luôn ẩn bớt nhãn đè nhau, P31) | |
-| Mục "Genotype" trong ô tô màu: gõ gen và vị trí | chỉ đặt được từ panel đa dạng hoặc bảng đột biến | |
+| "Show all labels" cho nhãn nhánh (`showBranchLabels=all`) | **làm ở P48** ("Hiện mọi nhãn") | `SPEC-viewer-auspice-nho.md` N1 |
+| Mục "Genotype" trong ô tô màu: gõ gen và vị trí | **làm ở P48** ("Kiểu gen…"); vị trí sai thì báo thay vì bỏ lặng lẽ | N2 |
 | Kéo thả file CSV/TSV vào trang để thêm cột metadata | không | |
-| Tải "Genetic diversity data (TSV)" | không | |
-| Bố cục panel "full"/"grid" (`p=`) | một bố cục cố định ("Lai", P39) | quyết định của người dùng |
-| Thanh trượt ngày bắt đầu từ ngày của gốc | bắt đầu từ ngày của tip sớm nhất | lọc ra cùng tập tip |
+| Tải "Genetic diversity data (TSV)" | **làm ở P48** | N3 |
+| Bố cục panel "full"/"grid" (`p=`) | **làm ở P48**; "Lai" (P39) vẫn là mặc định | N4 |
+| Thanh trượt ngày bắt đầu từ ngày của gốc | **làm ở P48** cho thanh trượt; animation vẫn chạy trong khoảng của tip (có chủ ý) | N5 |
 
 Tần suất theo màu đang tô là **giống** Auspice: panel tần suất của Auspice luôn dùng `controls.colorBy` (`components/frequencies/index.js`), và bấm một thanh entropy là đổi `colorBy` thành kiểu gen tại vị trí đó (`components/entropy/index.js`, `changeColorBy`). Khác duy nhất là viewer mặc định tính trên mẫu Việt Nam (V2.4).
 

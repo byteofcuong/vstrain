@@ -1006,6 +1006,20 @@ Theo plan P45–P50: chỗ khác Auspice lớn nhất của viewer. Đặc tả:
 
 **Điều cần biết:** dataset tổng hợp 35 nghìn tip không có cột địa danh nên không đo được biểu đồ tròn ở cỡ đó. Bán kính tính bằng pixel màn hình như Auspice, nên trên điện thoại hình tròn lớn so với bản đồ.
 
+## Phase 48: các chức năng Auspice nhỏ
+
+Theo plan P45–P50. Đặc tả: `specs/SPEC-viewer-auspice-nho.md` (N1–N6). Không mời reviewer (chỉ giao diện).
+
+- [x] T48.1 "Hiện mọi nhãn" (`showBranchLabels=all`): bỏ ngưỡng 3% và bước bỏ nhãn đè nhau; `DrawStats.branchLabelsDrawn`. Kiểm chứng: `draw.parity.test.ts`, `view.test.ts`, e2e `auspice-small.spec.ts`
+- [x] T48.2 Mục "Kiểu gen…" trong ô tô màu (gen theo chú thích genome, vị trí theo `parsePositions`). Kiểm chứng: `genotype.test.ts`, e2e
+- [x] T48.3 Tải "Genetic diversity data (TSV)" (`diversityTable`; chế độ của panel đa dạng lên store). Kiểm chứng: `export.test.ts`, e2e
+- [x] T48.4 Bố cục `p=full`, `p=grid` ("Lai" vẫn mặc định). Kiểm chứng: `view.test.ts`, e2e
+- [x] T48.5 Thanh trượt ngày bắt đầu từ ngày của gốc (`sliderExtent`); animation giữ khoảng của tip. Kiểm chứng: `dates.test.ts`, e2e
+
+**Kiểm chứng (2026-10-28, mã cuối):** `npm test` 681 passed; typecheck, lint sạch; `npm run e2e` 133 passed; `npm run e2e:web` 142 passed. Backend không đổi. Mutation check: 14/14 bị bắt (`do-dac/scripts/mutation/mutants_p48.py`). Ảnh: `do-dac/results/P48-auspice-nho/anh/`.
+
+**Điều cần biết:** thử cho animation chạy từ ngày của gốc như Auspice thì e2e A1 hỏng: gốc DENV1 sớm hơn tip đầu tiên vài chục năm, gần nửa lượt chạy không có tip; giữ animation trong khoảng của tip.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

@@ -88,3 +88,14 @@ export function dateExtent(numDate: Float64Array, tipNode: Int32Array): [number,
   }
   return last > first ? [first, last] : null;
 }
+
+/**
+ * Khoảng của thanh trượt ngày và của animation (Phase 48): từ ngày của gốc trừ 0,01 năm, như `getMinCalDateViaTree`
+ * của Auspice, tới ngày của tip muộn nhất. Gốc không có ngày thì như `dateExtent`.
+ */
+export function sliderExtent(numDate: Float64Array, tipNode: Int32Array): [number, number] | null {
+  const tips = dateExtent(numDate, tipNode);
+  if (!tips) return null;
+  const root = numDate[0];
+  return Number.isNaN(root) || root - 0.01 >= tips[0] ? tips : [root - 0.01, tips[1]];
+}

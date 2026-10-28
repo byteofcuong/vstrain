@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dateExtent, dayRange, decimalYear, isoDate, niceTicks } from "./dates";
+import { dateExtent, dayRange, decimalYear, isoDate, niceTicks, sliderExtent } from "./dates";
 
 const DAY = 86_400_000;
 
@@ -130,5 +130,18 @@ describe("dateExtent", () => {
   it("không tip nào có ngày, hay mọi tip cùng một ngày, thì không có khoảng", () => {
     expect(dateExtent(Float64Array.from([2000, NaN, NaN]), Int32Array.from([1, 2]))).toBeNull();
     expect(dateExtent(Float64Array.from([2000, 2010, 2010]), Int32Array.from([1, 2]))).toBeNull();
+  });
+});
+
+describe("sliderExtent (Phase 48, N5)", () => {
+  it("starts at the date of the root less 0.01 year, as getMinCalDateViaTree of Auspice, and ends at the last tip", () => {
+    const numDate = Float64Array.from([1990, 2001.5, 2019.25, 2010]);
+    const [from, to] = sliderExtent(numDate, Int32Array.from([1, 2, 3]))!;
+    expect(from).toBeCloseTo(1989.99, 10);
+    expect(to).toBe(2019.25);
+  });
+
+  it("falls back to the tips when the root has no date", () => {
+    expect(sliderExtent(Float64Array.from([NaN, 2001.5, 2019.25]), Int32Array.from([1, 2]))).toEqual([2001.5, 2019.25]);
   });
 });

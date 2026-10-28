@@ -1,3 +1,4 @@
+import type { EntropyMode, GeneEntropy } from "./entropy";
 import { commonAncestor } from "./clade";
 import type { Column } from "./columns";
 import { isoDate } from "./dates";
@@ -189,5 +190,21 @@ export function acknowledgementTable(tips: TipText, tipVisible: Uint8Array): Tab
       tips.authors[tip] ?? "",
       tips.institution[tip] ?? "",
     ]),
+  };
+}
+
+/**
+ * "Genetic diversity data (TSV)" như `entropyTSV` của Auspice (Phase 48): mỗi thanh của panel đa dạng một dòng; cả
+ * genome thì `base`, một gen thì `gene`, `position`; rồi `entropy` (ba chữ số thập phân, `toFixed(3)` như Auspice) hay
+ * `events`.
+ */
+export function diversityTable(gene: string, data: GeneEntropy, mode: EntropyMode): Table {
+  const value = (index: number) => (mode === "entropy" ? data.entropy[index].toFixed(3) : String(data.events[index]));
+  const genome = gene === "nuc";
+  return {
+    header: genome ? ["base", mode] : ["gene", "position", mode],
+    rows: Array.from(data.positions, (position, index) =>
+      genome ? [String(position), value(index)] : [gene, String(position), value(index)],
+    ),
   };
 }

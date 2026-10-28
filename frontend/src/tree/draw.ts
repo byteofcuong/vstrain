@@ -51,6 +51,8 @@ export interface Scene {
   /** Nhãn nhánh của loại đang chọn (`[node, nhãn]`); `null` là tắt nhãn nhánh. */
   branchLabels: readonly (readonly [number, string])[] | null;
   branchLabelKind: "clade" | "aa";
+  /** "Show all labels" của Auspice (Phase 48): mọi node đang hiện có nhãn đều hiện nhãn, kể cả nhãn đè nhau. */
+  showAllBranchLabels: boolean;
   /** Nhãn của từng tip (theo thứ tự tip, `null` là không nhãn); `null` là tắt nhãn tip. */
   tipLabels: readonly (string | null)[] | null;
   /** Mã đang được rê chuột trong legend: các tip mang mã đó được vẽ to (`tipRadiusOnLegendMatch`). */
@@ -86,6 +88,8 @@ export interface DrawStats {
   tipMilliseconds: number;
   /** Số tip được vẽ to vì legend hay bản đồ đang được rê chuột (trong khung nhìn). */
   tipsEmphasized: number;
+  /** Số nhãn nhánh được vẽ. */
+  branchLabelsDrawn: number;
 }
 
 /** Phần của Canvas 2D mà việc vẽ cây dùng tới; test thay nó bằng một bản ghi lại các lệnh vẽ. */
@@ -978,9 +982,9 @@ function fontFamily(theme: Theme): string {
  * Nhãn nhánh như `createBranchLabelVisibility` của Auspice; chỉ ở bố cục chữ nhật. Khác Auspice: nhãn đè lên một nhãn
  * đã vẽ thì bị bỏ, nhánh nhiều tip đang hiện được vẽ trước (`specs/SPEC-viewer-cum-dich.md`).
  */
-function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, visibleInView: number): void {
-  const { branchLabels, branchLabelKind, positions, view, width, height, theme } = scene;
-  if (branchLabels === null || positions.layout !== "rect") return;
+function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, visibleInView: number): number {
+  const { branchLabels, branchLabelKind, showAllBranchLabels, positions, view, width, height, theme } = scene;
+  if (branchLabels === null || positions.layout !== "rect") return 0;
   const aa = branchLabelKind === "aa";
   const size = aa ? 10 : 14;
   ctx.font = `${aa ? 500 : 700} ${size}px ${fontFamily(theme)}`;
@@ -991,7 +995,8 @@ function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, 
   for (const [node, label] of branchLabels) {
     // Auspice còn luôn hiện nhãn clade ở gốc cây; ở đây gốc luôn qua ngưỡng (nó chứa mọi tip đang hiện), và node bị
     // lọc ra có 0 tip đang hiện nên không bao giờ qua, nên một phép so là đủ.
-    if (!(visibleBelow[node] > BRANCH_LABEL_SHARE * visibleInView)) continue;
+    if (showAllBranchLabels ? visibleBelow[node] === 0 : !(visibleBelow[node] > BRANCH_LABEL_SHARE * visibleInView))
+      continue;
     const px = view.offsetX + positions.x[node] * view.scaleX - 5;
     const py = view.offsetY + positions.y[node] * view.scaleY - 5;
     if (px < 0 || py < 0 || px > width + 5 || py > height) continue;
@@ -1014,10 +1019,11 @@ function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, 
         top < boxes[k + 3] + BRANCH_LABEL_GAP &&
         boxes[k + 1] < py + BRANCH_LABEL_GAP;
     }
-    if (overlaps) continue;
+    if (overlaps && !showAllBranchLabels) continue;
     boxes.push(left, top, right, py);
     ctx.fillText(label, right, py);
   }
+  return boxes.length / 4;
 }
 
 /** Nhãn tip như `updateTipLabels` của Auspice: chỉ khi khung nhìn có ít tip đang hiện. */
@@ -1195,7 +1201,7 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
   if (scene.hoverTip >= 0 && scene.hoverTip < scene.tree.tipCount && scene.tipVisible[scene.hoverTip]) {
     redrawTip(ctx, scene, scene.hoverTip, TIP_RADIUS_HOVER);
   }
-  drawBranchLabels(ctx, scene, scratch.visibleBelow, tips.visibleInView);
+  const branchLabelsDrawn = drawBranchLabels(ctx, scene, scratch.visibleBelow, tips.visibleInView);
   drawTipLabels(ctx, scene, tips);
   drawConfidence(ctx, scene, scratch, groups);
   drawRegression(ctx, scene);
@@ -1207,5 +1213,6 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
     branchMilliseconds: branchesDone - started,
     tipMilliseconds: tipsDone - branchesDone,
     tipsEmphasized,
+    branchLabelsDrawn,
   };
 }

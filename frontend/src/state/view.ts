@@ -19,6 +19,8 @@ export interface ViewState {
   layout: Layout;
   axis: Axis;
   branchLabel: BranchLabel;
+  /** "Show all labels" của Auspice (`showBranchLabels=all`; Phase 48). */
+  showAllBranchLabels: boolean;
   /** `name` (mặc định), `none`, hoặc khoá cột. */
   tipLabel: string;
   showConfidence: boolean;
@@ -28,6 +30,8 @@ export interface ViewState {
   mapOpen: boolean;
   /** Bản đồ biểu đồ tròn theo màu đang tô (như Auspice, mặc định) hay tô theo số mẫu (`mapStyle=density`; Phase 47). */
   mapStyle: MapStyle;
+  /** Bố cục panel: "Lai" (P39, mặc định), hay `p=full`, `p=grid` của Auspice (Phase 48). */
+  panelLayout: PanelLayout;
   frequenciesOpen: boolean;
   /** Panel entropy (`d=…,entropy`). */
   entropyOpen: boolean;
@@ -43,6 +47,7 @@ export interface ViewState {
 }
 
 export type MapStyle = "pie" | "density";
+export type PanelLayout = "hybrid" | "full" | "grid";
 
 export interface AnimateState {
   /** Điểm đầu và điểm cuối của lượt, dạng YYYY-MM-DD. */
@@ -68,12 +73,14 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   layout: "rect",
   axis: "time",
   branchLabel: "clade",
+  showAllBranchLabels: false,
   tipLabel: "name",
   showConfidence: false,
   showBranches: true,
   showRegression: true,
   mapOpen: true,
   mapStyle: "pie",
+  panelLayout: "hybrid",
   frequenciesOpen: false,
   entropyOpen: false,
   entropyZoom: null,
@@ -130,9 +137,11 @@ export function viewQuery(state: ViewState, defaultColor: string | null): string
   }
   if (state.axis !== DEFAULT_VIEW.axis) parts.push("m=div");
   if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
+  if (state.showAllBranchLabels) parts.push("showBranchLabels=all");
   if (state.tipLabel !== DEFAULT_VIEW.tipLabel) parts.push(`tl=${encode(state.tipLabel)}`);
   if (state.showConfidence) parts.push("ci");
   if (state.mapStyle !== DEFAULT_VIEW.mapStyle) parts.push(`mapStyle=${state.mapStyle}`);
+  if (state.panelLayout !== DEFAULT_VIEW.panelLayout) parts.push(`p=${state.panelLayout}`);
   if (
     state.mapOpen !== DEFAULT_VIEW.mapOpen ||
     state.frequenciesOpen !== DEFAULT_VIEW.frequenciesOpen ||
@@ -221,8 +230,14 @@ export function parseViewQuery(query: string): ViewRequest {
       case "regression":
         if (Object.hasOwn(SHOW_HIDE, raw)) request.showRegression = SHOW_HIDE[raw];
         break;
+      case "p":
+        if (raw === "full" || raw === "grid") request.panelLayout = raw;
+        break;
       case "mapStyle":
         if (MAP_STYLES.includes(raw as MapStyle)) request.mapStyle = raw as MapStyle;
+        break;
+      case "showBranchLabels":
+        if (raw === "all") request.showAllBranchLabels = true;
         break;
       case "branchLabel":
         if (BRANCH_LABELS.includes(raw as BranchLabel)) request.branchLabel = raw as BranchLabel;
