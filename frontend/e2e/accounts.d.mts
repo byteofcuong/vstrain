@@ -25,5 +25,6 @@ export function genomesOutsideBuild(slug: string, count: number): Genome[];
 
 /** Một file trong bộ nhớ, ở dạng mà `setInputFiles` nhận. */
 export type FilePayload = Extract<Parameters<Locator["setInputFiles"]>[0], { name: string }>;
+export function textFile(name: string, mimeType: string, text: string): FilePayload;
 export function fastaFile(name: string, text: string): FilePayload;
 export function submissionCounts(): { submissions: number; placements: number };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { arrangeRows, explodeTree } from "./arrange";
 import { randomTree, smallTree } from "./fixtures";
 import { buildBranchGrid, gridSize, nearestBranch } from "./grid";
 import { computePositions } from "./layout";
@@ -252,5 +253,21 @@ describe("buildBranchGrid, stems of the radial layout (Phase 42)", () => {
       }
     }
     expect(quadrants.size).toBe(4);
+  });
+});
+
+describe("nearestBranch, exploded tree (Phase 49, X2)", () => {
+  it("has no connector between a subtree root and its old parent", () => {
+    const explosion = explodeTree(tree, Int32Array.from([0, 0, 0, 1, 1, 1, 0, 1]), [1, 0])!;
+    const positions = computePositions(tree, "rect", "time", null, null, {
+      order: arrangeRows(tree, explosion, null),
+      owner: explosion.owner,
+    });
+    const grid = buildBranchGrid(tree, positions);
+
+    // Gốc ở x = 0, y = 0,75 (cùng hàng với a1); B ở y = 0,375. Cây chưa tách thì đoạn nối của gốc nằm ở đây.
+    expect(nearestBranch(grid, 0.005, 0.55, 0.01, 0.01, everything)).toBe(-1);
+    // Đoạn nối của B (x = 0,25, từ b1 ở 0,25 tới b3 ở 0,5) vẫn còn.
+    expect(nearestBranch(grid, 0.25, 0.45, 0.01, 0.01, everything)).toBe(4);
   });
 });

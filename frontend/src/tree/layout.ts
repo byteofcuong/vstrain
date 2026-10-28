@@ -22,6 +22,14 @@ export interface Positions {
   /** Khoảng độ phân kỳ của trục dọc ở bố cục clock; ở hai bố cục kia bằng `min`, `max`. */
   yMin: number;
   yMax: number;
+  /** Cây đã tách (`tree/arrange.ts`): gốc của cây con chứa từng node; `null` khi cây không bị tách. */
+  owner: Int32Array | null;
+}
+
+/** Thứ tự dọc thay cho `tree.order` (Focus on selected, Explode tree by; Phase 49). */
+export interface Arrangement {
+  order: Float32Array;
+  owner: Int32Array | null;
 }
 
 const FULL_TURN = 2 * Math.PI;
@@ -63,8 +71,14 @@ export function computePositions(
   chosenAxis: Axis,
   extent: readonly [number, number] | null = null,
   yExtent: readonly [number, number] | null = null,
+  arrangement: Arrangement | null = null,
 ): Positions {
-  const { nodeCount, tipCount, parent, order } = tree;
+  const { nodeCount, tipCount, parent } = tree;
+  const order = arrangement?.order ?? tree.order;
+  const owner = arrangement?.owner ?? null;
+  // Hàng đầu và hàng cuối; thứ tự thường là 0 tới tipCount − 1.
+  const [first, last] = arrangement ? valueRange(order, nodeCount, null) : [0, tipCount - 1];
+  const rowSpan = last - first;
   const axis = layout === "clock" ? "time" : chosenAxis;
   const values = axisValues(tree, axis);
   const [min, max] = valueRange(values, nodeCount, extent);
@@ -80,12 +94,11 @@ export function computePositions(
   const x = new Float32Array(nodeCount);
   const y = new Float32Array(nodeCount);
   if (layout === "rect") {
-    const rows = Math.max(1, tipCount - 1);
     for (let i = 0; i < nodeCount; i++) {
       x[i] = along[i];
-      y[i] = tipCount > 1 ? order[i] / rows : 0.5;
+      y[i] = rowSpan > 0 ? (order[i] - first) / rowSpan : 0.5;
     }
-    return { layout, axis, x, y, along, angle: null, min, max, yMin: min, yMax: max };
+    return { layout, axis, x, y, along, angle: null, min, max, yMin: min, yMax: max, owner };
   }
 
   if (layout === "clock") {
@@ -96,15 +109,17 @@ export function computePositions(
       const div = tree.div[i];
       y[i] = Number.isNaN(div) ? (parent[i] >= 0 ? y[parent[i]] : 1) : 1 - (div - yMin) / ySpan;
     }
-    return { layout, axis, x, y, along, angle: null, min, max, yMin, yMax };
+    return { layout, axis, x, y, along, angle: null, min, max, yMin, yMax, owner };
   }
 
   const angle = new Float32Array(nodeCount);
+  // Cả vòng là các hàng cộng một bước trung bình, để tip cuối không trùng tip đầu: thứ tự thường cho `order / tipCount`.
+  const turn = tipCount > 1 && rowSpan > 0 ? rowSpan + rowSpan / (tipCount - 1) : Math.max(1, tipCount);
   for (let i = 0; i < nodeCount; i++) {
-    const theta = (order[i] / Math.max(1, tipCount)) * FULL_TURN;
+    const theta = ((order[i] - first) / turn) * FULL_TURN;
     angle[i] = theta;
     x[i] = 0.5 + 0.5 * along[i] * Math.cos(theta);
     y[i] = 0.5 + 0.5 * along[i] * Math.sin(theta);
   }
-  return { layout, axis, x, y, along, angle, min, max, yMin: min, yMax: max };
+  return { layout, axis, x, y, along, angle, min, max, yMin: min, yMax: max, owner };
 }

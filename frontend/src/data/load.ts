@@ -40,8 +40,11 @@ export interface ColumnInfo {
   scope: "tip" | "node";
   /** `categorical`, `ordinal`, `boolean` (mã hoá từ điển) hoặc `continuous`, `temporal` (mảng số). */
   type: string;
-  /** `workflow`: coloring của Nextstrain; `webapp`: tỉnh, vùng Việt Nam, nhóm mẫu, lấy từ database lúc publish. */
-  source: "workflow" | "webapp";
+  /**
+   * `workflow`: coloring của Nextstrain; `webapp`: tỉnh, vùng Việt Nam, nhóm mẫu, lấy từ database lúc publish; `drop`:
+   * cột từ file người xem thả vào trang (Phase 49), không có trong bản publish.
+   */
+  source: "workflow" | "webapp" | "drop";
   title: { vi: string; en: string };
   /** Số giá trị khác nhau; `null` với cột số. */
   valueCount: number | null;

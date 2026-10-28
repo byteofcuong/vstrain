@@ -16,9 +16,16 @@ export function subtreeEnd(parent: Int32Array): Int32Array {
 /**
  * Hộp bao (hệ toạ độ cây) để phóng vào clade của `node`. Bố cục chữ nhật: theo chiều dọc phủ các tip của clade,
  * theo chiều ngang từ vị trí của cha (để thấy cả nhánh vừa bấm) tới node xa nhất. Bố cục toả tròn: phủ mọi node
- * của clade cùng cha của nó.
+ * của clade cùng cha của nó. `only` (Focus on selected, Phase 49): chỉ bao các node đang hiện, như `getFocusedNodes`
+ * của Auspice. Clade không có node nào hiện thì hộp không dùng được (ở bố cục chữ nhật `y0` là `Infinity`).
  */
-export function cladeBox(tree: Tree, positions: Positions, node: number, end = subtreeEnd(tree.parent)): Box {
+export function cladeBox(
+  tree: Tree,
+  positions: Positions,
+  node: number,
+  end = subtreeEnd(tree.parent),
+  only: Uint8Array | null = null,
+): Box {
   const { x, y } = positions;
   const up = tree.parent[node];
   let x0 = up >= 0 ? x[up] : x[node];
@@ -29,7 +36,12 @@ export function cladeBox(tree: Tree, positions: Positions, node: number, end = s
   if (positions.layout !== "rect" && up >= 0) {
     y0 = y1 = y[up];
   }
+  // Cây đã tách: chỉ các node cùng cây con với clade (những cây con khác nằm ở chỗ khác trên trục dọc). Gốc chứa mọi
+  // cây con.
+  const owner = node > 0 ? positions.owner : null;
+  const home = owner ? owner[node] : 0;
   for (let i = node; i <= end[node]; i++) {
+    if ((owner && owner[i] !== home) || (only && !only[i])) continue;
     if (x[i] < x0) x0 = x[i];
     if (x[i] > x1) x1 = x[i];
     if (y[i] < y0) y0 = y[i];

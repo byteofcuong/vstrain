@@ -104,9 +104,14 @@ export function genomesOutsideBuild(slug, count) {
   return genomes;
 }
 
+/** Một file văn bản trong bộ nhớ, ở dạng mà `setInputFiles` của Playwright nhận. */
+export function textFile(name, mimeType, text) {
+  return { name, mimeType, buffer: Buffer.from(text, "utf8") };
+}
+
 /** Một file FASTA trong bộ nhớ, ở dạng mà `setInputFiles` của Playwright nhận. */
 export function fastaFile(name, text) {
-  return { name, mimeType: "text/plain", buffer: Buffer.from(text, "utf8") };
+  return textFile(name, "text/plain", text);
 }
 
 /** Số tip tạm và số mẫu nộp đang có trong database, để một test biết nó đã dọn sạch. */

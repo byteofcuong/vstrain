@@ -230,3 +230,19 @@ describe("bố cục panel (Phase 48, N4)", () => {
     expect(parseViewQuery("p=columns").panelLayout).toBeUndefined();
   });
 });
+
+describe("Focus on selected và Explode tree (Phase 49, X1, X2)", () => {
+  it("ghi focus=selected khi bật, như Auspice; đi và về qua URL; bỏ giá trị lạ", () => {
+    expect(DEFAULT_VIEW.focusSelected).toBe(false);
+    expect(viewQuery(view({ focusSelected: true }), "clade")).toBe("focus=selected");
+    expect(parseViewQuery("focus=selected").focusSelected).toBe(true);
+    expect(parseViewQuery("focus=all").focusSelected).toBeUndefined();
+  });
+
+  it("ghi ex=<cột> khi cây đang tách; đi và về qua URL; bỏ khoá không hợp lệ", () => {
+    expect(DEFAULT_VIEW.explodeKey).toBeNull();
+    expect(viewQuery(view({ explodeKey: "country" }), "clade")).toBe("ex=country");
+    expect(parseViewQuery("ex=country").explodeKey).toBe("country");
+    expect(parseViewQuery("ex=a%20b").explodeKey).toBeUndefined();
+  });
+});

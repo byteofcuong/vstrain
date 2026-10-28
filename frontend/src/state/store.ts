@@ -66,6 +66,10 @@ interface UiState {
   mapEmphasis: Uint8Array | null;
   branchLabel: BranchLabel;
   showAllBranchLabels: boolean;
+  /** "Focus on selected" (Phase 49): tip đang hiện chiếm phần lớn chiều dọc của cây. */
+  focusSelected: boolean;
+  /** Cột mà cây được tách theo ("Explode tree by", Phase 49); `null` là cây nguyên. */
+  explodeKey: string | null;
   /** Nhãn tip: `name` là tên hiển thị của mẫu, `none` là tắt, còn lại là khoá của một cột. */
   tipLabel: string;
   /** Vẽ thanh khoảng tin cậy của ngày ở các node (tham số `ci` của Auspice). */
@@ -116,6 +120,8 @@ interface UiState {
   setMapEmphasis(tips: Uint8Array | null): void;
   setBranchLabel(label: BranchLabel): void;
   setShowAllBranchLabels(showAll: boolean): void;
+  setFocusSelected(focus: boolean): void;
+  setExplodeKey(key: string | null): void;
   setTipLabel(label: string): void;
   setShowConfidence(show: boolean): void;
   setShowBranches(showBranches: boolean): void;
@@ -195,6 +201,8 @@ export const useUi = create<UiState>((set) => ({
   mapEmphasis: null,
   branchLabel: "clade",
   showAllBranchLabels: false,
+  focusSelected: false,
+  explodeKey: null,
   tipLabel: "name",
   showConfidence: false,
   showBranches: true,
@@ -271,6 +279,8 @@ export const useUi = create<UiState>((set) => ({
   setMapEmphasis: (mapEmphasis) => set({ mapEmphasis }),
   setBranchLabel: (branchLabel) => set({ branchLabel }),
   setShowAllBranchLabels: (showAllBranchLabels) => set({ showAllBranchLabels }),
+  setFocusSelected: (focusSelected) => set({ focusSelected }),
+  setExplodeKey: (explodeKey) => set({ explodeKey }),
   setTipLabel: (tipLabel) => set({ tipLabel }),
   setShowConfidence: (showConfidence) => set({ showConfidence }),
   setShowBranches: (showBranches) => set({ showBranches }),
@@ -320,6 +330,8 @@ export const useUi = create<UiState>((set) => ({
       mapEmphasis: null,
       branchLabel: "clade",
       showAllBranchLabels: false,
+      focusSelected: false,
+      explodeKey: null,
       tipLabel: "name",
       showConfidence: false,
       showBranches: true,

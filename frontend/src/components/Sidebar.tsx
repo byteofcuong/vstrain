@@ -52,6 +52,11 @@ interface Props {
   sampling: SamplingSummary | null;
   /** Các gen tô theo kiểu gen được, kèm độ dài (số codon, hay số nucleotide với `nuc`; `null` khi không biết). */
   genotypeGenes: GenotypeGene[];
+  /** Các cột tách cây được (Phase 49), và cột đang chọn có tách được không. */
+  explodeKeys: string[];
+  explodeFailed: boolean;
+  /** Mục "Metadata thêm" (kéo thả hay chọn file CSV, TSV; Phase 49). */
+  droppedPanel: React.ReactNode;
 }
 
 export interface GenotypeGene {
@@ -84,6 +89,9 @@ export function Sidebar({
   homeCount,
   sampling,
   genotypeGenes,
+  explodeKeys,
+  explodeFailed,
+  droppedPanel,
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
@@ -94,6 +102,7 @@ export function Sidebar({
   const colorInfo = manifest.columns.find((column) => column.key === ui.colorKey) ?? null;
   const colorId = useId();
   const tipLabelId = useId();
+  const explodeId = useId();
   const fromId = useId();
   const toId = useId();
 
@@ -207,6 +216,8 @@ export function Sidebar({
       <section>
         <Search tips={tips} columns={searchColumns} titles={titles} />
       </section>
+
+      {droppedPanel}
 
       <section>
         <div className="section-head">
@@ -346,6 +357,42 @@ export function Sidebar({
           ]}
           onChange={ui.setLayout}
         />
+        {/* "Focus on selected" của Auspice (Phase 49): không có trục dọc không đơn vị ở bố cục clock. */}
+        <div className="section-head">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={ui.focusSelected && ui.layout !== "clock"}
+              disabled={ui.layout === "clock"}
+              onChange={(event) => ui.setFocusSelected(event.target.checked)}
+            />
+            {ui.layout === "clock" ? t("focusSelectedUnavailable") : t("focusSelected")}
+          </label>
+          <InfoTip topic={t("focusSelected")}>{t("focusSelectedHint")}</InfoTip>
+        </div>
+        {explodeKeys.length > 0 && (
+          // "Explode tree by" của Auspice (Phase 49): cột có giá trị ở cả node trong.
+          <div className="sidebar__select">
+            <label htmlFor={explodeId}>{t("explodeBy")}</label>
+            <select
+              id={explodeId}
+              value={ui.explodeKey ?? ""}
+              onChange={(event) => ui.setExplodeKey(event.target.value || null)}
+            >
+              <option value="">{t("explodeNone")}</option>
+              {explodeKeys.map((key) => (
+                <option key={key} value={key}>
+                  {titles.get(key) ?? key}
+                </option>
+              ))}
+            </select>
+            {explodeFailed && (
+              <p className="hint" role="status">
+                {t("explodeFailed")}
+              </p>
+            )}
+          </div>
+        )}
         {/* Bố cục clock luôn đặt ngày theo trục ngang và độ phân kỳ theo trục dọc, như Auspice. */}
         {ui.layout !== "clock" && (
           <Choice<Axis>

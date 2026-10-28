@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { arrangeRows, explodeTree } from "./arrange";
 import { branchWidths, claimBits, createScratch, drawTree } from "./draw";
 import { draw, namedPaint, Recorder, scene, type Line } from "./draw.testkit";
 import { randomTree, smallTree } from "./fixtures";
@@ -354,5 +355,35 @@ describe("drawTree, with the buffers of an earlier frame", () => {
       expect(second.arcs, layout).toEqual(first.arcs);
       expect(second.rects, layout).toEqual(first.rects);
     }
+  });
+});
+
+describe("drawTree, exploded tree (Phase 49, X2)", () => {
+  // Như `arrange.test.ts`: a2, B và b2 bị cắt khỏi cha. Hàng: a2 0, b1 1, B 1,5, b3 2, a1 = A = gốc 3, b2 4.
+  const tree = parseTree(smallTree());
+  const explosion = explodeTree(tree, Int32Array.from([0, 0, 0, 1, 1, 1, 0, 1]), [1, 0])!;
+  const positions = computePositions(tree, "rect", "time", null, null, {
+    order: arrangeRows(tree, explosion, null),
+    owner: explosion.owner,
+  });
+
+  it("draws no connector from a subtree root to its old parent, and keeps its stem from the parent's position", () => {
+    const { recorder } = draw(scene(tree, "rect", 100, { positions }));
+
+    // Chỉ B còn hai con trong cùng cây con; gốc và A chỉ còn một con, nên không có đoạn nối.
+    expect(sorted(vertical(recorder.lines).map(rise))).toEqual([[25, 25, 50]]);
+    const stems = horizontal(recorder.lines).map((line) => [close(Math.max(line.x0, line.x1)), close(line.y0)]);
+    // Thân của a2 vẫn đi từ vị trí của A (x = 50) tới x = 100, ở hàng của nó (y = 0).
+    expect(stems).toContainEqual([100, 0]);
+    const a2 = horizontal(recorder.lines).find((line) => line.y0 === 0)!;
+    expect(Math.round(Math.min(a2.x0, a2.x1))).toBe(50);
+  });
+
+  it("counts the tips below a node in its own subtree, out of every visible tip", () => {
+    const visible = new Uint8Array(5).fill(1);
+    const widths = branchWidths(tree, visible, undefined, undefined, explosion.owner);
+    const w = (n: number) => 1 + 9 * Math.sqrt((n + 5) / (5 + 5));
+
+    expect(Array.from(widths)).toEqual(Array.from([1, 1, 1, 1, 2, 1, 1, 1], (n) => Math.fround(w(n))));
   });
 });

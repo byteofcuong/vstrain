@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError, getDataset, getPlacements, listDatasets, type DatasetInfo, type Placements } from "../api";
-import type { Manifest } from "../data/load";
+import {
+  acceptsFile,
+  DropError,
+  MAX_DROP_BYTES,
+  readDroppedMetadata,
+  tipLookup,
+  type DroppedColumn,
+} from "../data/dropped";
+import type { ColumnInfo, Manifest } from "../data/load";
+import { translate } from "../i18n";
 import { DatasetSession } from "../data/session";
 import { datasetPath, resolveDataset, type DatasetAddress } from "../route";
 import { AUTHORS_KEY } from "./FilterPanel";
@@ -10,6 +19,7 @@ import { codesSelectionMask, homeMask, selectionMask } from "../map/placement";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
+import { explodeTree } from "../tree/arrange";
 import { colorize, UNKNOWN_COLOR } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
@@ -28,6 +38,7 @@ import { ProvisionalPanel } from "./ProvisionalPanel";
 import { NodeDetail } from "./NodeDetail";
 import { CopyLink } from "./ShareTools";
 import { DownloadPanel } from "./DownloadPanel";
+import { DroppedMetadataPanel, type DropReport } from "./DroppedMetadata";
 import type { TreeExport } from "./TreeCanvas";
 import { Sidebar } from "./Sidebar";
 import { TreeCanvas } from "./TreeCanvas";
@@ -117,6 +128,8 @@ function OpenDataset({
   const setEntropyZoom = useUi((state) => state.setEntropyZoom);
   const branchLabel = useUi((state) => state.branchLabel);
   const showAllBranchLabels = useUi((state) => state.showAllBranchLabels);
+  const focusSelected = useUi((state) => state.focusSelected);
+  const explodeKey = useUi((state) => state.explodeKey);
   const entropyMode = useUi((state) => state.entropyMode);
   const tipLabel = useUi((state) => state.tipLabel);
   const showConfidence = useUi((state) => state.showConfidence);
@@ -139,12 +152,32 @@ function OpenDataset({
     () => (genotype && mutations && tree ? genotypeColumn(tree, mutations, genotype.gene, genotype.positions) : null),
     [genotype, mutations, tree],
   );
+  // Cột từ file người xem thả vào trang (Phase 49): gắn với cây của chúng, như bảng chi tiết của nhánh; cây khác (bản
+  // publish mới, dataset khác) thì không còn.
+  const [dropped, setDropped] = useState<{ tree: Tree; columns: DroppedColumn[]; reports: DropReport[] } | null>(null);
+  const droppedHere = dropped && dropped.tree === tree ? dropped : null;
+  const droppedColumns = droppedHere?.columns ?? NO_DROPPED;
   const columns = useMemo(() => {
     const all = authors ? new Map([...published, [AUTHORS_KEY, authors]]) : new Map(published);
     if (genotypeCol) all.set(genotypeCol.key, genotypeCol);
+    for (const { key, column } of droppedColumns) all.set(key, column);
     return all;
-  }, [published, authors, genotypeCol]);
-  const needColumn = useCallback((key: string) => session.requestColumn(key), [session]);
+  }, [published, authors, genotypeCol, droppedColumns]);
+  // Thanh bên, bảng chi tiết và tiêu đề đọc danh sách cột ở đây: cột của bản publish cộng cột từ file.
+  const viewManifest = useMemo(
+    () =>
+      manifest && droppedColumns.length > 0
+        ? { ...manifest, columns: [...manifest.columns, ...droppedColumns.map(droppedInfo)] }
+        : manifest,
+    [manifest, droppedColumns],
+  );
+  // Cột từ file đã có sẵn trong trang; worker không có chúng.
+  const needColumn = useCallback(
+    (key: string) => {
+      if (!droppedColumns.some((entry) => entry.key === key)) session.requestColumn(key);
+    },
+    [session, droppedColumns],
+  );
 
   // Vừa có manifest: áp trạng thái xem của URL, kiểm theo manifest; phần nào không khớp thì dùng mặc định. Bộ lọc
   // của một cột chờ cột đó tải xong (`pendingFilters`).
@@ -166,6 +199,9 @@ function OpenDataset({
     if (request.axis) ui.setAxis(request.axis);
     if (request.branchLabel) ui.setBranchLabel(request.branchLabel);
     if (request.showAllBranchLabels) ui.setShowAllBranchLabels(true);
+    if (request.focusSelected) ui.setFocusSelected(true);
+    if (request.explodeKey && explodableKeys(manifest).includes(request.explodeKey))
+      ui.setExplodeKey(request.explodeKey);
     if (request.tipLabel && (request.tipLabel === "none" || keys.has(request.tipLabel)))
       ui.setTipLabel(request.tipLabel);
     if (request.showConfidence) ui.setShowConfidence(true);
@@ -209,6 +245,7 @@ function OpenDataset({
     const wanted = [
       colorKey,
       tipLabel,
+      explodeKey,
       ...Object.keys(filters.values),
       "unit",
       "role",
@@ -223,7 +260,19 @@ function OpenDataset({
     if (entropyOpen) session.requestEntropy();
     // Tô theo kiểu gen cần đột biến của cây; panel entropy cần độ dài của gen (chuỗi gốc).
     if (entropyOpen || genotype) session.requestMutations();
-  }, [session, manifest, tree, colorKey, tipLabel, filters.values, mapOpen, frequenciesOpen, entropyOpen, genotype]);
+  }, [
+    session,
+    manifest,
+    tree,
+    colorKey,
+    tipLabel,
+    explodeKey,
+    filters.values,
+    mapOpen,
+    frequenciesOpen,
+    entropyOpen,
+    genotype,
+  ]);
 
   // Khoá kiểu gen của URL chỉ ra gen hay vị trí cây không có: về cách tô mặc định.
   useEffect(() => {
@@ -282,6 +331,8 @@ function OpenDataset({
         axis,
         branchLabel,
         showAllBranchLabels,
+        focusSelected,
+        explodeKey,
         tipLabel,
         showConfidence,
         showBranches,
@@ -324,6 +375,8 @@ function OpenDataset({
     axis,
     branchLabel,
     showAllBranchLabels,
+    focusSelected,
+    explodeKey,
     tipLabel,
     showConfidence,
     showBranches,
@@ -347,6 +400,16 @@ function OpenDataset({
   const coloring = useMemo(
     () => (colorKey === NUM_DATE && tree ? temporalColoring(tree) : colorColumn ? colorize(colorColumn) : null),
     [colorKey, tree, colorColumn],
+  );
+  // Cây tách theo một cột có giá trị ở node trong (Phase 49): cây con theo thứ tự legend của cột. Cột không đổi giá trị
+  // trên cây thì cây giữ nguyên và thanh bên báo.
+  const explodeColumn = explodeKey ? (columns.get(explodeKey) ?? null) : null;
+  const explosion = useMemo(
+    () =>
+      tree && explodeColumn?.nodeCodes
+        ? explodeTree(tree, explodeColumn.nodeCodes, colorize(explodeColumn).order)
+        : null,
+    [tree, explodeColumn],
   );
   const unitColumn = columns.get("unit") ?? null;
   const regionColumn = columns.get("vn_region") ?? null;
@@ -414,14 +477,71 @@ function OpenDataset({
     only[detailTip] = 1;
     return only;
   }, [tipVisible, detailTip]);
+  // Đọc các file được thả vào hay được chọn: mỗi file một bảng báo; cột trùng khoá với lần thả trước thì thay.
+  const [dragging, setDragging] = useState(false);
+  const addFiles = useCallback(
+    async (files: File[]) => {
+      if (!tree || !manifest) return;
+      const lookup = tipLookup(tree.tipNames, tips?.displayName ?? null, tips?.accession ?? null);
+      const reserved = new Set([...manifest.columns.map((column) => column.key), AUTHORS_KEY, NUM_DATE]);
+      const reports: DropReport[] = [];
+      const added: DroppedColumn[] = [];
+      for (const file of files) {
+        if (!acceptsFile(file.name, file.type)) {
+          reports.push({ fileName: file.name, result: null, error: "type" });
+          continue;
+        }
+        if (file.size > MAX_DROP_BYTES) {
+          reports.push({ fileName: file.name, result: null, error: "tooLarge" });
+          continue;
+        }
+        let text: string;
+        try {
+          text = await file.text();
+        } catch {
+          reports.push({ fileName: file.name, result: null, error: "read" });
+          continue;
+        }
+        try {
+          const label = translate(lang, "droppedPresent", { file: file.name });
+          const result = readDroppedMetadata({ name: file.name, text }, lookup, tree.tipCount, reserved, label);
+          added.push(...result.columns);
+          reports.push({ fileName: file.name, result, error: null });
+        } catch (error) {
+          if (!(error instanceof DropError)) throw error;
+          reports.push({ fileName: file.name, result: null, error: error.code });
+        }
+      }
+      // Bộ lọc theo một cột vừa được thay ghi mã của cột cũ.
+      const ui = useUi.getState();
+      for (const { key } of added) if (ui.filters.values[key]) ui.clearColumnFilter(key);
+      setDropped((previous) => {
+        const kept =
+          previous && previous.tree === tree
+            ? previous.columns.filter((entry) => !added.some((one) => one.key === entry.key))
+            : [];
+        return { tree, columns: [...kept, ...added], reports };
+      });
+    },
+    [tree, tips, manifest, lang],
+  );
+  const clearDropped = useCallback(() => {
+    const ui = useUi.getState();
+    for (const { key } of droppedColumns) {
+      if (ui.filters.values[key]) ui.clearColumnFilter(key);
+      if (ui.colorKey === key) ui.setColorKey(defaultColor);
+      if (ui.tipLabel === key) ui.setTipLabel("name");
+    }
+    setDropped(null);
+  }, [droppedColumns, defaultColor]);
   const traits = useMemo(
     () =>
-      (manifest?.columns ?? []).map((column) => ({
+      (viewManifest?.columns ?? []).map((column) => ({
         key: column.key,
         title: column.title[lang],
         column: columns.get(column.key) ?? null,
       })),
-    [manifest, columns, lang],
+    [viewManifest, columns, lang],
   );
   const detailContext = useMemo(
     (): DetailContext | null => (tree ? { tree, tips, traits, mutations, t } : null),
@@ -590,7 +710,7 @@ function OpenDataset({
       ? t("dateColoring")
       : genotype
         ? t("genotypeAt", { gene: genotype.gene, position: genotype.positions.join(", ") })
-        : (manifest.columns.find((column) => column.key === colorKey)?.title[lang] ?? null);
+        : ((viewManifest ?? manifest).columns.find((column) => column.key === colorKey)?.title[lang] ?? null);
   const shownEntropy = diversity ?? entropy?.get(shownGene) ?? null;
   const annotations = meta?.genomeAnnotations ?? {};
   // Chọn vị trí ở cả genome (bấm hay Shift + bấm): phóng tới các vị trí đó nếu vùng đang xem chưa chứa chúng, lề 5%
@@ -611,7 +731,29 @@ function OpenDataset({
     (shownEntropy && shownEntropy.positions.length > 0 ? shownEntropy.positions[shownEntropy.positions.length - 1] : 1);
 
   return (
-    <div className={sidebarOpen ? "workspace" : "workspace workspace--collapsed"}>
+    <div
+      className={sidebarOpen ? "workspace" : "workspace workspace--collapsed"}
+      // Kéo thả file metadata vào bất cứ đâu trên trang (Phase 49, như Auspice).
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (event.dataTransfer.files.length === 0) return;
+        event.preventDefault();
+        setDragging(false);
+        void addFiles([...event.dataTransfer.files]);
+      }}
+    >
+      {dragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          {t("dropHint")}
+        </div>
+      )}
       {!sidebarOpen && (
         <button type="button" className="sidebar-expand" onClick={() => setSidebarOpen(true)}>
           {t("sidebarExpand")}
@@ -619,7 +761,7 @@ function OpenDataset({
       )}
       {sidebarOpen && (
         <Sidebar
-          manifest={manifest}
+          manifest={viewManifest ?? manifest}
           tree={tree}
           tips={tips}
           columns={columns}
@@ -648,6 +790,16 @@ function OpenDataset({
           homeCount={home ? home.reduce((sum, value) => sum + value, 0) : null}
           sampling={sampling}
           genotypeGenes={genotypeGenes}
+          explodeKeys={explodableKeys(manifest)}
+          explodeFailed={explodeColumn !== null && explosion === null}
+          droppedPanel={
+            <DroppedMetadataPanel
+              reports={droppedHere?.reports ?? []}
+              added={droppedColumns.length}
+              onFiles={(files) => void addFiles(files)}
+              onClear={clearDropped}
+            />
+          }
         />
       )}
       <main
@@ -660,6 +812,7 @@ function OpenDataset({
           tree={tree}
           tips={tips}
           tipVisible={treeTipVisible}
+          explosion={explosion}
           visibleCount={detailTip >= 0 ? 1 : visibleCount}
           coloring={coloring}
           colorColumn={colorColumn}
@@ -783,6 +936,29 @@ function OpenDataset({
       </main>
     </div>
   );
+}
+
+const NO_DROPPED: DroppedColumn[] = [];
+
+/** Mục của danh sách cột cho một cột từ file (không có file publish nào phía sau). */
+function droppedInfo({ key, column }: DroppedColumn): ColumnInfo {
+  return {
+    key,
+    scope: "tip",
+    type: column.type,
+    source: "drop",
+    title: { vi: key, en: key },
+    valueCount: column.values.length,
+    hasConfidence: false,
+    file: { path: "", bytes: 0, sha256: "" },
+  };
+}
+
+/** Cột tách cây được (Phase 49): có giá trị ở cả node trong, không phải kiểu gen (như Auspice bỏ `gt`). */
+function explodableKeys(manifest: Manifest): string[] {
+  return manifest.columns
+    .filter((column) => column.scope === "node" && parseGenotypeKey(column.key) === null)
+    .map((column) => column.key);
 }
 
 /** Dataset mà các đoạn của đường dẫn chỉ tới; không có thì báo như API báo một slug không có. */

@@ -149,11 +149,11 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | Chức năng của Auspice | Viewer | Ghi chú |
 |---|---|---|
 | Bản đồ vẽ mỗi nơi chốn là một biểu đồ tròn chia theo màu đang tô (`mapHelpers.js`, `pieChart`), cỡ theo số mẫu, trên bản đồ thế giới; chọn cấp `country`/`region` (`r=`) | **làm ở P47** (`SPEC-viewer-ban-do-tron.md`): biểu đồ tròn theo màu đang tô trên từng miền, vùng, tỉnh Việt Nam, cùng công thức cỡ, cùng lát xám, hình tròn màu trung bình khi tô theo ngày, rê thì tip to lên; chế độ "Mật độ" giữ bản đồ cũ (`mapStyle=density`). Vẫn không có bản đồ thế giới | mẫu bối cảnh ngoài Việt Nam không có trên bản đồ |
-| "Focus on selected" (`focus=selected`) | không | |
-| "Explode tree by" | không | |
+| "Focus on selected" (`focus=selected`) | **làm ở P49** ("Tập trung vào mẫu đang hiện") | `SPEC-viewer-auspice-lon.md` X1 |
+| "Explode tree by" | **làm ở P49** ("Tách cây theo"); chỉ liệt kê cột có giá trị ở node trong; ghi `ex=` lên URL (Auspice không ghi) | X2 |
 | "Show all labels" cho nhãn nhánh (`showBranchLabels=all`) | **làm ở P48** ("Hiện mọi nhãn") | `SPEC-viewer-auspice-nho.md` N1 |
 | Mục "Genotype" trong ô tô màu: gõ gen và vị trí | **làm ở P48** ("Kiểu gen…"); vị trí sai thì báo thay vì bỏ lặng lẽ | N2 |
-| Kéo thả file CSV/TSV vào trang để thêm cột metadata | không | |
+| Kéo thả file CSV/TSV vào trang để thêm cột metadata | **làm ở P49** (cả nút chọn file); không nhận Excel, bỏ qua toạ độ; cột trùng khoá mang thêm tên file thay vì ghi đè | X3 |
 | Tải "Genetic diversity data (TSV)" | **làm ở P48** | N3 |
 | Bố cục panel "full"/"grid" (`p=`) | **làm ở P48**; "Lai" (P39) vẫn là mặc định | N4 |
 | Thanh trượt ngày bắt đầu từ ngày của gốc | **làm ở P48** cho thanh trượt; animation vẫn chạy trong khoảng của tip (có chủ ý) | N5 |

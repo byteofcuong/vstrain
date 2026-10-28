@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { arrangeRows, explodeTree } from "./arrange";
 import { cladeBox, commonAncestor, parentBeyondPolytomy, subtreeEnd } from "./clade";
 import { randomTree, smallTree } from "./fixtures";
 import { computePositions } from "./layout";
@@ -39,6 +40,33 @@ describe("cladeBox", () => {
       expect(radial.y[node]).toBeGreaterThanOrEqual(box.y0);
       expect(radial.y[node]).toBeLessThanOrEqual(box.y1);
     }
+  });
+
+  it("covers only the visible nodes when asked, for Focus on selected (Phase 49, X1)", () => {
+    // Chỉ b1 hiện: gốc, B và b1 hiện. Hộp của gốc: từ gốc tới b1 (2012, x = 0,6), từ gốc (y 0,4375) tới B (0,75).
+    const only = Uint8Array.from([1, 0, 0, 0, 1, 1, 0, 0]);
+    expect(rounded(cladeBox(tree, rect, 0, undefined, only))).toEqual({ x0: 0, x1: 0.6, y0: 0.4375, y1: 0.75 });
+    // Clade không có node nào hiện: không có hộp.
+    expect(cladeBox(tree, rect, 1, undefined, only).y0).toBe(Infinity);
+  });
+
+  it("covers only the clade's own subtree in an exploded tree (Phase 49, X2)", () => {
+    // b2 bị cắt khỏi B và nằm ở cây con riêng (hàng cuối); B còn b1 (y 0,25) và b3 (y 0,5).
+    const explosion = explodeTree(tree, Int32Array.from([0, 0, 0, 1, 1, 1, 0, 1]), [1, 0])!;
+    const exploded = computePositions(tree, "rect", "time", null, null, {
+      order: arrangeRows(tree, explosion, null),
+      owner: explosion.owner,
+    });
+
+    expect(rounded(cladeBox(tree, exploded, 4))).toEqual({ x0: 0, x1: 0.6, y0: 0.25, y1: 0.5 });
+    // Gốc: mọi cây con, cả khi chỉ bao node đang hiện (Focus on selected trên cây đã tách).
+    expect(rounded(cladeBox(tree, exploded, 0))).toEqual({ x0: 0, x1: 1, y0: 0, y1: 1 });
+    expect(rounded(cladeBox(tree, exploded, 0, undefined, new Uint8Array(8).fill(1)))).toEqual({
+      x0: 0,
+      x1: 1,
+      y0: 0,
+      y1: 1,
+    });
   });
 });
 

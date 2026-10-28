@@ -1020,6 +1020,20 @@ Theo plan P45–P50. Đặc tả: `specs/SPEC-viewer-auspice-nho.md` (N1–N6). 
 
 **Điều cần biết:** thử cho animation chạy từ ngày của gốc như Auspice thì e2e A1 hỏng: gốc DENV1 sớm hơn tip đầu tiên vài chục năm, gần nửa lượt chạy không có tip; giữ animation trong khoảng của tip.
 
+## Phase 49: các chức năng Auspice lớn
+
+Theo plan P45–P50. Đặc tả: `specs/SPEC-viewer-auspice-lon.md` (X1–X4). Không mời reviewer (chỉ giao diện, file chỉ đọc trong trình duyệt).
+
+- [x] T49.1 Thứ tự dọc chung cho Focus và Explode (`tree/arrange.ts`: `explodeTree`, `arrangeRows`, `focusSpacing`); `Positions.owner`. Kiểm chứng: `arrange.test.ts`
+- [x] T49.2 Vẽ cây đã tách: không nối dọc về cha cũ, độ dày theo cây con, lưới tìm nhánh, hộp phóng clade. Kiểm chứng: `draw.test.ts`, `grid.test.ts`, `clade.test.ts`
+- [x] T49.3 "Tập trung vào mẫu đang hiện" (`focus=selected`): khung nhìn vừa các node đang hiện. Kiểm chứng: `view.test.ts`, e2e `auspice-large.spec.ts`
+- [x] T49.4 "Tách cây theo" (`ex=<cột>`), báo khi cột không đổi giá trị trên cây. Kiểm chứng: `view.test.ts`, e2e
+- [x] T49.5 Kéo thả hay chọn file CSV, TSV (`data/dropped.ts`, `DroppedMetadata.tsx`). Kiểm chứng: `dropped.test.ts`, e2e
+
+**Kiểm chứng (2026-10-28, mã cuối):** `npm test` 711 passed; typecheck, lint sạch; `npm run e2e` 137 passed; `npm run e2e:web` 146 passed. Backend không đổi. Mutation check: 32/32 bị bắt (`do-dac/scripts/mutation/mutants_p49.py`). Ảnh: `do-dac/results/P49-auspice-lon/anh/`.
+
+**Điều cần biết:** Focus trên cây đã tách từng chỉ bao cây con chứa gốc (thấy khi xem ảnh 390 px); đã sửa có test hỏng trước. Focus ở 35 nghìn tip chưa đo.
+
 ## Quyết định cho các câu hỏi mở (mặc định đề xuất trong đặc tả, áp dụng tới khi bạn đổi)
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.

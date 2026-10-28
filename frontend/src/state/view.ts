@@ -21,6 +21,10 @@ export interface ViewState {
   branchLabel: BranchLabel;
   /** "Show all labels" của Auspice (`showBranchLabels=all`; Phase 48). */
   showAllBranchLabels: boolean;
+  /** "Focus on selected" của Auspice (`focus=selected`; Phase 49). */
+  focusSelected: boolean;
+  /** Cột mà cây được tách theo ("Explode tree by", `ex=<cột>`; Phase 49); `null` là cây nguyên. */
+  explodeKey: string | null;
   /** `name` (mặc định), `none`, hoặc khoá cột. */
   tipLabel: string;
   showConfidence: boolean;
@@ -74,6 +78,8 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   axis: "time",
   branchLabel: "clade",
   showAllBranchLabels: false,
+  focusSelected: false,
+  explodeKey: null,
   tipLabel: "name",
   showConfidence: false,
   showBranches: true,
@@ -136,6 +142,9 @@ export function viewQuery(state: ViewState, defaultColor: string | null): string
     if (!state.showRegression) parts.push("regression=hide");
   }
   if (state.axis !== DEFAULT_VIEW.axis) parts.push("m=div");
+  if (state.focusSelected) parts.push("focus=selected");
+  // Auspice không ghi Explode lên URL; viewer ghi để link chia sẻ giữ góc nhìn.
+  if (state.explodeKey) parts.push(`ex=${encode(state.explodeKey)}`);
   if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
   if (state.showAllBranchLabels) parts.push("showBranchLabels=all");
   if (state.tipLabel !== DEFAULT_VIEW.tipLabel) parts.push(`tl=${encode(state.tipLabel)}`);
@@ -238,6 +247,12 @@ export function parseViewQuery(query: string): ViewRequest {
         break;
       case "showBranchLabels":
         if (raw === "all") request.showAllBranchLabels = true;
+        break;
+      case "focus":
+        if (raw === "selected") request.focusSelected = true;
+        break;
+      case "ex":
+        if (value && KEY.test(value)) request.explodeKey = value;
         break;
       case "branchLabel":
         if (BRANCH_LABELS.includes(raw as BranchLabel)) request.branchLabel = raw as BranchLabel;

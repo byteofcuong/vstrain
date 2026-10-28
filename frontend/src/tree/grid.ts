@@ -118,6 +118,8 @@ export function buildBranchGrid(tree: Tree, positions: Positions, size = gridSiz
     } else if (angle === null) {
       x0[i] = x[parent[i]];
       y0[i] = y[i];
+      // Gốc của một cây con (cây đã tách) không có đoạn nối về cha cũ.
+      if (positions.owner && positions.owner[i] === i) continue;
       // Đoạn nối của cha: một đoạn dọc ở x của cha, phủ mọi con.
       const tee = nodeCount + parent[i];
       x0[tee] = x1[tee] = x[parent[i]];

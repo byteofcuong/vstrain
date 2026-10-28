@@ -15,6 +15,7 @@ import {
   type Scene,
   type Theme,
 } from "../tree/draw";
+import { arrangeRows, type Explosion } from "../tree/arrange";
 import { cladeBox, commonAncestor, parentBeyondPolytomy, subtreeEnd } from "../tree/clade";
 import { SvgSurface } from "../tree/svg";
 import { Icon } from "./Icon";
@@ -97,6 +98,8 @@ interface Props {
   tips: TipInfo | null;
   /** Mặt nạ tip qua bộ lọc, tính ở trang dataset để cây và chú giải dùng chung một kết quả. */
   tipVisible: Uint8Array;
+  /** Cây tách theo một cột ("Explode tree by", Phase 49); `null` là cây nguyên. */
+  explosion: Explosion | null;
   visibleCount: number;
   coloring: Coloring | null;
   colorColumn: Column | null;
@@ -172,6 +175,7 @@ export function TreeCanvas({
   tree,
   tips,
   tipVisible,
+  explosion,
   visibleCount,
   coloring,
   colorColumn,
@@ -204,6 +208,7 @@ export function TreeCanvas({
   const mapEmphasis = useUi((state) => state.mapEmphasis);
   const showBranches = useUi((state) => state.showBranches);
   const showRegression = useUi((state) => state.showRegression);
+  const focusSelected = useUi((state) => state.focusSelected);
 
   const frameRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -242,9 +247,19 @@ export function TreeCanvas({
   const clock = layout === "clock";
   const extent = useMemo(() => provisionalExtent(provisional, clock ? "time" : axis), [provisional, clock, axis]);
   const yExtent = useMemo(() => (clock ? provisionalExtent(provisional, "div") : null), [provisional, clock]);
+  // Focus on selected (Phase 49): chỉ bố cục chữ nhật và toả tròn, như Auspice. Bật thì thứ tự dọc tính lại theo bộ
+  // lọc; cây đã tách thì thứ tự dọc theo từng cây con.
+  const focusOn = focusSelected && layout !== "clock";
+  const arrangement = useMemo(
+    () =>
+      explosion || focusOn
+        ? { order: arrangeRows(tree, explosion, focusOn ? tipVisible : null), owner: explosion?.owner ?? null }
+        : null,
+    [tree, explosion, focusOn, tipVisible],
+  );
   const positions = useMemo(
-    () => computePositions(tree, layout, axis, extent, yExtent),
-    [tree, layout, axis, extent, yExtent],
+    () => computePositions(tree, layout, axis, extent, yExtent, arrangement),
+    [tree, layout, axis, extent, yExtent, arrangement],
   );
   const provisionalPositions = useMemo(
     () => (provisional ? placeProvisional(tree, positions, provisional) : null),
@@ -255,6 +270,20 @@ export function TreeCanvas({
   const ends = useMemo(() => subtreeEnd(tree.parent), [tree]);
   const cladeOf = useMemo(() => new Map(tree.branchLabels.clade), [tree]);
   const nodeVisible = useMemo(() => nodeMask(tree, tipVisible), [tree, tipVisible]);
+  /**
+   * Khung của Focus on selected cho clade `node`: chỉ các node đang hiện của clade (`mapToScreen` của Auspice);
+   * `null` khi không focus hay clade không có node nào hiện.
+   */
+  const focusBox = useCallback(
+    (node: number): Box | null =>
+      focusOn && nodeVisible[node] ? cladeBox(tree, positions, node, ends, nodeVisible) : null,
+    [focusOn, nodeVisible, tree, positions, ends],
+  );
+  // Bước đặt lại khung nhìn (dưới) đọc hàm mới nhất mà không chạy lại mỗi khi bộ lọc đổi lúc không focus.
+  const focusBoxRef = useRef(focusBox);
+  useEffect(() => {
+    focusBoxRef.current = focusBox;
+  }, [focusBox]);
   const paint = useMemo(() => paintTree(tree, coloring, colorColumn), [tree, coloring, colorColumn]);
   const padding = useMemo(() => {
     const base = layout === "rect" ? RECT_PADDING : layout === "clock" ? CLOCK_PADDING : RADIAL_PADDING;
@@ -446,7 +475,11 @@ export function TreeCanvas({
       };
       viewRef.current = clampView(fitView(size.width, size.height, padding, layout, box), fitRef.current, ...maxZoom());
     } else {
-      viewRef.current = fitRef.current;
+      // Focus on selected: vừa với các node đang hiện của clade đang phóng (cả cây khi không phóng).
+      const box = focusBoxRef.current(zoomNodeRef.current);
+      viewRef.current = box
+        ? clampView(fitView(size.width, size.height, padding, layout, box), fitRef.current, ...maxZoom())
+        : fitRef.current;
     }
     hoverRef.current = -1;
     hoverProvisionalRef.current = -1;
@@ -640,9 +673,20 @@ export function TreeCanvas({
   );
 
   const zoomToClade = useCallback(
-    (node: number) => zoomToBox(cladeBox(tree, positions, node, ends), cladeOf.get(node) ?? null, node),
-    [zoomToBox, tree, positions, ends, cladeOf],
+    (node: number) =>
+      zoomToBox(focusBox(node) ?? cladeBox(tree, positions, node, ends), cladeOf.get(node) ?? null, node),
+    [zoomToBox, focusBox, tree, positions, ends, cladeOf],
   );
+
+  // Tách cây hay gộp lại thì phóng ra cả cây, như `explodeTree` của Auspice (khung nhìn được đặt lại cùng bố cục mới).
+  const explodedRef = useRef(explosion);
+  useEffect(() => {
+    if (explodedRef.current === explosion) return;
+    explodedRef.current = explosion;
+    zoomNodeRef.current = 0;
+    historyRef.current = [];
+    setZoomClade(null);
+  }, [explosion, setZoomClade]);
 
   /** Clade nhỏ nhất chứa mọi tip đang hiện. */
   const zoomToFiltered = useCallback(() => {

@@ -227,14 +227,17 @@ const BRANCH_LABEL_GAP = 2;
 /** Nhãn tip hiện khi số tip đang hiện trong khung nhìn ít hơn mức này (Auspice: `tipLabelBreakL1`). */
 const TIP_LABEL_LIMIT = 75;
 
-/** Số tip đang hiện dưới mỗi node. Cha đứng trước con, nên duyệt ngược là cộng xong các con trước khi tới cha. */
-function countVisibleBelow(tree: Tree, tipVisible: Uint8Array, out: Int32Array): Int32Array {
+/**
+ * Số tip đang hiện dưới mỗi node. Cha đứng trước con, nên duyệt ngược là cộng xong các con trước khi tới cha. Cây đã
+ * tách (`owner`): gốc của một cây con không cộng vào cha cũ, như Auspice tính lại số tip sau khi tách.
+ */
+function countVisibleBelow(tree: Tree, tipVisible: Uint8Array, out: Int32Array, owner: Int32Array | null): Int32Array {
   const { parent, tipOfNode, nodeCount } = tree;
   out.fill(0, 0, nodeCount);
   for (let i = nodeCount - 1; i >= 0; i--) {
     const tip = tipOfNode[i];
     if (tip >= 0 && tipVisible[tip]) out[i] += 1;
-    if (parent[i] >= 0) out[parent[i]] += out[i];
+    if (parent[i] >= 0 && !(owner && owner[i] === i)) out[parent[i]] += out[i];
   }
   return out;
 }
@@ -248,9 +251,14 @@ export function branchWidths(
   tipVisible: Uint8Array,
   out: Float32Array = new Float32Array(tree.nodeCount),
   below: Int32Array = new Int32Array(tree.nodeCount),
+  owner: Int32Array | null = null,
 ): Float32Array {
-  countVisibleBelow(tree, tipVisible, below);
-  const total = below[0];
+  countVisibleBelow(tree, tipVisible, below, owner);
+  let total = below[0];
+  if (owner) {
+    total = 0;
+    for (let k = 0; k < tree.tipCount; k++) total += tipVisible[k];
+  }
   for (let i = 0; i < tree.nodeCount; i++) {
     out[i] = below[i] > 0 ? 1 + 9 * Math.sqrt((below[i] + 5) / (total + 5)) : MUTED_WIDTH;
   }
@@ -275,9 +283,12 @@ function childExtents(scene: Scene, scratch: Scratch): void {
     scratch.high = new Float32Array(nodeCount);
   }
   const { low, high } = scratch;
+  const { owner } = positions;
   low.fill(Infinity, 0, nodeCount);
   high.fill(-Infinity, 0, nodeCount);
   for (let i = 1; i < nodeCount; i++) {
+    // Gốc của một cây con (cây đã tách) không nối dọc về cha cũ.
+    if (owner && owner[i] === i) continue;
     const up = parent[i];
     const at = across[i];
     if (at < low[up]) low[up] = at;
@@ -1188,7 +1199,7 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
     scratch.visibleBelow = new Int32Array(nodeCount);
     scratch.groups.tree = null;
   }
-  branchWidths(scene.tree, scene.tipVisible, scratch.widths, scratch.visibleBelow);
+  branchWidths(scene.tree, scene.tipVisible, scratch.widths, scratch.visibleBelow, scene.positions.owner);
   for (let i = 0; i < nodeCount; i++) scratch.widths[i] = Math.round(scratch.widths[i] * WIDTH_STEPS) / WIDTH_STEPS;
   const groups = prepareGroups(scene, scratch);
   const branchesDrawn = drawBranches(ctx, scene, scratch, groups);
