@@ -28,7 +28,7 @@ const CODE = glob(
 
 // Tài liệu của repo.
 const DOCS = glob(
-  import.meta.glob(["../../*.md", "../../docs/**/*.md", "../../specs/**/*.md", "../../tasks/**/*.md"], {
+  import.meta.glob(["../../*.md", "../../docs/**/*.md", "../../specs/**/*.md"], {
     query: "?raw",
     import: "default",
     eager: true,
@@ -51,8 +51,8 @@ const KEPT = [
   new RegExp(`${OLD}-(?:frontend|backend)\\b`, "g"),
 ];
 
-// Tài liệu được nhắc tên hiển thị cũ: quyết định đổi tên và danh sách việc.
-const MAY_NAME_OLD = [/ADR-014-ten-vstrain\.md$/, /tasks\/todo\.md$/];
+// Tài liệu được nhắc tên hiển thị cũ: quyết định đổi tên.
+const MAY_NAME_OLD = [/ADR-014-ten-vstrain\.md$/];
 
 function leftovers(files: Record<string, string>, strip: (text: string) => string, pattern: RegExp): string[] {
   return Object.entries(files)

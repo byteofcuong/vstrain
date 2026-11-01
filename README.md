@@ -52,7 +52,7 @@ trình duyệt ── nginx (web, cổng 8080) ─┬─ frontend đã build (Re
 - **Worker** chạy trong image dẫn xuất từ `nextstrain/base`. Một job dựng cây chọn mẫu từ database, chép workflow của Nextstrain từ [`vendor/`](vendor/) vào thư mục của job, kiểm từng file với danh sách SHA-256, ghi đầu vào và một config overlay, rồi chạy một lệnh `snakemake`. Thời gian và bộ nhớ của từng rule được ghi vào database để giao diện thấy tiến độ.
 - **Viewer** đọc định dạng cột (một file cho cây, mỗi thuộc tính một file, đột biến, tần suất và entropy tải khi cần) thay cho Auspice JSON; bản publish vẫn kèm file Auspice v2 nguyên bản của workflow.
 
-Lý do của từng quyết định lớn nằm trong mười một ADR ở [`docs/decisions/`](docs/decisions/); ADR-011 là quyết định chạy phần khoa học bằng workflow của Nextstrain. Đặc tả tổng ở [`SPEC.md`](SPEC.md), đặc tả từng module ở [`specs/`](specs/), tiến độ và kết quả nghiệm thu từng phase ở [`tasks/todo.md`](tasks/todo.md).
+Lý do của từng quyết định lớn nằm trong mười bốn ADR ở [`docs/decisions/`](docs/decisions/); ADR-011 là quyết định chạy phần khoa học bằng workflow của Nextstrain. Đặc tả tổng ở [`SPEC.md`](SPEC.md), đặc tả từng module ở [`specs/`](specs/), kết quả nghiệm thu ở từng đặc tả và ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
 
 ## Chạy trên máy
 

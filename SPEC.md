@@ -31,7 +31,7 @@ Thành công nghĩa là năm vấn đề đã đo được ở Nextstrain đều
 
 Thứ tự xây: `platform` → `geo` → `samples` → `job-queue` → `build` → `viewer` → `map` và `accounts` → `submission` → `operations` → `evaluation`.
 
-Mỗi module có đặc tả riêng ở `specs/SPEC-<module id>.md`, viết ngay trước khi bắt đầu module đó. Ba module đầu đủ nhỏ nên đặc tả của chúng nằm luôn trong `tasks/todo.md`.
+Mỗi module có đặc tả riêng ở `specs/SPEC-<module id>.md`, viết ngay trước khi bắt đầu module đó. Ba module đầu đủ nhỏ nên chung một đặc tả, `specs/SPEC-nen-tang.md`.
 
 ## Tech Stack
 
@@ -112,8 +112,6 @@ Bản HTTPS: `sh deploy/make-dev-cert.sh` (một lần) rồi `docker compose -f
 ```
 SPEC.md               → đặc tả tổng (file này)
 specs/                → đặc tả từng module
-tasks/plan.md         → kế hoạch triển khai
-tasks/todo.md         → danh sách task, tiêu chí nghiệm thu, checkpoint
 docs/decisions/       → ADR: lý do của các quyết định kiến trúc
 deploy/               → docker-compose.yml, Dockerfile, nginx.conf (service `web`)
 backend/app/          → mã backend, mỗi module một gói con (geo/, samples/, ...)
@@ -175,7 +173,7 @@ def place_key(raw: str) -> str:
 - Tiêu chí nghiệm thu của task đều đạt, đã kiểm chứng lúc chạy thật.
 - Hành vi mới có test, và test đó đã từng thất bại trước khi có mã.
 - Toàn bộ test qua; lint và format qua.
-- Task được đánh dấu trong `tasks/todo.md` và có commit riêng.
+- Task có commit riêng; kết quả nghiệm thu ghi vào đặc tả của module.
 - Quyết định kiến trúc mới hoặc giao diện công khai mới được ghi lại (ADR hoặc SPEC).
 
 ## Success Criteria
@@ -217,3 +215,10 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 4. ~~(`submission`) Mẫu nộp qua web hiện công khai ngay khi đạt QC, hay cần admin duyệt?~~ *Đã quyết (2026-10-27, ADR-012): mẫu nộp chưa công bố cho tới khi người nộp hoặc admin công bố nó.*
 5. (`geo`, `map`) Nguồn mã tỉnh chính thức và nguồn đường biên có giấy phép mở.
 6. (`geo`) Vùng của 34 đơn vị mới: cách chia sáu vùng đã đổi sau sáp nhập, cần nguồn chính thức. Hiện đơn vị bộ 34 chưa được gán vùng.
+
+### Quyết định cho các câu hỏi mở của mốc M3 (áp dụng tới khi đổi)
+
+- Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
+- Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.
+- Tài khoản do admin tạo (CLI); có bảng `audit_log` đơn giản.
+- Mẫu nộp hiện ngay với nhãn "tạm" sau khi qua kiểm tra chất lượng; admin có nút ẩn. Mỗi lần nộp một chuỗi.

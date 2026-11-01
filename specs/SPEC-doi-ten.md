@@ -10,7 +10,7 @@ Tên tạm cũ của sản phẩm được thay bằng **VStrain**, trùng tên 
 
 | Loại | Chỗ | Tên mới |
 |---|---|---|
-| Hiển thị | thanh trên (`appName` của `i18n.ts`), `<title>` của `index.html`, tiêu đề của API (`main.py`), mô tả của CLI (`cli.py`), dòng ghi nguồn của ảnh SVG tải về (`DownloadPanel.tsx`), README, `SPEC.md`, `tasks/plan.md`, `tasks/todo.md` | `VStrain` |
+| Hiển thị | thanh trên (`appName` của `i18n.ts`), `<title>` của `index.html`, tiêu đề của API (`main.py`), mô tả của CLI (`cli.py`), dòng ghi nguồn của ảnh SVG tải về (`DownloadPanel.tsx`), README, `SPEC.md` | `VStrain` |
 | Tên file tải về | `vstrain_<slug>_<ngày publish>_<loại>.<đuôi>` | `vstrain_` |
 | Mã | hook debug `window.__vstrain`; performance mark `vstrain:first-frame`, `vstrain:first-frame-presented`; sự kiện `vstrain:navigate`; header `X-Requested-With: vstrain`; khoá localStorage `vstrain.lang`, `vstrain.sidebar`; image `vstrain-api`, `vstrain-worker`; venv `/opt/vstrain` của image worker; thư mục `/etc/nginx/vstrain` và chứng chỉ dev `vstrain.crt`, `vstrain.key` | `vstrain` |
 
@@ -28,7 +28,7 @@ Khoá localStorage cũ vẫn được đọc khi chưa có khoá mới, để ng
 
 | ID | Tiêu chí | Kiểm |
 |---|---|---|
-| R1 | Tên hiển thị cũ không còn ở file nào được track, trừ ADR-014, đặc tả này và `tasks/todo.md`. Trong mã (backend, frontend, deploy), tên viết thường cũ chỉ còn ở các dạng trong danh sách "Giữ tên cũ" | vitest `src/name.test.ts` |
+| R1 | Tên hiển thị cũ không còn ở file nào được track, trừ ADR-014 và đặc tả này. Trong mã (backend, frontend, deploy), tên viết thường cũ chỉ còn ở các dạng trong danh sách "Giữ tên cũ" | vitest `src/name.test.ts` |
 | R2 | Thanh trên, tiêu đề tab, ảnh SVG tải về ghi "VStrain"; tên file tải về bắt đầu bằng `vstrain_` | vitest, e2e `download.spec.ts`, ảnh |
 | R3 | Ngôn ngữ và trạng thái thanh bên đã lưu dưới khoá cũ vẫn được dùng | vitest `state/storage.test.ts` |
 | R4 | `npm run e2e`, `npm run e2e:web`, `npm run e2e:https` qua; pytest api và worker qua | lệnh |
