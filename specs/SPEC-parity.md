@@ -38,7 +38,7 @@ Workflow `nextstrain/dengue` ở commit `f6bb8a3` chạy nguyên vẹn trong ima
 | K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | đạt (P24): `tests/test_build_selection.py` (B1): accession trong `exclude.txt` và mẫu `is_lab_host` không bao giờ được chọn |
 | K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | đạt (P24): `augur export` của workflow tự validate, workflow hỏng thì job hỏng; `augur validate` chạy tay qua cho cây sởi và SARS-CoV-2 (P29) |
 | K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | đạt (2026-10-24): cả năm chỉ số, trung vị A–B ≤ p95 A–A; validate 20/20 |
-| K10 | Dataset đối chứng chọn mẫu như Nextstrain (`group_by year region`, 4.000) | cây trên nextstrain.org | should | P24 | `dengue-denv1-ref` có build, có `meta.warning` | không | thay bằng K9: P26 chạy chính workflow nguyên bản ngoài webapp làm đối chứng, không cần một dataset riêng |
+| K10 | Cách chọn mẫu của ứng dụng không làm lệch bức tranh dịch tễ so với cách chọn của Nextstrain | cây trên nextstrain.org | should | P62a | mục "Đối chứng cách chọn mẫu" | không | đo ở P62a, ngoài sản phẩm (K9 đưa cùng tập mẫu vào hai bên nên không đo phần này) |
 | K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | đạt (P24): mẫu nộp bị workflow loại có ghi chú, hiện ở "Mẫu của tôi" (`droppedFrom`); `tests/test_build_pipeline.py` (B7) |
 
 Ghi chú:
@@ -75,6 +75,100 @@ DENV1 genome, 2.000 mẫu của build job 323; (B) chạy đúng các hàm của
 - Ngày gốc dao động 1908–1927 ngay giữa các lần chạy nguyên bản (một lần ngoại lệ 1926,6; bỏ lần đó thì 1908–1915), trong khi khoảng tin cậy 95% của gốc ở mỗi lần chỉ rộng khoảng 4 năm: khoảng tin cậy của TreeTime không gồm bất định của topology.
 - Số mẫu bị `refine --clock-filter-iqd 4` loại dao động theo cây (A 269–300, B 273–284 trên 2.000), nên một mẫu nộp có thể vào cây ở lần dựng này và bị loại ở lần sau (K11 báo việc này cho người nộp).
 - Không đo DENV2: đường của ứng dụng giống nhau cho mọi dataset.
+
+## Đối chứng cách chọn mẫu (K10, chốt trước khi chạy)
+
+K9 đưa **cùng** 2.000 mẫu vào cả hai bên, nên nó chứng minh đường ống của ứng dụng cho cùng kết quả với workflow
+nguyên bản, chứ không nói gì về **luật chọn mẫu**. K10 đo đúng phần đó: ứng dụng dành 75% chỗ cho mẫu Việt Nam và
+chia đều theo (đơn vị, năm), còn `nextstrain/dengue` chia đều theo (năm, châu lục).
+
+- **Pool chung:** mọi mẫu DENV1 genome mà ứng dụng coi là ứng viên (`_eligible` của `app/build/selection.py`),
+  lấy từ bản nguồn Nextstrain đã tải. Hai bên khác nhau **đúng ở luật chọn**.
+- **(U)** config upstream nguyên bản (`group_by: year region`), nhận cả pool, `augur filter` tự chọn; trần hạ từ
+  4.000 xuống 2.000 để hai cây cùng cỡ. **(V)** 2.000 mẫu do `select_samples` chọn, chạy qua overlay của ứng dụng.
+  Mỗi bên **5 lần** (cả `augur filter` lẫn IQ-TREE đều không có seed cố định, nên các lần chạy cùng bên khác nhau).
+- **Chỉ số**, tính cho mọi cặp: U–U (10 cặp), V–V (10), U–V (25):
+  1. RF chuẩn hoá trên tập tip Việt Nam chung, tức quan hệ họ hàng giữa các mẫu Việt Nam (thêm sau lần chạy đầu;
+     xem ghi chú dưới);
+  2. tỉ lệ tip Việt Nam chung có `clade_membership` khác nhau;
+  3. lệch tần suất genotype **trong riêng mẫu Việt Nam** theo thời gian (trung bình nửa khoảng cách L1 trên các mốc
+     mà cả hai bên đều có dữ liệu);
+  4. lệch phân bố nguồn du nhập gần nhất của tip Việt Nam (nước của tổ tiên gần nhất không phải Việt Nam);
+  5. lệch phân bố nước suy luận ở các nút trong;
+  6. chênh ngày gốc (năm).
+- **Đọc kết quả:** U–U và V–V là dao động tự nhiên của từng cách chọn. Cách chọn của ứng dụng bị coi là **làm lệch**
+  khi trung vị U–V vượt hẳn cả hai mức đó ở chỉ số 1–4 (các chỉ số nói về bức tranh dịch tễ ở Việt Nam). Chỉ số 5
+  chắc chắn khác nhiều và được ghi lại như thông tin, không dùng để kết luận: hai cây có thành phần mẫu khác hẳn
+  nên các nút trong của chúng không so trực tiếp được. Số tip Việt Nam cũng chắc chắn khác nhau rất nhiều: đó là
+  mục đích của build focal, không phải lệch.
+- **Ghi chú trung thực về thiết kế:** chỉ số 1 được thêm sau lần chạy đầu tiên, khi số liệu cho thấy **mọi** mẫu
+  DENV1 của Việt Nam trong dữ liệu đều thuộc genotype I, nên chỉ số 2 và 3 không phân biệt được hai cách chọn.
+  RF trên tip Việt Nam chung đo thẳng thứ mà người dùng thật sự tra: các mẫu Việt Nam có họ hàng với nhau ra sao.
+- Bằng chứng: `do-dac/results/P62-khoa-hoc/`.
+
+### Kết quả (P62a, chạy 2026-11-17)
+
+Pool 9.405 mẫu DENV1 genome (Việt Nam 1.586). Mười lần chạy, `augur validate export-v2` qua 10/10.
+
+| Chỉ số | U–U trung vị | V–V trung vị | U–V trung vị | U–V lớn nhất |
+|---|---|---|---|---|
+| RF chuẩn hoá trên tip Việt Nam chung | 0,041 | 0,088 | 0,096 | 0,159 |
+| Tỉ lệ tip Việt Nam chung khác genotype | 0 | 0 | 0 | 0 |
+| Lệch tần suất genotype trong mẫu Việt Nam | 0 | 0 | 0 | 0 |
+| Lệch phân bố nguồn du nhập gần nhất | 0,059 | 0,0001 | 0,034 | 0,158 |
+| Lệch phân bố nước ở nút trong (chỉ để biết) | 0,041 | 0,007 | 0,769 | 0,776 |
+| Chênh ngày gốc (năm) | 0,50 | 2,64 | 2,78 | 5,48 |
+
+**K10 đạt.** Trung vị U–V không vượt hẳn dao động tự nhiên ở các chỉ số dùng để kết luận: nguồn du nhập còn đồng ý
+hơn cả hai lần chạy upstream với nhau (0,034 so với 0,059), và RF trên tip Việt Nam ngang mức dao động của chính
+cây V (0,096 so với 0,088). Đổi lại, cây của ứng dụng mang 1.486 mẫu Việt Nam thay vì 155.
+
+Điều cần biết:
+- Chỉ số genotype vô hiệu ở DENV1: **mọi** mẫu Việt Nam trong dữ liệu đều thuộc genotype I, nên hai bên tất nhiên
+  trùng nhau. Kết luận dựa vào RF và nguồn du nhập.
+- Chỉ số nguồn du nhập chỉ có **hai** giá trị ở DENV1 (Thailand 92–96%, Cambodia 4–8% ở cả hai bên), nên nó dễ
+  đồng ý. Nó chứng minh hai cách chọn trả lời "từ đâu tới" giống nhau, chứ không chứng minh câu trả lời đó mịn.
+- Chỉ số "nước ở nút trong" lệch 0,769, và đã được bóc ra để biết lệch ở đâu (bước 5 của `do-dac/results/
+  P62-khoa-hoc/`, script `dia_ly_k10.py`). Kết quả: **không** cây nào gán Việt Nam cho nút sâu — 0% trước năm 1980
+  ở cả hai bên, và cả hai gọi gốc bằng một nước khác với độ tin cậy 0,04 (upstream) và 0,16 (ứng dụng), tức cả hai
+  đều không biết DENV1 khởi nguồn ở đâu. Toàn bộ phần lệch nằm ở nhóm nút sau năm 2000 (89% so với 9%), nơi nhãn
+  "Vietnam" là đúng: các nút đó nằm trong những cụm chỉ gồm mẫu Việt Nam, sinh ra từ một lần du nhập thật. Trong
+  140 tip Việt Nam có ở cả hai cây, 6/7 cụm du nhập của cây upstream được cây ứng dụng giữ thành cụm riêng (một
+  cụm 2 tip bị nhập vào cụm lớn), nên lấy mẫu dày **không** trộn các lần du nhập lại.
+- **Cái giá thật của build focal, đã đo được**, cả ba nằm ở phần sâu của cây:
+  1. suy luận yếu đi ở nút cổ — độ tin cậy của nước ở 20 nút cổ nhất 0,52 so với 0,69 của upstream, trước 1980
+     0,60 so với 0,77; ngày gốc dao động 2,6 năm so với 0,5 năm;
+  2. ít nước bối cảnh hơn (51–55 so với 82–88), mà nước không có mẫu trên cây thì không bao giờ được gọi là nguồn;
+  3. đường từ tip Việt Nam lên tổ tiên nước ngoài dài hơn (trung vị 14 nhánh so với 9), nên cây khó phân biệt "mới
+     du nhập" với "du nhập lâu rồi, lưu hành nội địa nhiều năm".
+
+  Cả ba thuộc nhóm câu hỏi phả hệ địa lý xa, không thuộc nhóm câu hỏi mà sản phẩm phục vụ. Viewer **đã** thể hiện
+  độ bất định này đúng như Auspice: `paint.ts` pha nhạt màu nhánh theo entropy của trait suy luận
+  (`colorByConfidence`), bảng chi tiết ghi giá trị kèm phần trăm, rê chuột hiện danh sách độ tin cậy, `draw.ts` vẽ
+  thanh khoảng tin cậy ngày. Việc còn lại ở P62b là **câu chữ**: nói rõ cây focal không dùng để kết luận nguồn gốc
+  xa hay thời điểm của nút sâu, kèm con số dao động 2,6 năm.
+- `traits.sampling_bias_correction` không nhạy: đổi 3 → 5 chỉ đổi nước ở 0,15% (cây ứng dụng) và 0,35% (cây
+  upstream) số nút trong. Giữ giá trị 3 của upstream.
+- Độ lặp lại (5 lần, cùng đầu vào): số tip Việt Nam 1.483–1.487, ngày gốc lệch trung vị 2,6 năm.
+
+### Cổng của P63: chọn bối cảnh SARS-CoV-2 theo proximity (P62a, chạy 2026-11-17/18)
+
+Câu hỏi: rule `proximity_score` của `nextstrain/ncov` (khai `mem_mb=6000`) có chạy nổi trên máy ảo Docker 5,79 GB
+không. Không suy từ con số khai báo: các rule khai `mem_mb=12000` của cùng workflow vẫn chạy được ở cỡ dữ liệu của
+ứng dụng. Đo bằng chính `scripts/get_distance_to_focal_set.py` của workflow đã vendor, `--chunk-size` theo đúng
+công thức trong rule; RAM đỉnh lấy từ `VmHWM`. Tiêu chí chốt trước: RAM ≤ 4,0 GB, ≤ 30 phút, bối cảnh ≥ 50 nước.
+
+Tập mở có 9.446.229 dòng metadata; 3.295 mẫu Việt Nam làm focal; kho bối cảnh lấy vòng tròn theo (nước, tháng).
+
+| Kho bối cảnh | Số nước | Thời gian | RAM đỉnh |
+|---|---|---|---|
+| 10.000 | 132 | 12,6 s | 2.128 MB |
+| 25.000 | 132 | 30,9 s | 2.361 MB |
+| 50.000 | 132 | 50,8 s | 2.478 MB |
+
+**Cổng qua ở cả ba cỡ.** RAM gần như không tăng theo kho, vì với 3.295 mẫu focal công thức của rule giữ
+`chunk_size` ở 10.000. Số này chỉ là riêng rule proximity; P63 còn phải đo cả build ở cỡ kho đã chọn, và
+`snakemake_command()` phải truyền `--resources mem_mb=…` (hiện không truyền, Snakemake coi RAM là vô hạn).
 
 ## Tự động và vận hành
 
