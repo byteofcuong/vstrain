@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { createAccount, removeAccount, type Account } from "./accounts.mjs";
+import { HTTPS, WEB } from "./stack.mjs";
 import { SLUG, TREE } from "./support";
 
 /**
@@ -8,8 +9,7 @@ import { SLUG, TREE } from "./support";
  * (cổng 8443) và đã có chứng chỉ trong `deploy/certs/`. Chứng chỉ trên máy phát triển là chứng chỉ tự ký, nên
  * trình duyệt của test được dặn bỏ qua lỗi chứng chỉ; mọi thứ khác là thật.
  */
-const HTTP = "http://127.0.0.1:8080";
-const HTTPS = "https://127.0.0.1:8443";
+const HTTP = WEB;
 
 let account: Account;
 

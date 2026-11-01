@@ -682,17 +682,9 @@ function OpenDataset({
   // quãng dài không tip nào.
   const dateSpan = useMemo(() => (tree ? dateExtent(tree.numDate, tree.tipNode) : null), [tree]);
   useAnimation(dateSpan);
-
-  if (data.status === "error") {
-    return (
-      <Message>
-        {t("loadFailed")}: {data.error}
-      </Message>
-    );
-  }
-  // Khung hình đầu được vẽ khi đã biết các tip tạm, để trục không co giãn ngay sau khi cây hiện ra.
   // Các gen của mục "Kiểu gen…" (Phase 48): theo chú thích genome như Auspice; độ dài từ chuỗi gốc khi đã tải đột
-  // biến, không thì từ chú thích (số nucleotide với `nuc`, số codon với một gen).
+  // biến, không thì từ chú thích (số nucleotide với `nuc`, số codon với một gen). Hook này phải đứng trước mọi
+  // `return` sớm: trước Phase 51 nó nằm sau lời báo lỗi, nên tải lỗi làm React ném lỗi và trắng trang.
   const genotypeGenes = useMemo(
     () =>
       Object.entries(meta?.genomeAnnotations ?? {}).map(([name, span]) => ({
@@ -703,6 +695,15 @@ function OpenDataset({
       })),
     [meta, mutations],
   );
+
+  if (data.status === "error") {
+    return (
+      <Message>
+        {t("loadFailed")}: {data.error}
+      </Message>
+    );
+  }
+  // Khung hình đầu được vẽ khi đã biết các tip tạm, để trục không co giãn ngay sau khi cây hiện ra.
   if (!manifest || !tree || placements.state === "loading") return <Message>{t("loadingTree")}</Message>;
 
   const colorTitle =

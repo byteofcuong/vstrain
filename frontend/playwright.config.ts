@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
+import { API } from "./e2e/stack.mjs";
+
 /** Test của việc nộp mẫu. Chúng thêm tip tạm vào dataset mà các test khác đang đọc, nên chạy riêng, sau cùng. */
 export const SUBMISSION = "submission.spec.ts";
 /** Test của các trang quản trị. Chúng xếp job và thêm dataset tạm, nên cũng chạy riêng. */
@@ -25,12 +27,14 @@ export function projects(viewerIgnore: string[], { throughGateway = false } = {}
 
 /**
  * Test đầu-cuối chạy trên bản build của frontend (thứ sẽ được triển khai), không phải dev server: mỗi lần chạy
- * build lại rồi phục vụ ở cổng 4173. API và file publish do backend ở cổng 8000 phục vụ
- * (`docker compose -f deploy/docker-compose.yml up -d`). Dataset dùng để thử là build DENV1 thật.
+ * build lại vào `dist-e2e` rồi phục vụ ở cổng 4173. API và file publish do stack riêng của test phục vụ (project
+ * Compose `vstrain-e2e`, cổng 18000; `e2e/stack.mjs`), khôi phục từ snapshot của fixture trước mỗi lượt chạy
+ * (`e2e/fixture.mjs`, Phase 51). Database phát triển không bao giờ bị đụng tới.
  */
 export default defineConfig({
   testDir: "e2e",
-  // Lịch tự động tạm dừng trong lúc chạy (Phase 46); hai cấu hình kia kế thừa hai dòng này.
+  testMatch: "**/*.spec.ts",
+  // Khôi phục stack e2e trước test đầu tiên, dừng nó sau test cuối; cấu hình qua nginx kế thừa hai dòng này.
   globalSetup: "./e2e/global-setup.mjs",
   globalTeardown: "./e2e/global-teardown.mjs",
   // Các kiểm tra của nginx chỉ có nghĩa khi chạy qua service `web`: xem `playwright.web.config.ts`.
@@ -44,7 +48,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm run build && npm run preview",
+    // `dist-e2e`, không phải `dist`: nginx của stack phát triển phát `dist`, và một lượt mutation không được để lại
+    // bản build từ mã mutant ở đó.
+    command: "npm run build -- --outDir dist-e2e && npm run preview -- --outDir dist-e2e",
+    env: { VS_BACKEND: API },
     url: "http://127.0.0.1:4173",
     // Không dùng lại server đang chạy sẵn: nó có thể đang phục vụ một bản build cũ.
     reuseExistingServer: false,

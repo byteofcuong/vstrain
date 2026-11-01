@@ -107,6 +107,11 @@ const MESSAGES = {
   loadingTree: { vi: "Đang tải cây…", en: "Loading tree…" },
   loadFailed: { vi: "Không tải được dữ liệu", en: "Could not load the data" },
   retry: { vi: "Thử lại", en: "Try again" },
+  pageFailed: {
+    vi: "Trang này gặp lỗi và không hiện được. Tải lại trang để thử lại.",
+    en: "This page ran into an error and cannot be shown. Reload the page to try again.",
+  },
+  reloadPage: { vi: "Tải lại trang", en: "Reload the page" },
   datasetNotFound: { vi: "Không có bộ dữ liệu này", en: "This dataset does not exist" },
   datasetNotBuilt: {
     vi: "Bộ dữ liệu này chưa có bản dựng nào để xem.",

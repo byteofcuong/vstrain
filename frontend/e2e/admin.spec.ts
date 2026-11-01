@@ -15,6 +15,7 @@ import {
   type TempDataset,
   type TempPlace,
 } from "./operations.mjs";
+import { holdSchedule, releaseSchedule } from "./schedule-hold.mjs";
 
 /**
  * Ba trang quản trị trên stack thật. Dataset dùng để thử là một dataset tạm không chọn được mẫu nào: dựng nó thì
@@ -103,18 +104,21 @@ test("an administrator gives a dataset a build schedule, and it is still there a
   expect((await (await page.request.get(`/api/datasets/${dataset.slug}`)).json()).buildIntervalHours).toBeNull();
 });
 
-test("the automatic schedule is held while the end-to-end tests run, and the datasets page says so (H7, H8)", async ({
-  page,
-}) => {
-  // `e2e/schedule-hold.mjs` đặt tạm dừng trước test đầu tiên và gỡ sau test cuối.
-  expect(sql("SELECT reason FROM schedule_hold WHERE until > now()")).toBe("e2e");
-  await logIn(page, admin);
-  const held = await (await page.request.get("/api/admin/schedule")).json();
-  expect(held.reason).toBe("e2e");
-  expect(Date.parse(held.heldUntil)).toBeGreaterThan(Date.now());
+test("a hold on the automatic schedule shows on the datasets page (H7, H8)", async ({ page }) => {
+  // Stack e2e tắt hẳn lịch dựng cây (Phase 51); test tự đặt một tạm dừng bằng lệnh quản trị rồi gỡ nó.
+  holdSchedule();
+  try {
+    expect(sql("SELECT reason FROM schedule_hold WHERE until > now()")).toBe("e2e");
+    await logIn(page, admin);
+    const held = await (await page.request.get("/api/admin/schedule")).json();
+    expect(held.reason).toBe("e2e");
+    expect(Date.parse(held.heldUntil)).toBeGreaterThan(Date.now());
 
-  await page.goto("/admin/datasets");
-  await expect(page.getByRole("note")).toContainText(/Lịch tự động đang tạm dừng tới \d{2}:\d{2} \(e2e\)/);
+    await page.goto("/admin/datasets");
+    await expect(page.getByRole("note")).toContainText(/Lịch tự động đang tạm dừng tới \d{2}:\d{2} \(e2e\)/);
+  } finally {
+    releaseSchedule();
+  }
 });
 
 test("an administrator asks for a build, sees it fail, reads why, and runs it again", async ({ page }) => {

@@ -8,6 +8,7 @@ import argparse
 import datetime as dt
 import logging
 import os
+import shutil
 import signal
 import socket
 import threading
@@ -80,6 +81,11 @@ class Worker:
 
             log.info("Job %s (%s) started", job.id, job.kind)
             work_dir = self.work_root / f"job-{job.id}"
+            # Chạy lại một job là tạo job mới, nên thư mục cùng tên đã có thì là của một job khác: database được khôi
+            # phục từ bản sao lưu đếm lại mã job, còn volume `/work` vẫn giữ thư mục cũ.
+            if work_dir.is_dir() and not work_dir.is_symlink():
+                log.warning("Job %s: emptying the work directory left by an earlier job with the same id", job.id)
+                shutil.rmtree(work_dir)
             work_dir.mkdir(parents=True, exist_ok=True)
             context = JobContext(session=session, job=job, work_dir=work_dir)
             with self._heartbeat(job.id, context.stop):
@@ -218,18 +224,26 @@ def builds_trees(kinds: frozenset[str] | None) -> bool:
     return kinds is None or BUILD_JOB in kinds
 
 
-def check_schedules(session: Session, ingest_hour: int | None) -> None:
-    """Một lượt xét lịch của worker chung: dựng lại cây tới hạn, và nạp GenBank hằng ngày.
+def check_schedules(session: Session, ingest_hour: int | None, *, builds: bool = True) -> None:
+    """Một lượt xét lịch của worker chung: dựng lại cây tới hạn (khi `builds`), và nạp GenBank hằng ngày.
 
     Hai lịch độc lập: lịch build hỏng (ví dụ một dataset lỗi) thì phần dở của nó bị huỷ, còn lịch nạp vẫn được xét.
     """
     now = dt.datetime.now(dt.UTC)
-    try:
-        with session.begin_nested():
-            enqueue_due_builds(session, now)
-    except Exception:
-        log.exception("Checking the build schedule failed")
+    if builds:
+        try:
+            with session.begin_nested():
+                enqueue_due_builds(session, now)
+        except Exception:
+            log.exception("Checking the build schedule failed")
     enqueue_due_ingests(session, now, ingest_hour)
+
+
+def scheduler(general: bool, *, ingest_hour: int | None, builds: bool) -> Chore | None:
+    """Lượt xét lịch mỗi phút của một worker: chỉ worker chung xét lịch; `builds` là `VS_BUILD_SCHEDULE`."""
+    if not general:
+        return None
+    return lambda session: check_schedules(session, ingest_hour, builds=builds)
 
 
 def _housekeeping(*, audit_retention: dt.timedelta, publication_retention: dt.timedelta, keep_builds: int) -> Chore:
@@ -279,7 +293,7 @@ def main(argv: list[str] | None = None) -> None:
         kinds=kinds,
         role=presence.role_of(kinds),
         presence_seconds=30,
-        schedule=(lambda session: check_schedules(session, settings.ingest_hour_utc)) if general else None,
+        schedule=scheduler(general, ingest_hour=settings.ingest_hour_utc, builds=settings.build_schedule),
         housekeeping=_housekeeping(
             audit_retention=dt.timedelta(days=settings.audit_retention_days),
             publication_retention=dt.timedelta(days=settings.publication_retention_days),

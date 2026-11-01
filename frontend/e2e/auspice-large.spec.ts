@@ -88,28 +88,28 @@ test("explode tree by a trait stacks one subtree per change of value, in legend 
   request,
 }) => {
   const read = await publishedFiles(request);
-  const clade = await read<ColumnFile>("col.clade.json");
+  const country = await read<ColumnFile>("col.country.json");
   const tree = await read<TreeFile>("tree.json");
-  const tipClade = tree.tipNode.map((node) => clade.codes[node]);
+  const tipCountry = tree.tipNode.map((node) => country.codes[node]);
   await open(page);
   const runs = (rows: (number | null)[]) => {
     const order = rows.map((y, tip) => ({ y: y ?? Infinity, tip })).sort((a, b) => a.y - b.y);
-    return order.filter((entry, k) => k === 0 || tipClade[entry.tip] !== tipClade[order[k - 1].tip]).length;
+    return order.filter((entry, k) => k === 0 || tipCountry[entry.tip] !== tipCountry[order[k - 1].tip]).length;
   };
-  const distinct = new Set(tipClade).size;
-  // Cây nguyên: các clade xen nhau theo chiều dọc ít nhất ở một chỗ (4 node đổi clade).
+  const distinct = new Set(tipCountry).size;
+  // Cây nguyên: các nước xen nhau theo chiều dọc (nước suy luận ở node trong đổi nhiều lần).
   const whole = await tipRows(page);
   expect(runs(whole)).toBeGreaterThan(distinct);
 
   const explode = page.getByLabel("Tách cây theo");
-  await explode.selectOption("clade");
-  await expect(page).toHaveURL(/[?&]ex=clade/);
-  // Mỗi tip cùng giá trị với gốc cây con của nó, và cây con xếp theo legend: mỗi clade là một khối liền.
+  await explode.selectOption("country");
+  await expect(page).toHaveURL(/[?&]ex=country/);
+  // Mỗi tip cùng giá trị với gốc cây con của nó, và cây con xếp theo legend: mỗi nước là một khối liền.
   await expect.poll(async () => runs(await tipRows(page))).toBe(distinct);
 
   await page.reload();
   await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
-  await expect(page.getByLabel("Tách cây theo")).toHaveValue("clade");
+  await expect(page.getByLabel("Tách cây theo")).toHaveValue("country");
   await expect.poll(async () => runs(await tipRows(page))).toBe(distinct);
 
   // Cột không đổi giá trị ở node nào: cây giữ nguyên và có lời báo.

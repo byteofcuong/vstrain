@@ -156,4 +156,14 @@ describe("datasetPath and resolveDataset", () => {
     expect(resolveDataset(["dengue", "denv1", "ns1"], DATASETS)).toBeNull();
     expect(resolveDataset(["zika"], DATASETS)).toBeNull();
   });
+
+  it("prefers a matching tree that has a build, as a shorter path never opens an empty tree while one is drawn", () => {
+    const built = new Set(["dengue-denv1", "dengue-denv1-e", "measles-n450"]);
+    const listed = DATASETS.map((dataset) => ({ ...dataset, currentBuild: built.has(dataset.slug) ? {} : null }));
+    expect(resolveDataset(["dengue"], listed)?.slug).toBe("dengue-denv1");
+    expect(resolveDataset(["dengue", "denv1"], listed)?.slug).toBe("dengue-denv1");
+    // Không cây nào khớp có bản dựng: vẫn mở cây đầu tiên khớp, trang cây báo chưa có bản dựng.
+    expect(resolveDataset(["dengue", "denv2"], listed)?.slug).toBe("dengue-denv2");
+    expect(resolveDataset(["sars-cov-2"], listed)?.slug).toBe("sars-cov-2-vietnam");
+  });
 });

@@ -16,6 +16,7 @@ const query = (page: Page) => new URL(page.url()).search.slice(1);
 test("play shows a window of time sliding over the tree, with animate in the link and no dates; pause brings the dates back (A1, A2)", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await openTree(page);
   const total = await shown(page);
   await page.getByRole("button", { name: "Chạy theo thời gian" }).click();
@@ -26,14 +27,18 @@ test("play shows a window of time sliding over the tree, with animate in the lin
   const playing = query(page);
   await page.waitForTimeout(500);
   expect(query(page)).toBe(playing);
-  // Cửa sổ 7,5% khoảng ngày của cây: số mẫu đang hiện nhỏ hơn hẳn, rồi đổi theo nhịp.
+  // Cửa sổ 7,5% khoảng ngày của cây: số mẫu đang hiện nhỏ hơn hẳn, rồi đổi theo nhịp. Đầu cây thường thưa mẫu
+  // (nhiều cửa sổ liền nhau cùng 0 mẫu), nên chờ tới hai phần ba lượt chạy 30 giây.
   await expect.poll(() => shown(page)).toBeLessThan(total);
   const seen = new Set<number>();
   await expect
-    .poll(async () => {
-      seen.add(await shown(page));
-      return seen.size;
-    })
+    .poll(
+      async () => {
+        seen.add(await shown(page));
+        return seen.size;
+      },
+      { timeout: 20_000 },
+    )
     .toBeGreaterThan(2);
 
   await page.getByRole("button", { name: "Dừng" }).click();

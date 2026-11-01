@@ -82,6 +82,26 @@ def test_each_job_gets_its_own_work_directory(session, tmp_path):
     assert all(directory.is_dir() and directory.parent == tmp_path for directory in directories)
 
 
+def test_a_work_directory_left_by_an_earlier_job_with_the_same_id_is_emptied_first(session, tmp_path):
+    # Database khôi phục từ bản sao lưu (hay snapshot của stack e2e) đếm lại mã job, còn volume `/work` thì vẫn giữ
+    # thư mục của lần trước: job mới không được thấy, hay vấp vào, file của job cũ.
+    job = queue.enqueue(session, "where")
+    left = tmp_path / f"job-{job.id}" / "workflow"
+    left.mkdir(parents=True)
+    (left / "stale.txt").write_text("old run")
+    outside = tmp_path / "keep.txt"
+    outside.write_text("not a job folder")
+    seen = []
+    worker = make_worker(session, tmp_path, {"where": lambda context: seen.append(sorted(context.work_dir.iterdir()))})
+
+    worker.run_one()
+
+    session.expire_all()
+    assert job.status == "succeeded"
+    assert seen == [[]]
+    assert outside.read_text() == "not a job folder"
+
+
 def test_a_job_abandoned_by_a_dead_worker_is_failed_when_the_next_worker_looks_for_work(session, tmp_path):
     abandoned = queue.enqueue(session, "noop")
     queue.claim(session, "dead-worker")
@@ -321,6 +341,22 @@ def test_only_a_worker_that_builds_trees_checks_the_build_schedule():
     assert builds_trees(None)
     assert builds_trees(frozenset({"build_dataset", "place_pending"}))
     assert not builds_trees(frozenset({"ingest_sample"}))
+
+
+@pytest.mark.parametrize("builds", [True, False])
+def test_the_schedule_of_a_worker_follows_the_build_schedule_setting(monkeypatch, builds):
+    # Phase 51: stack e2e đặt `VS_BUILD_SCHEDULE=off`; lượt xét lịch của worker chung phải nhận đúng cờ đó.
+    from app.jobs import worker as worker_module
+
+    calls = []
+    monkeypatch.setattr(worker_module, "check_schedules", lambda session, hour, *, builds: calls.append((hour, builds)))
+
+    schedule = worker_module.scheduler(True, ingest_hour=7, builds=builds)
+    assert schedule is not None
+    schedule(object())
+
+    assert calls == [(7, builds)]
+    assert worker_module.scheduler(False, ingest_hour=7, builds=builds) is None
 
 
 # --- Job bị huỷ trong lúc chạy ---

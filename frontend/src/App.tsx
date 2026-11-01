@@ -5,6 +5,7 @@ import { DatasetView } from "./components/DatasetView";
 import { LoginPage } from "./components/LoginPage";
 import { AccountPage } from "./components/AccountPage";
 import { EditSamplePage } from "./components/EditSamplePage";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MySamplesPage } from "./components/MySamplesPage";
 import { SubmitPage } from "./components/SubmitPage";
 import { Link } from "./components/Link";
@@ -131,6 +132,18 @@ export function App() {
           </div>
         </div>
       </header>
+      <ErrorBoundary lang={lang} resetKey={window.location.pathname}>
+        <Page route={route} />
+      </ErrorBoundary>
+    </div>
+  );
+}
+
+/** Nội dung của trang hiện tại, dưới thanh trên. */
+function Page({ route }: { route: Route }) {
+  const t = useT();
+  return (
+    <>
       {route.page === "dataset" && (
         <DatasetView key={datasetKey(route)} by={route.by} tip={route.tip} query={route.query} />
       )}
@@ -151,6 +164,6 @@ export function App() {
           <Link to="/">{t("datasets")}</Link>
         </main>
       )}
-    </div>
+    </>
   );
 }

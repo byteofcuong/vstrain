@@ -1,18 +1,10 @@
-// Tạo và xoá tài khoản tạm cho test đầu-cuối, trên stack đang chạy (`docker compose ... up -d`).
+// Tạo và xoá tài khoản tạm cho test đầu-cuối, trên stack riêng của test (`stack.mjs`, Phase 51).
 // Tài khoản được tạo bằng chính lệnh quản trị `create-user`, vì hệ thống không có tự đăng ký. Mật khẩu là chuỗi
 // ngẫu nhiên, chỉ tồn tại trong tiến trình test. File này là JavaScript thuần vì nó dùng API của Node, mà phần
 // TypeScript của dự án không cài khai báo kiểu cho Node; kiểu của nó nằm ở `accounts.d.mts`.
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { fileURLToPath } from "node:url";
 
-const COMPOSE = ["compose", "-f", fileURLToPath(new URL("../../deploy/docker-compose.yml", import.meta.url))];
-
-function docker(args, input) {
-  const run = spawnSync("docker", [...COMPOSE, ...args], { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 });
-  if (run.status !== 0) throw new Error(`docker ${args.slice(0, 6).join(" ")} failed: ${run.stderr || run.stdout}`);
-  return run.stdout.trim();
-}
+import { docker, sqlArgs } from "./stack.mjs";
 
 /** Email cho một tài khoản tạm do chính test tạo qua giao diện; `removeAccount` nhận ra và xoá được nó. */
 export function temporaryEmail() {
@@ -32,7 +24,7 @@ export function processesOf(service) {
 
 /** Chạy một câu SQL trên database của stack; chỉ dùng với chuỗi do chính các file test này dựng. */
 export function sql(text) {
-  return docker(["exec", "-T", "db", "psql", "-U", "vietstrain", "-d", "vietstrain", "-At", "-F", "\t", "-c", text]);
+  return docker(sqlArgs(text));
 }
 
 /** Tạo một tài khoản tạm và trả về thông tin để đăng nhập. */
@@ -55,7 +47,7 @@ export function createAccount(role = "submitter") {
       role,
       "--password-stdin",
     ]),
-    account.password + "\n",
+    { input: account.password + "\n" },
   );
   return account;
 }
@@ -87,10 +79,10 @@ export function genomesOutsideBuild(slug, count) {
   if (!/^[a-z0-9-]+$/.test(slug) || !Number.isInteger(count)) throw new Error("Unexpected arguments");
   const rows = sql(
     `SELECT s.date_min, q.sequence FROM sample s
-       JOIN sample_alignment a ON a.sample_id = s.id JOIN sample_sequence q ON q.sample_id = s.id
-       JOIN dataset_def d ON d.slug = '${slug}' AND d.lineage = a.lineage
+       JOIN sample_sequence q ON q.sample_id = s.id
+       JOIN dataset_def d ON d.slug = '${slug}' AND d.pathogen = s.pathogen AND d.serotype = s.meta->>'serotype_genbank'
        JOIN build b ON b.dataset_id = d.id AND b.is_current
-      WHERE s.source = 'genbank' AND a.status = 'aligned' AND a.valid_nt >= 10000
+      WHERE s.source = 'genbank' AND s.status = 'accepted' AND q.acgt_count >= 10000
         AND s.date_min = s.date_max AND s.date_min < DATE '2025-01-01'
         AND s.id NOT IN (SELECT sample_id FROM build_sample WHERE build_id = b.id)
       ORDER BY md5(s.internal_id) LIMIT ${count}`,

@@ -1,8 +1,10 @@
 import react from "@vitejs/plugin-react";
+import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 
-// Khi phát triển, API và file publish do backend phục vụ ở cổng 8000; khi triển khai, nginx làm việc này.
-const BACKEND = "http://127.0.0.1:8000";
+// Khi phát triển, API và file publish do backend phục vụ ở cổng 8000; khi triển khai, nginx làm việc này. Test
+// đầu-cuối đặt `VS_BACKEND` để trỏ sang stack riêng của nó (`e2e/stack.mjs`, Phase 51).
+const BACKEND = loadEnv("", ".", "VS_").VS_BACKEND || "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [react()],
@@ -21,6 +23,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "e2e/**/*.unit.ts"],
   },
 });

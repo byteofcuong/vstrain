@@ -43,6 +43,8 @@ const KEPT = [
   new RegExp(`-[Ud] ${OLD}\\b`, "g"),
   new RegExp(`"-[Ud]", "${OLD}"`, "g"),
   new RegExp(`^name: ${OLD}$`, "gm"),
+  // Tên project của stack phát triển, để lớp chặn của test đầu-cuối từ chối nó (Phase 51).
+  new RegExp(`DEV_PROJECT = "${OLD}"`, "g"),
   new RegExp(`db/${OLD}\\b`, "g"),
   new RegExp(`${OLD}_(?:test|restore|old)\\b`, "g"),
   // Thư mục mount của service `backup`.

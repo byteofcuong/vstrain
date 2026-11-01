@@ -164,14 +164,22 @@ docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/t
 npm run test        # logic, vitest
 npm run typecheck
 npm run lint
-npm run e2e         # Playwright trên stack đang chạy; cần bộ dữ liệu dengue-denv1 đã có cây
-npm run e2e:web     # cùng bộ test, đi qua nginx
-npm run e2e:https   # kiểm tra bản HTTPS; cần stack bật kèm docker-compose.https.yml
+node e2e/fixture.mjs build   # một lần: dựng stack riêng của test đầu-cuối và chụp snapshot (khoảng 5 phút)
+npm run e2e         # Playwright trên stack riêng của test, qua vite preview
+npm run e2e:web     # cùng bộ test, đi qua nginx của stack riêng
+npm run e2e:https   # kiểm tra bản HTTPS; cần chứng chỉ (sh deploy/make-dev-cert.sh)
 ```
 
 Hai lệnh pytest dùng chung một database test, nên chạy lần lượt, không chạy cùng lúc.
 
-Ba lệnh e2e tạm dừng lịch tự động của stack trong lúc chạy (tối đa 60 phút, gỡ khi xong), vì test nộp mẫu công bố mẫu thử và lịch sẽ dựng lại cây có chúng. Chúng từ chối chạy khi đang có job dựng cây chờ; đợi job đó xong hoặc huỷ nó ở `/admin/jobs`. Tạm dừng bằng tay (bảo trì): `python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"`, gỡ bằng `schedule-release`.
+Test đầu-cuối chạy trên một stack Docker Compose riêng, project `vstrain-e2e` (`deploy/docker-compose.e2e.yml`, `specs/SPEC-e2e-co-lap.md`), không bao giờ trên database phát triển:
+- database, volume và thư mục `data-e2e/` riêng; api ở cổng 18000, nginx ở 18080;
+- lịch dựng cây và lịch nạp GenBank tắt;
+- fixture là một tập mẫu GenBank cố định (`backend/e2e/accessions/`), lấy từ nguồn đã tải trong `data/sources/` (stack chính phải nạp GenBank ít nhất một lần trước).
+
+Trước mỗi lượt chạy, stack được khôi phục từ snapshot (khoảng 25 giây); trước test đầu tiên, Playwright kiểm rằng trang test nói chuyện đúng với API của stack đó. Sau lượt chạy, stack dừng để trả RAM; đặt `E2E_KEEP=1` để giữ nó chạy khi cần xem lỗi.
+
+Tạm dừng lịch bằng tay khi bảo trì stack chính: `python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"`, gỡ bằng `schedule-release`.
 
 ## Cấu trúc thư mục
 

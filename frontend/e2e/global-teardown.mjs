@@ -1,6 +1,7 @@
-// `globalTeardown` của các cấu hình Playwright: gỡ tạm dừng lịch sau test cuối cùng (`schedule-hold.mjs`).
-import { releaseSchedule } from "./schedule-hold.mjs";
+// `globalTeardown` của các cấu hình Playwright: dừng stack của test đầu-cuối sau test cuối cùng, trả RAM cho máy.
+// Đặt `E2E_KEEP=1` để giữ stack chạy (xem lỗi bằng `docker compose -p vstrain-e2e ... logs`).
+import { stop } from "./fixture.mjs";
 
 export default function globalTeardown() {
-  releaseSchedule();
+  if (process.env.E2E_KEEP !== "1") stop();
 }

@@ -64,7 +64,7 @@ Test cần công cụ sinh học: docker compose -f deploy/docker-compose.yml ru
 Xếp một job:    docker compose -f deploy/docker-compose.yml run --rm api python -m app.cli enqueue tool_versions
 Xem một job:    docker compose -f deploy/docker-compose.yml run --rm api python -m app.cli job 1
 Log của worker: docker compose -f deploy/docker-compose.yml logs -f worker ingest
-Tạm dừng lịch:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"   (gỡ: schedule-release; e2e tự làm, xem specs/SPEC-tam-dung-lich.md)
+Tạm dừng lịch:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"   (gỡ: schedule-release; xem specs/SPEC-tam-dung-lich.md. Tắt hẳn lịch dựng cây: VS_BUILD_SCHEDULE=off, như stack e2e)
 Tạo tài khoản:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role submitter
 Sao lưu ngay:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh once
 Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh drill
@@ -92,14 +92,15 @@ Test logic:     npm run test            (vitest)
 Kiểm tra kiểu:  npm run typecheck
 Lint và format: npm run lint            (eslint và prettier --check)
 Build:          npm run build
-Test đầu-cuối:  npm run e2e             (Playwright; cần backend đang chạy và dataset dengue-denv1 đã có build)
-Test qua nginx: npm run e2e:web         (cùng bộ test, cộng kiểm tra của nginx; cần `npm run build` và service `web` đang chạy;
+Fixture e2e:    node e2e/fixture.mjs build   (một lần; stack riêng `vstrain-e2e`, xem specs/SPEC-e2e-co-lap.md)
+Test đầu-cuối:  npm run e2e             (Playwright trên stack riêng của test, tự khôi phục từ snapshot)
+Test qua nginx: npm run e2e:web         (cùng bộ test, cộng kiểm tra của nginx của stack riêng; tự dựng `dist-e2e`;
                                          test cuối dùng hết lượt đăng nhập của máy, nên chờ một phút trước lần chạy kế tiếp)
-Test bản HTTPS: npm run e2e:https       (cần stack bật kèm `deploy/docker-compose.https.yml` và chứng chỉ trong `deploy/certs/`)
+Test bản HTTPS: npm run e2e:https       (bản HTTPS của stack riêng; cần chứng chỉ trong `deploy/certs/`)
 Dựng bản đồ:    npm run build:map       (ghi lại src/map/vn-map.json; chạy khi file đường biên hoặc file seed địa danh đổi)
 ```
 
-Test đầu-cuối tự build frontend rồi phục vụ bản build ở cổng 4173 (cổng này phải đang trống), nên nó thử đúng thứ sẽ được triển khai. Khi một lần chạy thất bại, đọc lỗi và thư mục `test-results/` trước khi chạy lại: lần chạy sau xoá chúng. Chromium của Playwright 1.60.0 đã có trên máy từ giai đoạn đo đạc; phiên bản `@playwright/test` được ghim đúng 1.60.0 để không phải tải trình duyệt khác.
+Test đầu-cuối tự build frontend vào `dist-e2e` rồi phục vụ bản build ở cổng 4173 (cổng này phải đang trống), nên nó thử đúng thứ sẽ được triển khai; `dist` của stack phát triển không bị đụng tới. Khi một lần chạy thất bại, đọc lỗi và thư mục `test-results/` trước khi chạy lại: lần chạy sau xoá chúng. Phiên bản `@playwright/test` được ghim đúng 1.60.0; Chromium của nó cài bằng `node node_modules/playwright/cli.js install chromium`.
 
 ### Bản triển khai trên máy
 

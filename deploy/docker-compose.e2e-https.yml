@@ -1,0 +1,16 @@
+# Bản HTTPS của stack test đầu-cuối: chồng lên `docker-compose.yml`, `docker-compose.e2e.yml` và
+# `docker-compose.https.yml`, với cổng và thư mục của stack e2e. `npm run e2e:https` tự bật và tắt nó.
+
+services:
+  web:
+    environment:
+      VS_HTTPS_PORT: "18443"
+    ports: !override
+      - "127.0.0.1:18080:80"
+      - "127.0.0.1:18443:443"
+    volumes: !override
+      - ./nginx-https.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx:/etc/nginx/vstrain:ro
+      - ./certs:/etc/nginx/certs:ro
+      - ../frontend/dist-e2e:/usr/share/nginx/html:ro
+      - ../data-e2e/builds:/srv/builds:ro

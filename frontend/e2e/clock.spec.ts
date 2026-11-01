@@ -136,12 +136,26 @@ test("a slanted branch shows its panel on hover, zooms on click, and opens its d
     .sort((a, b) => b[1] - a[1])
     .map(([node]) => node);
 
-  // Ở bố cục clock các nhánh chéo cắt nhau: lấy nhánh đầu tiên mà điểm giữa của nó chỉ thuộc về nó.
+  const everyTip = Array.from({ length: tree.tipNode.length }, (_, tip) => tip);
+  // Rộng cộng cao của khung bao các tip (đang trên màn hình) trong danh sách.
+  const extent = (tips: number[]) =>
+    page.evaluate((list) => {
+      const points = list.map((tip) => window.__vstrain!.tipPoint(tip)).filter((point) => point !== null);
+      const xs = points.map((point) => point.x);
+      const ys = points.map((point) => point.y);
+      return Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys);
+    }, tips);
+  const whole = await extent(everyTip);
+
+  // Ở bố cục clock các nhánh chéo cắt nhau: lấy nhánh đầu tiên mà điểm giữa của nó chỉ thuộc về nó, và clade của nó
+  // chưa chiếm gần hết khung (phóng tới khung bao của clade thì mới thấy khác).
   let node = -1;
   let point = { x: 0, y: 0 };
   for (const candidate of candidates.slice(0, 15)) {
     const at = await page.evaluate((one) => window.__vstrain!.branchPoint(one), candidate);
     if (!at) continue;
+    const below = await page.evaluate((one) => window.__vstrain!.tipsBelow(one), candidate);
+    if ((await extent(below)) > 0.7 * whole) continue;
     await page.mouse.move(at.x, at.y);
     const text = await panel.textContent({ timeout: 1000 }).catch(() => null);
     if (text?.includes(`Số con cháu: ${vi(tree.descendants[candidate])}`)) {
@@ -152,13 +166,14 @@ test("a slanted branch shows its panel on hover, zooms on click, and opens its d
   }
   expect(node, "a branch of a useful size can be pointed at").toBeGreaterThan(0);
 
-  const everyTip = Array.from({ length: tree.tipNode.length }, (_, tip) => tip);
   const onScreen = (tips: number[]) =>
     page.evaluate((list) => list.filter((tip) => window.__vstrain!.tipPoint(tip) !== null).length, tips);
   const clade = await page.evaluate((one) => window.__vstrain!.tipsBelow(one), node);
-  const before = await onScreen(everyTip);
+  // Bấm thì phóng tới clade theo cả hai chiều: clade to ra và vẫn trọn trên màn hình. Tip ngoài clade mà nằm trong
+  // khung bao của nó vẫn hiện, nên không đếm tip của cả cây.
+  const before = await extent(clade);
   await page.mouse.click(point.x, point.y);
-  await expect.poll(() => onScreen(everyTip)).toBeLessThan(before);
+  await expect.poll(() => extent(clade)).toBeGreaterThan(1.2 * before);
   expect(await onScreen(clade)).toBe(clade.length);
 
   const again = (await page.evaluate((one) => window.__vstrain!.branchPoint(one), node))!;

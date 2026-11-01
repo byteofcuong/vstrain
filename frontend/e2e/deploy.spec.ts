@@ -76,8 +76,8 @@ test("the API answers on the same origin and is not marked as cacheable", async 
   expect(response.status()).toBe(200);
   const body = await response.json();
   expect(body).toMatchObject({ status: "ok", db: "ok" });
-  // Stack đủ có hai worker: một cái nhận mọi việc, một cái chỉ kiểm tra mẫu vừa nộp.
-  expect(Object.keys(body.workers).sort()).toEqual(["all", "ingest_sample"]);
+  // Stack e2e chỉ có một worker nhận mọi việc (`VS_EXPECTED_WORKERS=all`); stack chính có thêm worker `ingest_sample`.
+  expect(Object.keys(body.workers)).toEqual(["all"]);
   expect(response.headers()["cache-control"]).toBeUndefined();
   expect(response.headers()["x-content-type-options"]).toBe("nosniff");
 });

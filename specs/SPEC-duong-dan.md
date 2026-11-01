@@ -56,6 +56,7 @@ Mỗi trang có một đường dẫn thật, như nextstrain.org: `/dengue/denv
 | D2 | đạt qua nginx (`routes.spec.ts`): mở thẳng và tải lại giữ bộ lọc, cách tô màu |
 | D3 | đạt: `/#/d/dengue-denv1?c=region` thành `/dengue/denv1/genome?c=region` (ảnh, `ket-qua.json`); `/#/mine`, `/#/admin/jobs` trong `routes.spec.ts`; link cũ có `/t/S…` trong `route.test.ts` |
 | D4 | đạt: `/dengue` thành `/dengue/all/genome`, `/dengue/denv3` thành `/dengue/denv3/genome`, bằng `replaceState` |
+| D4 (Phase 51) | đường dẫn ngắn ưu tiên cây đã có bản dựng; không cây khớp nào có bản dựng thì vẫn là cây đầu tiên khớp. Trên stack e2e chỉ DENV1 có cây, nên `/dengue` mở `/dengue/denv1/genome` (vitest `route.test.ts`) |
 | D5 | đạt: dấu đặt trên `window` còn sau khi bấm link; Back, Forward đúng |
 | D6 | đạt: `/dengue/denv9` báo "Không có bộ dữ liệu này"; đường dẫn khác dạng nginx trả 404 |
 | D7 | đạt (`deploy.spec.ts`) |

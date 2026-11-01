@@ -1,16 +1,17 @@
 import { defineConfig } from "@playwright/test";
 
+import { HTTPS } from "./e2e/stack.mjs";
 import base from "./playwright.config";
 
 /**
- * Kiểm tra bản triển khai sau HTTPS (`e2e/https.spec.ts`). Trước khi chạy: `npm run build`, tạo chứng chỉ bằng
- * `sh deploy/make-dev-cert.sh`, rồi `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.https.yml
- * up -d` (từ thư mục gốc của repo). Khi bật HTTPS, cổng 8080 chỉ còn chuyển hướng, nên `e2e:web` không chạy được
- * cho tới khi stack được bật lại không kèm file đó.
+ * Kiểm tra bản triển khai sau HTTPS (`e2e/https.spec.ts`), trên stack e2e với nginx chạy HTTPS ở cổng 18443. Cần
+ * chứng chỉ trong `deploy/certs/` (`sh deploy/make-dev-cert.sh`, một lần). `globalSetup` tự dựng `dist-e2e` và bật
+ * bản HTTPS của stack e2e; lượt chạy `e2e` hay `e2e:web` sau đó tự bật lại bản HTTP (Phase 51).
  */
 export default defineConfig({
   ...base,
+  globalSetup: "./e2e/global-setup-https.mjs",
   projects: [{ name: "https", testMatch: "https.spec.ts" }],
-  use: { ...base.use, baseURL: "https://127.0.0.1:8443", ignoreHTTPSErrors: true },
+  use: { ...base.use, baseURL: HTTPS, ignoreHTTPSErrors: true },
   webServer: undefined,
 });

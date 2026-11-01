@@ -107,17 +107,23 @@ export function datasetPath(target: DatasetTarget): string {
   return `/${target.pathogen}/${target.serotype.toLowerCase()}/${target.gene.toLowerCase()}`;
 }
 
-/** Cây đầu tiên (theo thứ tự của API) khớp các đoạn đã cho: `/dengue` mở cây đầu tiên của dengue. */
-export function resolveDataset<T extends DatasetTarget>(segments: string[], datasets: readonly T[]): T | null {
+/**
+ * Cây đầu tiên (theo thứ tự của API) khớp các đoạn đã cho: `/dengue` mở cây đầu tiên của dengue. Cây đã có bản dựng
+ * được ưu tiên (`currentBuild` khác `null`), như nextstrain.org chỉ chuyển tới dataset có thật; không cây khớp nào có
+ * bản dựng thì vẫn là cây đầu tiên khớp.
+ */
+export function resolveDataset<T extends DatasetTarget & { currentBuild?: unknown }>(
+  segments: string[],
+  datasets: readonly T[],
+): T | null {
   const [pathogen, serotype, gene] = segments;
-  return (
-    datasets.find(
-      (one) =>
-        one.pathogen === pathogen &&
-        (serotype === undefined || one.serotype.toLowerCase() === serotype) &&
-        (gene === undefined || one.gene.toLowerCase() === gene),
-    ) ?? null
+  const matching = datasets.filter(
+    (one) =>
+      one.pathogen === pathogen &&
+      (serotype === undefined || one.serotype.toLowerCase() === serotype) &&
+      (gene === undefined || one.gene.toLowerCase() === gene),
   );
+  return matching.find((one) => one.currentBuild !== null && one.currentBuild !== undefined) ?? matching[0] ?? null;
 }
 
 /** Sự kiện báo trang đã đổi địa chỉ (`App.tsx` nghe nó cùng `popstate`). */

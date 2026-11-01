@@ -1,0 +1,55 @@
+# Stack riêng của test đầu-cuối (`specs/SPEC-e2e-co-lap.md`, Phase 51). Chồng lên file chính, với project riêng:
+#
+#   docker compose -p vstrain-e2e -f deploy/docker-compose.yml -f deploy/docker-compose.e2e.yml up -d
+#
+# Thường không gọi tay: `node e2e/fixture.mjs build|restore` trong `frontend/` dựng và khôi phục stack này, và
+# `npm run e2e` khôi phục nó trước mỗi lượt chạy. Database, volume, thư mục dữ liệu và cổng đều tách khỏi stack chính,
+# lịch dựng cây và lịch nạp GenBank tắt, nên test không bao giờ đụng dữ liệu phát triển.
+
+x-e2e-database: &e2e-database
+  VS_DATABASE_URL: postgresql+psycopg://vstrain_e2e:e2e@db:5432/vstrain_e2e
+  VS_EXPECTED_WORKERS: all          # stack này chỉ có một worker
+  VS_BUILD_SCHEDULE: "off"          # cây của fixture đứng yên trong lúc test
+  VS_INGEST_HOUR_UTC: ""            # không tải GenBank
+
+services:
+  db:
+    environment:
+      POSTGRES_USER: vstrain_e2e
+      POSTGRES_PASSWORD: e2e
+      POSTGRES_DB: vstrain_e2e
+    ports: !reset []               # không mở cổng ra máy: test đi qua `docker compose exec`
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vstrain_e2e -d vstrain_e2e"]
+
+  init:
+    environment: *e2e-database
+    volumes:
+      - ../data-e2e:/data
+
+  api:
+    environment: *e2e-database
+    volumes:
+      - ../data-e2e:/data
+    ports: !override
+      - "127.0.0.1:18000:8000"
+
+  worker:
+    environment: *e2e-database
+    volumes:
+      - ../data-e2e:/data
+      - ../data/sources:/srv/sources:ro   # nguồn GenBank đã tải của stack chính, chỉ để nạp fixture
+    mem_limit: 3g
+
+  # Stack này chỉ có một worker và không sao lưu.
+  ingest:
+    profiles: ["main-only"]
+  backup:
+    profiles: ["main-only"]
+
+  web:
+    ports: !override
+      - "127.0.0.1:18080:80"
+    volumes:
+      - ../frontend/dist-e2e:/usr/share/nginx/html:ro
+      - ../data-e2e/builds:/srv/builds:ro

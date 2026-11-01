@@ -46,9 +46,9 @@ test("a shorter path opens the first matching tree and puts the full path in its
   await page.goto("/dengue/denv1");
   await drawn(page);
   await expect.poll(() => where(page)).toBe(TREE);
-  await page.goto("/dengue?c=country");
+  await page.goto("/measles?c=country");
   await drawn(page);
-  await expect.poll(() => where(page)).toBe("/dengue/all/genome?c=country");
+  await expect.poll(() => where(page)).toBe("/measles/global/n450?c=country");
   // Đường dẫn ngắn đã được thay, không thêm: lùi lại là về cây trước.
   await page.goBack();
   await expect.poll(() => where(page)).toBe(TREE);

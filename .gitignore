@@ -1,5 +1,7 @@
 # Dữ liệu nạp vào và file build sinh ra: không đưa vào git
 /data/
+# Dữ liệu và snapshot của stack test đầu-cuối (specs/SPEC-e2e-co-lap.md)
+/data-e2e/
 # Bản sao lưu (service `backup`): chứa toàn bộ database, không đưa vào git
 /backups/
 # Python

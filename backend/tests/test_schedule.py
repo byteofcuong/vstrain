@@ -503,6 +503,16 @@ def test_the_ingest_hour_is_an_hour_of_the_day_or_nothing(monkeypatch, value, ex
     assert Settings().ingest_hour_utc == expected
 
 
+@pytest.mark.parametrize(("value", "expected"), [(None, True), ("off", False), ("false", False), ("on", True)])
+def test_the_build_schedule_is_on_unless_switched_off(monkeypatch, value, expected):
+    # Stack của test đầu-cuối tắt lịch dựng cây (Phase 51); stack chính để mặc định.
+    if value is None:
+        monkeypatch.delenv("VS_BUILD_SCHEDULE", raising=False)
+    else:
+        monkeypatch.setenv("VS_BUILD_SCHEDULE", value)
+    assert Settings().build_schedule is expected
+
+
 @pytest.mark.parametrize("value", ["24", "-1", "noon"])
 def test_an_ingest_hour_outside_the_day_stops_the_services_from_starting(monkeypatch, value):
     monkeypatch.setenv("VS_INGEST_HOUR_UTC", value)
@@ -549,6 +559,16 @@ def test_a_broken_build_schedule_does_not_hold_back_the_daily_ingest(session, mo
     assert len(ingest_jobs(session)) == 1
     # Phần dở của lịch build bị huỷ, không lọt vào cùng lần commit với việc nạp.
     assert build_jobs(session) == []
+
+
+def test_with_the_build_schedule_off_only_the_ingest_is_checked(session, monkeypatch, dengue_only):
+    checked = []
+    monkeypatch.setattr(worker, "enqueue_due_builds", lambda session, now: checked.append(now))
+
+    worker.check_schedules(session, 0, builds=False)
+
+    assert checked == []
+    assert len(ingest_jobs(session)) == 1
 
 
 def test_every_pathogen_gets_its_own_ingest(session):
