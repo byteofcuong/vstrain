@@ -6,12 +6,13 @@ request.
 """
 
 import hashlib
+import json
 import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Formatter
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
@@ -261,7 +262,9 @@ class Pathogen:
     # Accession không bao giờ được chọn vào cây: danh sách của workflow cộng danh sách của hệ thống này.
     excluded_accessions: frozenset[str]
     min_gene_coverage: float | None  # độ phủ gen tối thiểu (`<gen>_coverage`) cho cây một gen
-    config_sha256: str  # của file `pathogen.toml`: đổi cấu hình là đổi đầu vào của mọi cây
+    # Của cấu hình đã parse, trừ trường chỉ để hiển thị hay chỉ cho mẫu nộp (`_TREE_IRRELEVANT`): đổi một trường
+    # mà cây đọc là đổi đầu vào của mọi cây.
+    config_sha256: str
     # Tên mẫu không bao giờ được chọn (danh sách của workflow khoá theo tên, `exclude_names`).
     excluded_names: frozenset[str] = frozenset()
     require_full_date: bool = False
@@ -299,7 +302,43 @@ def _accessions(path: Path) -> set[str]:
     return accessions
 
 
-def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> Pathogen:
+# Trường của `pathogen.toml` không đổi cây nào: tên và tiêu đề để hiển thị, tham số gióng và ngưỡng của mẫu nộp
+# (Phase 52). Đường dẫn theo khoá; `[]` là mọi phần tử của một danh sách.
+_TREE_IRRELEVANT = (
+    ("name_vi",),
+    ("name_en",),
+    ("datasets", "[]", "title_vi"),
+    ("datasets", "[]", "title_en"),
+    ("lineages", "[]", "title"),
+    ("lineages", "[]", "min_valid_nt"),
+    ("lineages", "[]", "max_divergence"),
+    ("alignment",),
+)
+
+
+def _without(value: Any, path: tuple[str, ...]) -> Any:
+    if not path:
+        return value
+    head, rest = path[0], path[1:]
+    if head == "[]":
+        return [_without(item, rest) for item in value] if isinstance(value, list) else value
+    if not isinstance(value, dict) or head not in value:
+        return value
+    if not rest:
+        return {key: item for key, item in value.items() if key != head}
+    return value | {head: _without(value[head], rest)}
+
+
+def config_hash(raw: _Pathogen) -> str:
+    """Hash của cấu hình mà cây đọc: JSON có sắp khoá của cấu hình đã parse, bỏ `_TREE_IRRELEVANT`. Chú thích, khoảng
+    trắng và thứ tự khoá của file TOML không làm đổi nó."""
+    tree = raw.model_dump(mode="json")
+    for path in _TREE_IRRELEVANT:
+        tree = _without(tree, path)
+    return hashlib.sha256(json.dumps(tree, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
     if raw.id != directory.name:
         raise PathogenConfigError(f"id: {raw.id!r} must be the name of its folder, {directory.name!r}")
     workflow_dir = _inside(repo_root, raw.workflow.path, "workflow.path")
@@ -370,7 +409,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path, config: bytes) -> P
         datasets=tuple(DatasetSpec(**dataset.model_dump()) for dataset in raw.datasets),
         excluded_accessions=frozenset(excluded),
         min_gene_coverage=raw.selection.min_gene_coverage,
-        config_sha256=hashlib.sha256(config).hexdigest(),
+        config_sha256=config_hash(raw),
         excluded_names=frozenset(workflow_excluded) if raw.workflow.exclude_names else frozenset(),
         require_full_date=raw.selection.require_full_date,
         always_include=tuple(raw.selection.always_include),
@@ -388,7 +427,7 @@ def load_pathogen(path: Path, *, repo_root: Path = REPO_ROOT) -> Pathogen:
     try:
         config = path.read_bytes()
         raw = _Pathogen.model_validate(tomllib.loads(config.decode("utf-8")))
-        return _build(raw, path.parent, repo_root, config)
+        return _build(raw, path.parent, repo_root)
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise PathogenConfigError(f"{path}: not valid TOML: {error}") from None
     except ValidationError as error:

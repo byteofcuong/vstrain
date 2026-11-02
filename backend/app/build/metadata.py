@@ -17,7 +17,8 @@ from app.config import settings
 from app.models import Sample, SampleAlignment, SampleSequence
 from app.pathogens import Pathogen
 
-# Cột của file metadata; `vs_id` là `strain_id_field` của overlay.
+# Cột của file metadata; `vs_id` là `strain_id_field` của overlay. Chỉ cột mà workflow dengue đọc (test ở
+# `test_build_inputs.py`): cột thừa chỉ làm hash đầu vào đổi, tức dựng lại cây, mà cây không khác gì (Phase 52, B11).
 METADATA_COLUMNS = (
     "vs_id",
     "strain",
@@ -28,11 +29,9 @@ METADATA_COLUMNS = (
     "host",
     "is_lab_host",
     "serotype_genbank",
-    "genotype_nextclade",
     "major_lineage",
     "minor_lineage",
     "authors",
-    "institution",
     "url",
     "host_type",
     "host_genus",
@@ -42,11 +41,9 @@ _FROM_META = (
     "region",
     "is_lab_host",
     "serotype_genbank",
-    "genotype_nextclade",
     "major_lineage",
     "minor_lineage",
     "authors",
-    "institution",
     "url",
     "host_type",
     "host_genus",

@@ -1,4 +1,3 @@
-import hashlib
 import shutil
 from pathlib import Path
 
@@ -92,7 +91,7 @@ def test_the_dengue_config_points_at_the_vendored_workflow_and_the_ingested_genb
     assert dengue.source.sequences_url == "https://data.nextstrain.org/files/workflows/dengue/sequences_all.fasta.zst"
     assert {"accession", "date", "country", "serotype_genbank"} <= set(dengue.source.required_columns)
     assert dengue.min_gene_coverage == 0.9
-    assert dengue.config_sha256 == hashlib.sha256((DENGUE_DIR / "pathogen.toml").read_bytes()).hexdigest()
+    assert len(dengue.config_sha256) == 64
 
 
 def test_the_exclude_lists_of_the_workflow_and_of_this_system_are_read_as_accessions():
@@ -193,9 +192,63 @@ def test_dengue_keeps_its_defaults_for_the_new_fields():
 
 
 def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
-    # Hash đầu vào của mọi dataset gồm hash của file cấu hình: thêm một dòng vào file dengue là dựng lại cả mười cây
-    # (khoảng 90 phút). Cố ý đổi file thì cập nhật hash này, và ghi lý do vào đặc tả.
-    assert get_pathogen("dengue").config_sha256 == "cbff4089a8e3cf5e75428fb17c81e8d530bcf5ffc43002d17d83a9af84ec12dd"
+    # Hash đầu vào của mọi dataset gồm hash của cấu hình: đổi một trường mà cây đọc là dựng lại cả mười cây (khoảng 90
+    # phút). Cố ý đổi thì cập nhật hash này, và ghi lý do vào đặc tả. Trường chỉ để hiển thị hay chỉ dùng cho mẫu nộp
+    # không làm đổi hash (test ở dưới).
+    assert get_pathogen("dengue").config_sha256 == "a52fd8354c9f162e6e95299455f4cba205914fa1687570dc03a52621a34ccfd4"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('name_vi = "Sốt xuất huyết Dengue"', 'name_vi = "Sốt xuất huyết"'),
+        ('name_en = "Dengue virus"', 'name_en = "Dengue"'),
+        ('title_vi = "Dengue, cả bốn serotype: Việt Nam và bối cảnh thế giới"', 'title_vi = "Dengue"'),
+        ('title_en = "Dengue, all serotypes: Viet Nam and global context"', 'title_en = "Dengue"'),
+        ('title = "Dengue virus 1"', 'title = "DENV-1"'),
+        ("min_valid_nt = 10000", "min_valid_nt = 5000"),
+        ("max_divergence = 0.25", "max_divergence = 0.3"),
+        ('"--min-length=1000",', '"--min-length=900",'),
+        ("# Cấu hình mầm bệnh dengue.", "# Một chú thích khác."),
+        ('id = "dengue"\n', 'id    =    "dengue"\n\n'),
+    ],
+    ids=[
+        "name_vi",
+        "name_en",
+        "title_vi",
+        "title_en",
+        "lineage title",
+        "min_valid_nt",
+        "max_divergence",
+        "nextclade_args",
+        "comment",
+        "spacing",
+    ],
+)
+def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_config_hash(config, old, new):
+    # M10 (Phase 52): trường không đổi cây thì không làm dựng lại mười cây.
+    before = load(config).config_sha256
+    edit(config, old, new)
+
+    assert load(config).config_sha256 == before
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("min_gene_coverage = 0.9", "min_gene_coverage = 0.8"),
+        ('commit = "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"', 'commit = "0000000000000000000000000000000000000000"'),
+        ("max_samples = 2000", "max_samples = 1500"),
+        ("min_context_share = 0.25", "min_context_share = 0.3"),
+        ('lineage_column = "serotype_genbank"', 'lineage_column = "serotype"'),
+    ],
+    ids=["selection", "workflow commit", "max_samples", "min_context_share", "lineage_column"],
+)
+def test_fields_the_trees_read_change_the_config_hash(config, old, new):
+    before = load(config).config_sha256
+    edit(config, old, new)
+
+    assert load(config).config_sha256 != before
 
 
 # --- Kiểm cấu hình ---

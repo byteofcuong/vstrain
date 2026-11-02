@@ -101,10 +101,10 @@ def test_the_inputs_hash_follows_which_samples_are_chosen_their_dates_and_their_
     [
         {"host": "Aedes aegypti"},
         {"meta": {"region": "Southeast Asia"}},
-        {"meta": {"genotype_nextclade": "1V_A.3"}},
+        {"meta": {"major_lineage": "V"}},
         {"meta": {"authors": "Nguyen et al."}},
     ],
-    ids=["host", "region", "genotype", "authors"],
+    ids=["host", "region", "lineage", "authors"],
 )
 def test_the_inputs_hash_follows_the_metadata_the_workflow_reads(session, change):
     # Vùng, nước và các cột thuộc tính đi vào `traits` và vào bản publish của workflow: đổi chúng là đổi cây.
@@ -119,6 +119,19 @@ def test_the_inputs_hash_follows_the_metadata_the_workflow_reads(session, change
     session.flush()
 
     assert current_hash(session, dataset) != before
+
+
+@pytest.mark.parametrize("column", ["genotype_nextclade", "institution"])
+def test_the_inputs_hash_ignores_metadata_the_workflow_does_not_read(session, column):
+    # Phase 52 (B11): workflow tự gán genotype và không đọc cơ quan nộp; đổi chúng không làm dựng lại cây.
+    dataset = make_dataset(session)
+    sample = add_genome(session, "Vietnam", 2019)
+    before = current_hash(session, dataset)
+
+    sample.meta = sample.meta | {column: "khác"}
+    session.flush()
+
+    assert current_hash(session, dataset) == before
 
 
 def test_the_inputs_hash_follows_the_serotype_found_for_a_submitted_sample(session):

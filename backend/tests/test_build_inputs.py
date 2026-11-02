@@ -9,6 +9,7 @@ from app.build.inputs import root_sample, start_build, write_inputs
 from app.build.metadata import METADATA_COLUMNS, augur_date
 from app.jobs import queue
 from app.models import Build, BuildSample, DatasetDef
+from app.pathogens import get_pathogen
 from tests.test_build_selection import add_genome, add_submitted
 
 
@@ -127,11 +128,9 @@ def test_input_files_follow_the_ingest_schema_with_internal_ids_for_names(sessio
         "host": "Homo sapiens",
         "is_lab_host": "",
         "serotype_genbank": "denv1",
-        "genotype_nextclade": "DENV1/I",
         "major_lineage": "I",
         "minor_lineage": "I_A",
         "authors": "Nguyen A, Tran B Le C",
-        "institution": "Viện  Pasteur",
         "url": "https://www.ncbi.nlm.nih.gov/nuccore/PQ000123",
         "host_type": "Human",
         "host_genus": "Homo",
@@ -305,3 +304,14 @@ def test_include_lists_the_chosen_submitted_samples_and_the_upstream_include_lis
     assert lines == sorted([forced.internal_id, *(sample.internal_id for sample in submitted)])
     assert (phylogenetic / "data" / "exclude.txt").read_text(encoding="utf-8") == ""
 
+
+def test_every_metadata_column_is_read_by_the_vendored_workflow():
+    # M9 (Phase 52, B11): cột mà workflow không đọc chỉ làm hash đầu vào đổi (dựng lại cây) mà cây không khác gì.
+    # `vs_id` là tên cột ID mà overlay đặt (`strain_id_field`), không phải tên của upstream.
+    root = get_pathogen("dengue").workflow.root
+    text = "\n".join(
+        path.read_text(encoding="utf-8", errors="replace") for path in sorted(root.rglob("*")) if path.is_file()
+    )
+    unread = [column for column in METADATA_COLUMNS if column != "vs_id" and not re.search(rf"\b{column}\b", text)]
+
+    assert unread == []
