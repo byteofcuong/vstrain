@@ -51,7 +51,7 @@ Trong `phylogenetic/data/` của bản chép:
 ### Sau khi chạy
 
 - Tip của cây là mẫu thật sự vào cây. Mẫu được chọn mà không thành tip (workflow lọc, hay không cắt được gen E) bị bỏ khỏi `build_sample`, như trước.
-- Với **mẫu nộp** bị bỏ: kết quả job liệt kê mã của chúng; `sample.meta.dropped_from` ghi slug dataset. Ghi chú chỉ nói về lần dựng gần nhất: một build sau mà mẫu vào cây, hoặc không còn được chọn (bị ẩn, hết chỗ), thì xoá slug. API trả `droppedFrom` là danh sách `{dataset, title}` (dataset đã bị xoá thì bỏ qua); trang "Mẫu của tôi" hiện "Không vào cây <tiêu đề> ở lần dựng gần nhất".
+- Với **mẫu nộp** bị bỏ: kết quả job liệt kê mã của chúng; `sample.meta.dropped_from` ghi slug dataset. Ghi chú chỉ nói về lần dựng gần nhất: một build sau mà mẫu vào cây, hoặc không còn được chọn (bị ẩn, hết chỗ), thì xoá slug. API trả `droppedFrom` là danh sách `{dataset, title}` (dataset đã bị xoá thì bỏ qua); trang "Mẫu của tôi" hiện "Không vào cây <tiêu đề> ở lần dựng gần nhất". **Từ Phase 52** ghi chú này nằm ở bảng `submission_outcome`, kèm bước đã bỏ mẫu và lần dựng (`specs/SPEC-mau-nop-vao-cay.md`); khoá `dropped_from` không còn.
 - Lưu `auspice.json` và `tip-frequencies.json` vào thư mục build. Publish như cũ (cột clade lấy từ `clade_membership`; cây gen E không có thì để trống).
 
 ### Bỏ
@@ -92,7 +92,7 @@ Trong `phylogenetic/data/` của bản chép:
 | B4 | Đạt | `tests/test_build_inputs.py`: cột và thứ tự, header là mã nội bộ, tab và xuống dòng trong ô, tên có ký tự shell không vào file nào, ngày đúng bốn dạng |
 | B5 | Đạt | `tests/test_build_workflow.py`, `tests/test_build_pipeline.py` (argv thật, `cwd`, timeout, môi trường chỉ có `AUGUR_RECURSION_LIMIT` và `MAFFT_BINARIES`) |
 | B6 | Đạt | Sửa, thêm, xoá một file của bản gốc, hay đổi bản chép ngay sau khi chép: job hỏng trước khi công cụ nào chạy |
-| B7 | Đạt | `tests/test_build_pipeline.py` (bước con kể cả khi workflow hỏng; ghi chú mất khi mẫu vào cây hay không còn được chọn), `tests/test_submissions_api.py` (`droppedFrom` kèm tiêu đề, bỏ dataset đã xoá), e2e `submission.spec.ts` (trang "Mẫu của tôi" hiện ghi chú) |
+| B7 | Đạt | `tests/test_build_pipeline.py` (bước con kể cả khi workflow hỏng; ghi chú mất khi mẫu vào cây hay không còn được chọn), `tests/test_submissions_api.py` (`droppedFrom` kèm tiêu đề, bỏ dataset đã xoá), e2e `submission.spec.ts` (trang "Mẫu của tôi" hiện ghi chú). Từ Phase 52: bảng `submission_outcome` thay khoá `dropped_from` |
 | B8 | Đạt | Test `tools` trong image worker trên bộ mẫu nhỏ của repo (34 bản ghi): cây genome DENV1 (tip là mã nội bộ, `country` suy luận, `clade_membership`, tần suất, đặt thử một mẫu ngoài cây bằng Nextclade) và cây gen E DENV1 kèm một mẫu nộp ghi ngày `2019-03-15/2019-04-20` (tip của nó nằm trong khoảng đó). Quy mô 2.000 mẫu do B9 kiểm |
 | B9 | Đạt | Mười dataset dựng thật trên máy phát triển, khoảng 90 phút tổng; genome 12–13 phút, gen E 6–7 phút (`do-dac/results/P24-build-workflow/README.md`) |
 | B10 | Đạt | `npm run e2e:web`: mẫu nộp thành tip tạm trên cây `dengue-denv1` do workflow dựng trong 30 giây; placement dùng `root_sequence` của cây làm reference |

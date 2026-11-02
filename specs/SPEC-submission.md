@@ -223,7 +223,7 @@ Bộ lọc địa bàn xếp tip tạm vào địa bàn từ mã tỉnh, mã vù
 
 **Phân trang và trần.** `GET .../placements` theo quy ước của mọi endpoint danh sách (`items`, `total`, `limit` tối đa 500, `offset`), giữ thêm `buildId`; viewer tải hết các trang. Một build nhận nhiều nhất `VS_MAX_PLACEMENTS_PER_BUILD` mẫu tạm (mặc định 2.000), ở cả hai đường gắn. Sau mỗi lần dựng, `place_pending` gắn mẫu mới nhất trước cho tới đủ trần (giám sát cần mẫu mới). Lúc nộp, build đã đủ trần thì `ingest_sample` không gắn mẫu vào build đó: gắn được thì phải bỏ chỗ của một mẫu khác. Mẫu không được gắn vẫn vào lần dựng kế tiếp như thường. Kết quả job ghi số mẫu bị bỏ (`place_pending`: `skipped`) hay các dataset đã đủ trần (`ingest_sample`: `full`).
 
-**Trang "Mẫu của tôi".** Mẫu đang là tip tạm ghi rõ nó chỉ nằm trên cây genome cùng serotype, và các cây khác của dengue sẽ có nó sau lần dựng kế tiếp nếu nó được chọn. Mẫu có ghi chú `droppedFrom` thêm lý do thường gặp: bước lọc theo đồng hồ phân tử của workflow loại mẫu lệch xa đường thời gian của cây; mẫu vẫn là tip tạm và được xét lại ở lần dựng sau. Không đổi logic `droppedFrom`.
+**Trang "Mẫu của tôi".** Mẫu đang là tip tạm ghi rõ nó chỉ nằm trên cây genome cùng serotype, và các cây khác của dengue sẽ có nó sau lần dựng kế tiếp nếu nó được chọn. Mẫu có ghi chú `droppedFrom` thêm lý do thường gặp: bước lọc theo đồng hồ phân tử của workflow loại mẫu lệch xa đường thời gian của cây; mẫu vẫn là tip tạm và được xét lại ở lần dựng sau. Không đổi logic `droppedFrom`. (Từ Phase 52, mỗi mục `droppedFrom` có lý do cụ thể của lần dựng đó và các câu không còn hứa "lần dựng kế tiếp": `specs/SPEC-mau-nop-vao-cay.md`.)
 
 ### Tiêu chí nghiệm thu
 
