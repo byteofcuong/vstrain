@@ -25,6 +25,7 @@ from app.models import (
     SampleAlignment,
     SampleSequence,
     SampleStatus,
+    SubmissionOutcome,
 )
 from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
@@ -86,10 +87,16 @@ BENCHMARK = "s\th:m:s\tmax_rss\tmax_vms\tmax_uss\tmax_pss\tio_in\tio_out\tmean_l
 
 
 def fake_snakemake(
-    monkeypatch, *, drop: set[str] = frozenset(), seen: list | None = None, root_sequence: dict | None = None
+    monkeypatch,
+    *,
+    drop: set[str] = frozenset(),
+    seen: list | None = None,
+    root_sequence: dict | None = None,
+    stages: dict[str, set[str]] | None = None,
 ):
     """Thay `run_tool`: đọc đầu vào như workflow, ghi cây hình sao gồm mọi mẫu trừ `drop`, tần suất và benchmark;
-    `root_sequence`: ghi chuỗi gốc ra file riêng cạnh cây, như workflow ncov."""
+    `root_sequence`: ghi chuỗi gốc ra file riêng cạnh cây, như workflow ncov; `stages`: file FASTA trung gian (đường
+    dẫn tính từ thư mục chạy) chứa mọi mẫu đầu vào trừ các tên đi kèm, như các rule của workflow để lại."""
 
     def run_tool(
         argv,
@@ -114,6 +121,10 @@ def fake_snakemake(
         with metadata.open(encoding="utf-8", newline="") as handle:
             names = [row["vs_id"] for row in csv.DictReader(handle, delimiter="\t")]
         kept = [name for name in names if name not in drop]
+        for relative, absent in (stages or {}).items():
+            (cwd / relative).parent.mkdir(parents=True, exist_ok=True)
+            records = "".join(f">{name} extra words\nACGT\n" for name in names if name not in absent)
+            (cwd / relative).write_text(records, encoding="ascii")
         tree = {"name": "NODE_0000000", "node_attrs": {"div": 0}, "children": []}
         for name in kept:
             tree["children"].append({"name": name, "node_attrs": {"div": 0.01, "num_date": {"value": 2019.5}}})
@@ -242,39 +253,120 @@ def test_a_tree_without_the_sample_its_workflow_roots_on_stops_before_the_workfl
     assert seen == []
 
 
+def outcomes(session) -> dict[tuple[int, str], tuple[str, int | None]]:
+    """Lý do mẫu nộp không vào cây, theo (mẫu, slug của dataset): (lý do, build)."""
+    rows = session.execute(
+        select(SubmissionOutcome.sample_id, DatasetDef.slug, SubmissionOutcome.reason, SubmissionOutcome.build_id).join(
+            DatasetDef, DatasetDef.id == SubmissionOutcome.dataset_id
+        )
+    )
+    return {(sample_id, slug): (reason, build_id) for sample_id, slug, reason, build_id in rows}
+
+
 def test_samples_the_workflow_leaves_out_leave_the_build_and_a_submitted_one_is_told(session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     seed_geo(session)
-    genome_dataset(session)
+    main = genome_dataset(session)
+    other = genome_dataset(session, slug="dengue-denv1-e", gene="E", min_length=1000, lineage=None)
     kept = add_genome(session, "Thailand", 2018)
     dropped_genbank = add_genome(session, "Thailand", 2019)
     dropped = add_submitted(session)
-    dropped.meta = {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
+    session.add(SubmissionOutcome(sample_id=dropped.id, dataset_id=other.id, build_id=None, reason="gene_cut"))
     session.flush()
     fake_snakemake(monkeypatch, drop={dropped.internal_id, dropped_genbank.internal_id})
 
     result = build_now(session, tmp_path / "job")
 
     session.expire_all()
-    build = session.scalars(select(Build)).one()
+    build = session.scalars(select(Build).filter_by(dataset_id=main.id)).one()
     members = set(session.scalars(select(BuildSample.sample_id).filter_by(build_id=build.id)))
     assert members == {kept.id}
     assert sorted(result["dropped"]) == sorted([dropped.internal_id, dropped_genbank.internal_id])
     assert result["submitted_dropped"] == [dropped.internal_id]
-    # Ghi chú được gộp vào `meta`, không xoá khoá khác; mẫu GenBank không bị ghi chú.
-    assert session.get(Sample, dropped.id).meta == {
-        "note": "giữ nguyên",
-        "dropped_from": ["dengue-denv1", "dengue-denv1-e"],
+    # Workflow không để lại file trung gian nào để dò: không biết bước nào. Mẫu GenBank không có dòng nào; dòng của
+    # dataset khác giữ nguyên.
+    assert outcomes(session) == {
+        (dropped.id, "dengue-denv1"): ("unknown", build.id),
+        (dropped.id, "dengue-denv1-e"): ("gene_cut", None),
     }
-    assert "dropped_from" not in session.get(Sample, dropped_genbank.id).meta
 
-    # Lần sau mẫu vào cây thì ghi chú của dataset này mất, của dataset khác còn.
+    # Lần sau mẫu vào cây thì dòng của dataset này mất, của dataset khác còn.
     fake_snakemake(monkeypatch)
-    session.add(add_genome(session, "Brazil", 2017))  # tập mẫu khác đi, như khi có mẫu mới
+    add_genome(session, "Brazil", 2017)  # tập mẫu khác đi, như khi có mẫu mới
     build_now(session, tmp_path / "job-2")
 
     session.expire_all()
-    assert session.get(Sample, dropped.id).meta == {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
+    assert outcomes(session) == {(dropped.id, "dengue-denv1-e"): ("gene_cut", None)}
+
+
+def test_each_submitted_sample_left_out_is_told_the_step_that_left_it_out(session, tmp_path, monkeypatch):
+    # M4 (Phase 52): bước nào bỏ mẫu thì đọc từ file trung gian mà workflow để lại trong thư mục job.
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    add_genome(session, "Thailand", 2018)
+    filtered, clock, kept = (add_submitted(session) for _ in range(3))
+    folder = "results/denv1/genome"
+    fake_snakemake(
+        monkeypatch,
+        drop={filtered.internal_id, clock.internal_id},
+        stages={f"{folder}/filtered.fasta": {filtered.internal_id}, f"{folder}/aligned.fasta": {filtered.internal_id}},
+    )
+
+    result = build_now(session, tmp_path / "job")
+
+    build = session.scalars(select(Build)).one()
+    assert outcomes(session) == {
+        (filtered.id, "dengue-denv1"): ("filtered", build.id),
+        (clock.id, "dengue-denv1"): ("clock_filter", build.id),
+    }
+    assert result["submitted_dropped"] == sorted([filtered.internal_id, clock.internal_id])
+    assert kept.id in set(session.scalars(select(BuildSample.sample_id).filter_by(build_id=build.id)))
+
+
+def test_a_submitted_sample_the_gene_cut_leaves_out_is_told_so(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session, slug="dengue-denv1-e", gene="E", min_length=1000, lineage=None)
+    add_genome(session, "Thailand", 2018)
+    cut, filtered, aligned_away = (add_submitted(session) for _ in range(3))
+    folder = "results/denv1/E"
+    everything = {cut.internal_id, filtered.internal_id, aligned_away.internal_id}
+    fake_snakemake(
+        monkeypatch,
+        drop=everything,
+        stages={
+            "results/denv1/E/sequences.fasta": {cut.internal_id},
+            f"{folder}/filtered.fasta": {cut.internal_id, filtered.internal_id},
+            f"{folder}/aligned.fasta": everything,
+        },
+    )
+
+    build_now(session, tmp_path / "job", "dengue-denv1-e")
+
+    build = session.scalars(select(Build)).one()
+    assert outcomes(session) == {
+        (cut.id, "dengue-denv1-e"): ("gene_cut", build.id),
+        (filtered.id, "dengue-denv1-e"): ("filtered", build.id),
+        # Qua bước lọc nhưng không có trong bản gióng: không phải bước lọc theo đồng hồ.
+        (aligned_away.id, "dengue-denv1-e"): ("unknown", build.id),
+    }
+
+
+def test_a_submitted_sample_without_room_in_the_tree_is_told_so(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session, max_samples=2, min_context_share=0.5)
+    add_genome(session, "Thailand", 2018)
+    first, second = add_submitted(session), add_submitted(session)
+    fake_snakemake(monkeypatch)
+
+    result = build_now(session, tmp_path / "job")
+
+    build = session.scalars(select(Build)).one()
+    assert outcomes(session) == {(second.id, "dengue-denv1"): ("no_room", build.id)}
+    assert result["submitted_dropped"] == [second.internal_id]
+    assert first.id in set(session.scalars(select(BuildSample.sample_id).filter_by(build_id=build.id)))
 
 
 def test_a_workflow_that_fails_still_leaves_the_rules_it_finished_as_steps(session, tmp_path, monkeypatch):
@@ -316,27 +408,29 @@ def test_a_workflow_that_fails_still_leaves_the_rules_it_finished_as_steps(sessi
     assert session.scalars(select(Build)).one().is_current is False
 
 
-def test_a_submitted_sample_no_longer_chosen_loses_the_note_of_that_tree(session, tmp_path, monkeypatch):
-    # Ghi chú nói về lần dựng gần nhất: mẫu không còn được chọn (bị ẩn, hết chỗ) thì câu đó không còn đúng.
+def test_a_submitted_sample_no_longer_eligible_loses_the_note_of_that_tree(session, tmp_path, monkeypatch):
+    # Ghi chú nói về lần dựng gần nhất: mẫu không còn đủ điều kiện (bị ẩn) thì câu đó không còn đúng. Mẫu hết chỗ thì
+    # vẫn được nói (`no_room`, test ở trên).
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     seed_geo(session)
     genome_dataset(session)
+    other = genome_dataset(session, slug="dengue-denv1-e", gene="E", min_length=1000, lineage=None)
     add_genome(session, "Thailand", 2018)
     dropped = add_submitted(session)
     fake_snakemake(monkeypatch, drop={dropped.internal_id})
     build_now(session, tmp_path / "job")
     session.expire_all()
-    assert session.get(Sample, dropped.id).meta["dropped_from"] == ["dengue-denv1"]
+    assert [reason for reason, _ in outcomes(session).values()] == ["unknown"]
 
     sample = session.get(Sample, dropped.id)
     sample.status = SampleStatus.HIDDEN.value
-    sample.meta = sample.meta | {"note": "giữ nguyên", "dropped_from": ["dengue-denv1", "dengue-denv1-e"]}
+    session.add(SubmissionOutcome(sample_id=dropped.id, dataset_id=other.id, build_id=None, reason="filtered"))
     session.flush()
     fake_snakemake(monkeypatch)
     build_now(session, tmp_path / "job-2")
 
     session.expire_all()
-    assert session.get(Sample, dropped.id).meta == {"note": "giữ nguyên", "dropped_from": ["dengue-denv1-e"]}
+    assert outcomes(session) == {(dropped.id, "dengue-denv1-e"): ("filtered", None)}
 
 
 def test_a_changed_vendored_workflow_stops_the_build_before_any_tool_runs(session, tmp_path, monkeypatch):

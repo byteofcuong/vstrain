@@ -8,9 +8,10 @@ bộ; thuộc tính của mẫu được ghép vào lúc publish.
 import json
 import os
 import shutil
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 
 from app.build.deep_json import load_json
 from app.build.inputs import root_sample, start_build, write_inputs
@@ -22,10 +23,11 @@ from app.build.publish import (
     publish_build,
     store_tree,
 )
-from app.build.selection import NotBuildable, require_buildable
+from app.build.selection import SUBMISSION, NotBuildable, choose, require_buildable
 from app.build.tree_prune import tip_names
 from app.build.workflow import (
     WORKFLOW_TIMEOUT,
+    adapter_for,
     prepare_workflow,
     read_benchmarks,
     snakemake_command,
@@ -35,7 +37,7 @@ from app.build.workflow import (
 from app.config import settings
 from app.jobs import tools
 from app.jobs.steps import JobContext
-from app.models import Build, BuildSample, DatasetDef, Sample
+from app.models import Build, BuildSample, DatasetDef, OutcomeReason, Sample, SubmissionOutcome
 
 # Cây lớn làm Bio.Phylo vượt giới hạn đệ quy mặc định của Python (như ở phép đo P1).
 _AUGUR_ENV = {"AUGUR_RECURSION_LIMIT": "100000"}
@@ -49,34 +51,59 @@ def _workflow_env() -> dict[str, str]:
     return _AUGUR_ENV | {name: os.environ[name] for name in _IMAGE_ENV if name in os.environ}
 
 
-DROPPED_FROM = "dropped_from"  # khoá trong `sample.meta`: các dataset mà lần dựng gần nhất không giữ mẫu nộp này
+def _fasta_names(path: Path) -> set[str]:
+    """Tên các bản ghi của một file FASTA (đến khoảng trắng đầu tiên của dòng tiêu đề)."""
+    names = set()
+    with path.open(encoding="ascii", errors="replace") as handle:
+        for line in handle:
+            if line.startswith(">"):
+                names.add(line[1:].split(maxsplit=1)[0] if line[1:].strip() else "")
+    return names
 
 
-def _note_submitted(session, slug: str, members: dict[str, int], tips: set[str]) -> list[str]:
-    """Ghi vào `meta` của mẫu nộp dataset nào đã không giữ nó ở lần dựng này; mẫu vào cây, hay không còn được chọn,
-    thì mất ghi chú của dataset đó (ghi chú chỉ nói về lần dựng gần nhất).
+def _drop_reasons(folder: Path, dataset: DatasetDef, missing: list[str]) -> dict[str, str]:
+    """Bước nào của workflow đã bỏ từng mẫu trong `missing` (mã nội bộ), đọc từ file trung gian trong `folder`."""
+    stages = adapter_for(require_buildable(dataset)).drop_stages(dataset)
+    reasons = dict.fromkeys(missing, OutcomeReason.UNKNOWN.value)
+    if not stages:
+        return reasons
+    undecided = set(missing)
+    for relative, reason in stages:
+        path = folder / relative
+        if not path.is_file():
+            return reasons  # bước đó không để lại file: các mẫu còn lại không biết bị bỏ ở đâu
+        present = _fasta_names(path)
+        for internal_id in sorted(undecided - present):
+            reasons[internal_id] = reason
+        undecided &= present
+    # Có trong bản gióng mà cây được dựng từ, nhưng không có trong cây: `refine` loại vì lệch đồng hồ.
+    for internal_id in undecided:
+        reasons[internal_id] = OutcomeReason.CLOCK_FILTER.value
+    return reasons
 
-    Trả về mã nội bộ của các mẫu nộp bị bỏ. Các khoá khác của `meta` giữ nguyên.
+
+def _record_outcomes(
+    session, dataset: DatasetDef, build_id: int, folder: Path, members: dict[str, int], tips: set[str], overflow
+) -> list[str]:
+    """Ghi vì sao lần dựng này không có từng mẫu nộp đủ điều kiện (`submission_outcome`), thay mọi dòng cũ của
+    dataset: mỗi dòng nói về lần dựng gần nhất, nên mẫu đã vào cây hay không còn đủ điều kiện thì mất dòng.
+
+    Trả về mã nội bộ của các mẫu nộp không vào cây, kể cả mẫu không còn chỗ.
     """
-    dropped = []
-    submitted = session.scalars(
-        select(Sample)
-        .where(
-            Sample.source == "submission",
-            or_(Sample.id.in_(members.values()), Sample.meta[DROPPED_FROM].contains([slug])),
-        )
-        .with_for_update()
+    submitted = set(
+        session.scalars(select(Sample.internal_id).where(Sample.id.in_(members.values()), Sample.source == SUBMISSION))
     )
-    for sample in submitted:
-        slugs = set(sample.meta.get(DROPPED_FROM, []))
-        if sample.internal_id in tips or sample.internal_id not in members:
-            slugs.discard(slug)
-        else:
-            slugs.add(slug)
-            dropped.append(sample.internal_id)
-        meta = {key: value for key, value in sample.meta.items() if key != DROPPED_FROM}
-        sample.meta = meta | ({DROPPED_FROM: sorted(slugs)} if slugs else {})
-    return sorted(dropped)
+    reasons = _drop_reasons(folder, dataset, sorted(submitted - tips))
+    rows = {members[internal_id]: reason for internal_id, reason in reasons.items()}
+    rows |= dict.fromkeys(overflow, OutcomeReason.NO_ROOM.value)
+    session.execute(delete(SubmissionOutcome).where(SubmissionOutcome.dataset_id == dataset.id))
+    session.add_all(
+        SubmissionOutcome(sample_id=sample_id, dataset_id=dataset.id, build_id=build_id, reason=reason)
+        for sample_id, reason in rows.items()
+    )
+    session.flush()
+    names = dict(session.execute(select(Sample.id, Sample.internal_id).where(Sample.id.in_(rows))).all())
+    return sorted(names[sample_id] for sample_id in rows)
 
 
 def build_dataset(context: JobContext) -> dict[str, Any]:
@@ -91,7 +118,8 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
     pathogen = require_buildable(dataset)
 
     with context.step("select"):
-        build = start_build(session, dataset, context.job.id)
+        selection = choose(session, dataset)
+        build = start_build(session, dataset, context.job.id, selection)
         build_id = build.id
         session.commit()
     with context.step("prepare") as step:
@@ -133,7 +161,9 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
             ).all()
         )
         dropped = sorted(set(members) - tips)
-        submitted_dropped = _note_submitted(session, dataset.slug, members, tips)
+        submitted_dropped = _record_outcomes(
+            session, dataset, build_id, phylogenetic, members, tips, selection.overflow
+        )
         if dropped:
             session.execute(
                 delete(BuildSample).where(

@@ -13,14 +13,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.build.metadata import input_rows, table
-from app.build.selection import inputs_hash, require_buildable, select_samples
-from app.build.workflow import input_names
+from app.build.selection import SUBMISSION, Selection, choose, inputs_hash, require_buildable
+from app.build.workflow import adapter_for, input_names
 from app.models import Build, BuildSample, DatasetDef, Sample, SampleSequence
+from app.pathogens import get_pathogen
 
 
-def start_build(session: Session, dataset: DatasetDef, job_id: int) -> Build:
-    """Chọn mẫu và ghi lại build cùng danh sách mẫu của nó."""
-    choices = select_samples(session, dataset)
+def start_build(session: Session, dataset: DatasetDef, job_id: int, selection: Selection | None = None) -> Build:
+    """Ghi lại build cùng danh sách mẫu của nó: mẫu của `selection`, hay chọn mới khi không có."""
+    choices = (selection or choose(session, dataset)).choices
     if not choices:
         raise ValueError(f"No eligible samples for dataset {dataset.slug}")
     build = Build(dataset_id=dataset.id, job_id=job_id, inputs_hash=inputs_hash(session, dataset, choices))
@@ -35,8 +36,31 @@ def start_build(session: Session, dataset: DatasetDef, job_id: int) -> Build:
     return build
 
 
+def _listed(path: Path) -> set[str]:
+    """Mục của một danh sách của workflow: mỗi dòng "<mục> [# chú thích]"; dòng trống và chú thích bị bỏ."""
+    if not path.is_file():
+        return set()
+    entries = (line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return {entry for entry in entries if entry}
+
+
+def _include(session: Session, build_id: int, dataset: DatasetDef, folder: Path) -> list[str]:
+    """Mã nội bộ của mẫu mà workflow phải giữ: mẫu nộp được chọn (Phase 52), cộng mẫu của build có trong danh sách
+    include của upstream (đổi từ accession hay tên mẫu sang mã nội bộ, vì tên mẫu trong workflow là mã nội bộ)."""
+    upstream = adapter_for(get_pathogen(dataset.pathogen)).upstream_include(dataset)
+    listed = _listed(folder.parent / upstream[0]) if upstream else set()
+    key = Sample.accession if upstream and upstream[1] == "accession" else Sample.display_name
+    members = session.execute(
+        select(Sample.internal_id, Sample.source, key)
+        .join(BuildSample, BuildSample.sample_id == Sample.id)
+        .where(BuildSample.build_id == build_id)
+    )
+    return sorted(internal_id for internal_id, source, value in members if source == SUBMISSION or value in listed)
+
+
 def write_inputs(session: Session, build_id: int, dataset: DatasetDef, folder: Path) -> int:
-    """Viết file metadata, file chuỗi (tên theo kiểu workflow, `input_names`) và hai danh sách rỗng vào `folder`.
+    """Viết file metadata, file chuỗi (tên theo kiểu workflow, `input_names`), `include.txt` và `exclude.txt` rỗng
+    vào `folder` (thư mục `data/` trong thư mục chạy của workflow).
 
     Trả về số mẫu. Chuỗi là chuỗi gốc: workflow tự gióng.
     """
@@ -61,9 +85,10 @@ def write_inputs(session: Session, build_id: int, dataset: DatasetDef, folder: P
             metadata.writerow(row_cells(row))
             fasta.write(f">{row.internal_id}\n{row.sequence}\n")
             count += 1
-    # Danh sách của workflow khoá theo accession; mẫu đã được loại lúc chọn (`selection.py`).
-    for name in ("exclude.txt", "include.txt"):
-        (folder / name).write_text("", encoding="utf-8")
+    # Mẫu bị loại đã bị loại lúc chọn (`selection.py`). `augur filter --include` giữ mẫu bất kể các bộ lọc khác.
+    (folder / "exclude.txt").write_text("", encoding="utf-8")
+    include = _include(session, build_id, dataset, folder)
+    (folder / "include.txt").write_text("".join(f"{name}\n" for name in include), encoding="utf-8", newline="\n")
     return count
 
 

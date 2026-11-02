@@ -7,6 +7,7 @@ import {
   canCorrect,
   canPublish,
   correctionMessage,
+  droppedReasonKey,
   identicalSamples,
   identicalSampleNote,
   limitMessage,
@@ -155,6 +156,15 @@ describe("problemMessage and rejectionMessage", () => {
     expect(rejectionMessage(null)).toBe("reject_OTHER");
     const keys: MessageKey[] = ["reject_NOT_THIS_PATHOGEN", "reject_TOO_FEW_VALID_SITES", "reject_OTHER"];
     expect(new Set(keys.map((key) => translate("vi", key))).size).toBe(3);
+  });
+
+  it("says why the last build left a sample out, and treats a reason it does not know as unknown", () => {
+    expect(droppedReasonKey("clock_filter")).toBe("droppedReason_clock_filter");
+    expect(droppedReasonKey("no_room")).toBe("droppedReason_no_room");
+    expect(droppedReasonKey("something_new")).toBe("droppedReason_unknown");
+    expect(droppedReasonKey("constructor")).toBe("droppedReason_unknown");
+    const keys = ["no_room", "gene_cut", "filtered", "clock_filter", "unknown"].map(droppedReasonKey);
+    expect(new Set(keys.map((key) => translate("vi", key, { title: "x" }))).size).toBe(5);
   });
 
   it("tells waiting a moment from waiting until tomorrow when the server takes no more samples", () => {

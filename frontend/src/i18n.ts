@@ -556,8 +556,8 @@ const MESSAGES = {
   onlyMine: { vi: "Chỉ mẫu của tôi", en: "Only mine" },
   submissionsShown: { vi: "Danh sách", en: "List" },
   submitIntro: {
-    vi: "Nộp một genome dengue. Mẫu được kiểm tra chất lượng rồi gắn tạm lên cây trong vài giây; vị trí chính thức có sau lần dựng cây kế tiếp.",
-    en: "Submit one dengue genome. It is quality-checked and attached to the tree provisionally within seconds; its official position comes with the next tree build.",
+    vi: "Nộp một genome dengue. Mẫu được kiểm tra chất lượng rồi gắn tạm lên cây trong vài giây. Khi đã công bố, mẫu được đưa vào lần dựng lại cây sau đó (cây được xét dựng lại mỗi ngày); “Mẫu của tôi” cho biết mẫu đã vào cây chưa, và lý do nếu workflow bỏ nó.",
+    en: "Submit one dengue genome. It is quality-checked and attached to the tree provisionally within seconds. Once published, it is put into the following rebuild of the tree (trees are considered for a rebuild every day); “My samples” says whether it is in the tree, and why not if the workflow left it out.",
   },
   sampleName: { vi: "Tên mẫu", en: "Sample name" },
   sampleNameHint: {
@@ -755,8 +755,8 @@ const MESSAGES = {
   stage_hidden: { vi: "Đã bị quản trị viên ẩn", en: "Hidden by an administrator" },
   stage_accepted: { vi: "Đạt kiểm tra; chưa có cây để gắn tạm", en: "Passed the check; no tree to attach it to yet" },
   stage_placement_failed: {
-    vi: "Đạt kiểm tra; gắn tạm lên cây bị lỗi, sẽ gắn lại sau lần dựng cây kế tiếp",
-    en: "Passed the check; attaching it to the tree broke down and will be tried again after the next build",
+    vi: "Đạt kiểm tra; gắn tạm lên cây bị lỗi, sẽ gắn lại khi cây được dựng lại",
+    en: "Passed the check; attaching it to the tree broke down and will be tried again when the tree is rebuilt",
   },
   stage_placed: { vi: "Đang là mẫu tạm trên cây", en: "A provisional sample on the tree" },
   stage_in_tree: { vi: "Đã vào cây chính thức", en: "In the official tree" },
@@ -771,13 +771,30 @@ const MESSAGES = {
   reject_OTHER: { vi: "Mẫu không qua được bước kiểm tra.", en: "The sample did not get through the check." },
   serotype: { vi: "Serotype", en: "Serotype" },
   viewOnTree: { vi: "Xem trên cây {title}", en: "See on the tree {title}" },
-  droppedFromTree: {
-    vi: "Không vào cây {title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này, thường ở bước lọc theo đồng hồ phân tử (mẫu lệch xa đường thời gian của cây). Mẫu được gắn tạm lại vào cây mới và được xét lại ở lần dựng sau.",
-    en: "Not in the tree {title} at the last build: the workflow filtered this sample out, usually at the molecular clock filter (the sample is far off the tree's timeline). It is attached provisionally to the new tree and considered again at the next build.",
+  // Vì sao lần dựng gần nhất của một cây không có mẫu (Phase 52, `submission_outcome.reason`).
+  droppedReason_no_room: {
+    vi: "Không vào cây {title} ở lần dựng gần nhất: phần dành cho mẫu trong nước đã đầy, và mẫu công bố trước được ưu tiên. Mẫu được xét lại khi cây được dựng lại.",
+    en: "Not in the tree {title} at the last build: the share kept for samples from the country was full, and samples published earlier come first. The sample is considered again when the tree is rebuilt.",
+  },
+  droppedReason_gene_cut: {
+    vi: "Không vào cây {title} ở lần dựng gần nhất: workflow không cắt được đoạn gen của cây này từ chuỗi (chuỗi không phủ đủ đoạn gen đó).",
+    en: "Not in the tree {title} at the last build: the workflow could not cut this tree's gene out of the sequence (the sequence does not cover enough of it).",
+  },
+  droppedReason_filtered: {
+    vi: "Không vào cây {title} ở lần dựng gần nhất: bước lọc của workflow đã bỏ mẫu. Mẫu được xét lại khi cây được dựng lại.",
+    en: "Not in the tree {title} at the last build: the workflow's filter step left the sample out. It is considered again when the tree is rebuilt.",
+  },
+  droppedReason_clock_filter: {
+    vi: "Không vào cây {title} ở lần dựng gần nhất: bước lọc theo đồng hồ phân tử đã bỏ mẫu vì nó lệch xa đường thời gian của cây. Hãy kiểm lại ngày lấy mẫu; sửa ngày thì mẫu được xét lại khi cây được dựng lại.",
+    en: "Not in the tree {title} at the last build: the molecular clock filter left the sample out because it is far off the tree's timeline. Check its collection date; once it is corrected, the sample is considered again when the tree is rebuilt.",
+  },
+  droppedReason_unknown: {
+    vi: "Không vào cây {title} ở lần dựng gần nhất: workflow đã bỏ mẫu ở một bước không xác định được. Mẫu được xét lại khi cây được dựng lại.",
+    en: "Not in the tree {title} at the last build: the workflow left the sample out at a step that could not be told. It is considered again when the tree is rebuilt.",
   },
   placedNote: {
-    vi: "Mẫu tạm chỉ có trên cây genome cùng serotype. Các cây khác của dengue có mẫu này sau lần dựng kế tiếp, nếu nó được chọn.",
-    en: "A provisional sample is only on the genome tree of its serotype. The other dengue trees include it after the next build, if it is selected.",
+    vi: "Mẫu tạm chỉ có trên cây genome cùng serotype. Khi đã công bố, mẫu vào các cây dengue khác hợp với nó khi những cây đó được dựng lại.",
+    en: "A provisional sample is only on the genome tree of its serotype. Once published, it joins the other dengue trees it fits when they are rebuilt.",
   },
   correctSample: { vi: "Sửa", en: "Correct" },
   editSample: { vi: "Sửa thông tin mẫu", en: "Correct a sample" },
@@ -793,8 +810,8 @@ const MESSAGES = {
   savingChanges: { vi: "Đang lưu…", en: "Saving…" },
   backToMySamples: { vi: "Quay lại mẫu của tôi", en: "Back to my samples" },
   correctedNotice: {
-    vi: "Đã lưu thay đổi của mẫu {name}. Mẫu đang là tip chính thức của một cây thì tên và tỉnh trên cây đổi sau ít giây, còn vị trí theo thời gian đổi ở lần dựng cây kế tiếp.",
-    en: "The changes to sample {name} are saved. Where the sample is an official tip of a tree, its name and province there change within seconds, and its place in time changes at the next build.",
+    vi: "Đã lưu thay đổi của mẫu {name}. Mẫu đang là tip chính thức của một cây thì tên và tỉnh trên cây đổi sau ít giây, còn vị trí theo thời gian đổi khi cây được dựng lại.",
+    en: "The changes to sample {name} are saved. Where the sample is an official tip of a tree, its name and province there change within seconds, and its place in time changes when the tree is rebuilt.",
   },
   editLoadFailed: { vi: "Không tải được mẫu này.", en: "Could not load this sample." },
   editBeingChecked: {
@@ -826,12 +843,12 @@ const MESSAGES = {
     en: "{count} submitted since the last tree build.",
   },
   provisionalNote: {
-    vi: "Mỗi mẫu tạm được gắn vào cành gần nó nhất, vẽ bằng một hình thoi rỗng nối bằng nét đứt. Trên trục thời gian nó đứng ở ngày lấy mẫu do người nộp khai. Vị trí chính thức có sau lần dựng cây kế tiếp.",
-    en: "Each provisional sample is attached to the branch nearest to it and drawn as a hollow diamond on a dashed line. On the time axis it sits at the collection date its lab declared. Its official position comes with the next tree build.",
+    vi: "Mỗi mẫu tạm được gắn vào cành gần nó nhất, vẽ bằng một hình thoi rỗng nối bằng nét đứt. Trên trục thời gian nó đứng ở ngày lấy mẫu do người nộp khai. Vị trí chính thức có khi cây được dựng lại với mẫu này.",
+    en: "Each provisional sample is attached to the branch nearest to it and drawn as a hollow diamond on a dashed line. On the time axis it sits at the collection date its lab declared. Its official position comes when the tree is rebuilt with it.",
   },
   provisionalFiltered: {
-    vi: "Mẫu tạm không hiện khi đang lọc theo {columns}: chưa biết giá trị của mẫu tạm ở đó trước lần dựng cây kế tiếp.",
-    en: "Provisional samples are not shown while filtering by {columns}: their values there are not known before the next tree build.",
+    vi: "Mẫu tạm không hiện khi đang lọc theo {columns}: chưa biết giá trị của mẫu tạm ở đó trước khi cây được dựng lại với chúng.",
+    en: "Provisional samples are not shown while filtering by {columns}: their values there are not known before the tree is rebuilt with them.",
   },
   provisionalFailed: { vi: "Không tải được các mẫu tạm.", en: "Could not load the provisional samples." },
   provisionalSample: { vi: "Mẫu tạm", en: "Provisional sample" },
@@ -847,8 +864,8 @@ const MESSAGES = {
   },
   publishSample: { vi: "Công bố", en: "Publish" },
   publishConfirm: {
-    vi: "Công bố mẫu {name}? Mọi người sẽ thấy nó trên cây, và nó vào lần dựng cây kế tiếp. Việc này không rút lại được.",
-    en: "Publish {name}? Everyone will see it on the tree, and it goes into the next tree build. This cannot be undone.",
+    vi: "Công bố mẫu {name}? Mọi người sẽ thấy nó trên cây, và nó được đưa vào lần dựng lại cây sau đó. Việc này không rút lại được.",
+    en: "Publish {name}? Everyone will see it on the tree, and it is put into the following rebuild of the tree. This cannot be undone.",
   },
   visibility: { vi: "Ai được thấy mẫu", en: "Who can see the sample" },
   visibility_private: { vi: "Chỉ tôi và quản trị viên", en: "Only me and administrators" },

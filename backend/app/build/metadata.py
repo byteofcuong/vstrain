@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import Select, select
 
+from app.config import settings
 from app.models import Sample, SampleAlignment, SampleSequence
 from app.pathogens import Pathogen
 
@@ -50,8 +51,6 @@ _FROM_META = (
     "host_type",
     "host_genus",
 )
-# Vùng của mẫu nộp: mọi mẫu nộp là mẫu trong nước.
-SUBMITTED_REGION = "Asia"
 _CONTROL = re.compile(r"[\t\r\n]")
 
 
@@ -108,7 +107,8 @@ def metadata_row(row: Any, lineage_column: str) -> list[str]:
     )
     if row.source == "submission":
         # Chỉ thứ hệ thống tự xác định; mọi thứ người nộp gõ (tên, nơi lấy mẫu, vật chủ) ở lại database.
-        values.update(region=SUBMITTED_REGION, serotype_genbank=row.lineage)
+        # Mọi mẫu nộp là mẫu trong nước: vùng của nước nhà.
+        values.update(region=settings.home_region, serotype_genbank=row.lineage)
     else:
         values.update({column: row.meta.get(column) for column in _FROM_META}, accession=row.accession)
         values["host"] = row.host

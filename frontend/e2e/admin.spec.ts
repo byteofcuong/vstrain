@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { createAccount, removeAccount, sql, type Account } from "./accounts.mjs";
+import { createAccount, fastaFile, genomesOutsideBuild, removeAccount, sql, type Account } from "./accounts.mjs";
 import {
   buildJobs,
   createEmptyDataset,
@@ -16,6 +16,7 @@ import {
   type TempPlace,
 } from "./operations.mjs";
 import { holdSchedule, releaseSchedule } from "./schedule-hold.mjs";
+import { SLUG } from "./support";
 
 /**
  * Ba trang quản trị trên stack thật. Dataset dùng để thử là một dataset tạm không chọn được mẫu nào: dựng nó thì
@@ -275,4 +276,51 @@ test("an administrator cancels a build while it runs; the tools stop and the wor
       timeout: 30_000,
     })
     .toBe(0);
+});
+
+test("a lab whose sample the clock filter left out of a real build is told so, and asked to check the date", async ({
+  page,
+}) => {
+  // M11 (Phase 52): một genome thật nộp với ngày sai cố ý (1950 thay cho ngày thật), công bố, rồi dựng cây thật.
+  // Mẫu nộp luôn được chọn và đưa vào `include.txt`, nên `augur filter` giữ nó; `augur refine` bỏ nó vì lệch xa
+  // đường thời gian của cây, và "Mẫu của tôi" nói đúng bước đó.
+  test.setTimeout(600_000);
+  const [genome] = genomesOutsideBuild(SLUG, 1);
+  const name = `e2e lệch ngày ${small.tag}`;
+  await logIn(page, lab);
+  await page.goto("/submit");
+  await page.getByLabel("Tên mẫu").fill(name);
+  await page.getByLabel("Ngày lấy mẫu", { exact: true }).fill("1950-06-15");
+  await page.getByLabel("Tỉnh, thành nơi lấy mẫu").selectOption({ label: "Hà Nội" });
+  await page.getByLabel("File FASTA").setInputFiles(fastaFile("lech.fasta", `>lech\n${genome.sequence}\n`));
+  await page.getByRole("button", { name: "Nộp mẫu" }).click();
+  // Genome lấy từ GenBank nên form hỏi lại về chuỗi giống hệt.
+  await page.getByRole("alert").getByRole("button", { name: "Vẫn nộp" }).click();
+  const row = page.getByRole("row", { name: new RegExp(name) });
+  await expect(row).toContainText("Đang là mẫu tạm trên cây", { timeout: 60_000 });
+  const mine = await (await page.request.get("/api/submissions")).json();
+  const { internalId } = mine.items.find((item: { displayName: string }) => item.displayName === name);
+  const published = await page.request.post(`/api/submissions/${internalId}/publish`, {
+    headers: { "X-Requested-With": "vstrain" },
+  });
+  expect(published.status()).toBe(204);
+
+  await page.context().clearCookies();
+  await logIn(page, admin);
+  await page.goto("/admin/datasets");
+  await page.getByRole("button", { name: `Dựng ngay: ${small.title}` }).click();
+  await expect(notice(page)).toContainText("Đã xếp việc dựng cây");
+  await expect.poll(() => buildJobs(small).at(-1)?.status, { timeout: 540_000, intervals: [5_000] }).toBe("succeeded");
+
+  await page.context().clearCookies();
+  await logIn(page, lab);
+  await page.goto("/mine");
+  await expect(row).toContainText(`Không vào cây ${small.title} ở lần dựng gần nhất: bước lọc theo đồng hồ phân tử`);
+  await expect(row).toContainText("Hãy kiểm lại ngày lấy mẫu");
+  expect(
+    sql(
+      `SELECT reason FROM submission_outcome o JOIN sample s ON s.id = o.sample_id
+        WHERE s.internal_id = '${internalId}'`,
+    ),
+  ).toBe("clock_filter");
 });

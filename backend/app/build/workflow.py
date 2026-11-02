@@ -56,6 +56,17 @@ class WorkflowAdapter:
         """Cột và hàm viết dòng của file metadata; mặc định là các cột của nguồn dữ liệu (`source_row`)."""
         return source_columns(pathogen), lambda row: source_row(row, pathogen)
 
+    def upstream_include(self, dataset: DatasetDef) -> tuple[str, str] | None:
+        """Danh sách mẫu luôn giữ của upstream, mà overlay thay bằng `data/include.txt`: đường dẫn tính từ thư mục chạy
+        Snakemake, và trường của mẫu mà danh sách khoá theo (`accession` hay `name`); `None` khi không có."""
+        return None
+
+    def drop_stages(self, dataset: DatasetDef) -> tuple[tuple[str, str], ...]:
+        """File FASTA trung gian mà workflow để lại, theo thứ tự chạy, kèm lý do khi một mẫu đầu vào không có trong
+        file đó (`OutcomeReason`). File cuối là bản gióng mà cây được dựng từ: mẫu có trong đó mà không có trong cây
+        là bị lọc theo đồng hồ. Rỗng thì không dò được, lý do là `unknown`."""
+        return ()
+
 
 class _Dengue(WorkflowAdapter):
     """`nextstrain/dengue`: một cặp file đầu vào theo serotype, cột metadata của webapp (`METADATA_COLUMNS`)."""
@@ -88,6 +99,16 @@ class _Dengue(WorkflowAdapter):
     def table(self, pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
         return METADATA_COLUMNS, lambda row: metadata_row(row, pathogen.workflow.lineage_column)
 
+    def upstream_include(self, dataset: DatasetDef) -> tuple[str, str] | None:
+        # `filter.include` của `defaults/config_dengue.yaml`, khoá theo accession.
+        return f"defaults/{dataset.serotype}/include.txt", "accession"
+
+    def drop_stages(self, dataset: DatasetDef) -> tuple[tuple[str, str], ...]:
+        # `rules/prepare_sequences_E.smk` (cắt gen), `rules/prepare_sequences.smk` (lọc, gióng).
+        folder = f"results/{dataset.serotype}/{dataset.gene}"
+        cut = ((f"{folder}/sequences.fasta", "gene_cut"),) if dataset.gene != "genome" else ()
+        return (*cut, (f"{folder}/filtered.fasta", "filtered"), (f"{folder}/aligned.fasta", "unknown"))
+
 
 class _Measles(WorkflowAdapter):
     """`nextstrain/measles`: một đích `gene/serotype` (ví dụ `N450/global`)."""
@@ -116,6 +137,10 @@ class _Ncov(WorkflowAdapter):
         if root is not None:
             settings["refine"] = {"root": root}
         return settings
+
+    def upstream_include(self, dataset: DatasetDef) -> tuple[str, str] | None:
+        # `files.include` của `defaults/parameters.yaml`, khoá theo tên mẫu.
+        return "defaults/include.txt", "name"
 
 
 ADAPTERS: dict[str, WorkflowAdapter] = {"dengue": _Dengue(), "measles": _Measles(), "ncov": _Ncov()}

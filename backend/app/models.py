@@ -368,6 +368,36 @@ class Submission(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class OutcomeReason(StrEnum):
+    """Vì sao lần dựng gần nhất của một cây không có một mẫu nộp đã công bố và đủ điều kiện (Phase 52)."""
+
+    NO_ROOM = "no_room"  # vượt phần dành cho mẫu trong nước; mẫu công bố trước được ưu tiên
+    GENE_CUT = "gene_cut"  # cây một gen: không cắt được đoạn gen đó
+    FILTERED = "filtered"  # `augur filter` loại
+    CLOCK_FILTER = "clock_filter"  # `augur refine --clock-filter-iqd` loại: lệch xa đường thời gian của cây
+    UNKNOWN = "unknown"  # bị loại ở bước khác, hay workflow không để lại file để dò
+
+
+class SubmissionOutcome(Base):
+    """Một cây mà lần dựng gần nhất không có mẫu nộp này, và vì sao. Mẫu thành tip thì không có dòng nào."""
+
+    __tablename__ = "submission_outcome"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN (" + ", ".join(f"'{reason.value}'" for reason in OutcomeReason) + ")", name="reason_known"
+        ),
+    )
+
+    sample_id: Mapped[int] = mapped_column(ForeignKey("sample.id", ondelete="CASCADE"), primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(
+        ForeignKey("dataset_def.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Lần dựng đã bỏ mẫu; build bị dọn thì rỗng, câu trả lời vẫn đúng cho tới lần dựng sau.
+    build_id: Mapped[int | None] = mapped_column(ForeignKey("build.id", ondelete="SET NULL"), index=True)
+    reason: Mapped[str] = mapped_column(String(20))
+    recorded_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SamplePlacement(Base):
     """Chỗ một mẫu được Nextclade gắn tạm vào cây của một build, trong lúc chờ lần build có mẫu đó.
 

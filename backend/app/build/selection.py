@@ -1,8 +1,9 @@
 """Chọn mẫu cho một lần build của dataset.
 
-Quy tắc: lấy mẫu trong nước trước, rồi thêm mẫu bối cảnh thế giới chia đều theo (nước, năm) cho tới trần.
-Thứ tự trong mỗi nhóm cố định theo một hàm băm, không ngẫu nhiên: cùng dữ liệu cho cùng tập mẫu, và một mẫu
-mới chỉ làm đổi nhiều nhất một lựa chọn cũ. Nhờ vậy cây của hai lần build liên tiếp gần giống nhau.
+Quy tắc: mẫu nộp đã công bố trước (Phase 52), rồi mẫu GenBank trong nước, trong phần dành cho mẫu trong nước; rồi
+thêm mẫu bối cảnh thế giới chia đều theo (nước, năm) cho tới trần. Thứ tự trong mỗi nhóm cố định theo một hàm băm,
+không ngẫu nhiên: cùng dữ liệu cho cùng tập mẫu, và một mẫu mới chỉ làm đổi nhiều nhất một lựa chọn cũ. Nhờ vậy cây
+của hai lần build liên tiếp gần giống nhau.
 """
 
 import hashlib
@@ -22,6 +23,7 @@ from app.pathogens.registry import GENOME, PATHOGENS
 from app.samples.queries import is_public
 
 ALL_SEROTYPES = "all"  # đích của workflow gộp mọi serotype
+SUBMISSION = "submission"  # `sample.source` của mẫu nộp
 _NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 
 
@@ -33,6 +35,13 @@ class NotBuildable(RuntimeError):
 class Choice:
     sample_id: int
     role: str  # 'home': mẫu trong nước; 'context': mẫu bối cảnh thế giới
+
+
+@dataclass(frozen=True)
+class Selection:
+    choices: list[Choice]
+    # Mẫu nộp đủ điều kiện mà không còn chỗ trong phần của mẫu trong nước, theo thứ tự công bố.
+    overflow: list[int]
 
 
 def _rank(salt: str, value: object) -> str:
@@ -82,7 +91,7 @@ def require_buildable(dataset: DatasetDef) -> Pathogen:
 def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
     """Điều kiện để một mẫu được chọn; đọc ở `specs/SPEC-build-workflow.md`, mục "Chọn mẫu"."""
     meta = Sample.meta
-    submitted = Sample.source == "submission"
+    submitted = Sample.source == SUBMISSION
     conditions = [
         Sample.pathogen == dataset.pathogen,
         is_public(),  # mẫu nộp chưa công bố không vào cây (Phase 38)
@@ -115,31 +124,54 @@ def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
     return conditions
 
 
-def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
-    """Mẫu cho một lần build; `NotBuildable` nếu workflow không có đích cho dataset."""
+def choose(session: Session, dataset: DatasetDef) -> Selection:
+    """Mẫu cho một lần build, cùng mẫu nộp không còn chỗ; `NotBuildable` nếu workflow không có đích cho dataset.
+
+    Mẫu nộp đủ điều kiện luôn được chọn trước, theo thứ tự công bố (`published_at`, rồi `id`), tới hết phần của mẫu
+    trong nước (`specs/SPEC-mau-nop-vao-cay.md`); phần còn lại chia vòng xoay cho mẫu GenBank trong nước.
+    """
     pathogen = require_buildable(dataset)
     candidates = session.execute(
-        select(Sample.id, Sample.country, Sample.date_min, Sample.admin_unit_code, Sample.region_code)
+        select(
+            Sample.id,
+            Sample.source,
+            Sample.published_at,
+            Sample.country,
+            Sample.date_min,
+            Sample.admin_unit_code,
+            Sample.region_code,
+        )
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .outerjoin(SampleAlignment, and_(SampleAlignment.sample_id == Sample.id, SampleAlignment.status == "aligned"))
         .where(*_eligible(dataset, pathogen))
     ).all()
 
+    submitted: list[tuple[object, int]] = []
     home: dict[Hashable, list[int]] = defaultdict(list)
     context: dict[Hashable, list[int]] = defaultdict(list)
-    for sample_id, country, date_min, unit_code, region_code in candidates:
-        if country == dataset.home_country:
+    for sample_id, source, published_at, country, date_min, unit_code, region_code in candidates:
+        if source == SUBMISSION:
+            submitted.append((published_at, sample_id))
+        elif country == dataset.home_country:
             home[(unit_code or region_code, date_min.year)].append(sample_id)
         else:
             context[(country, date_min.year)].append(sample_id)
 
     home_budget = int(dataset.max_samples * (1 - dataset.min_context_share))
-    chosen_home = _round_robin(home, home_budget, dataset.slug)
+    queued = [sample_id for _, sample_id in sorted(submitted)]
+    chosen_submitted, overflow = queued[:home_budget], queued[home_budget:]
+    chosen_home = chosen_submitted + _round_robin(home, home_budget - len(chosen_submitted), dataset.slug)
     chosen_context = _round_robin(context, dataset.max_samples - len(chosen_home), dataset.slug)
     choices = [Choice(sample_id, "home") for sample_id in chosen_home] + [
         Choice(sample_id, "context") for sample_id in chosen_context
     ]
-    return choices + _required(session, dataset, pathogen, {choice.sample_id for choice in choices})
+    required = _required(session, dataset, pathogen, {choice.sample_id for choice in choices})
+    return Selection(choices + required, overflow)
+
+
+def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
+    """Mẫu cho một lần build (`choose` mà không có danh sách mẫu nộp không còn chỗ)."""
+    return choose(session, dataset).choices
 
 
 def _required(session: Session, dataset: DatasetDef, pathogen: Pathogen, chosen: set[int]) -> list[Choice]:
@@ -161,9 +193,11 @@ def inputs_hash(session: Session, dataset: DatasetDef, choices: Sequence[Choice]
     workflow cùng cấu hình.
 
     Hai lần chọn cho cùng hash thì dựng lại cũng ra cùng cây, nên lịch build bỏ qua. Dòng metadata là đúng các ô sẽ
-    ghi vào file đầu vào (`metadata.py`), nên đổi nước, vùng hay vật chủ là dựng lại, còn tên hiển thị và địa danh
-    (không vào file) thì không: chúng chỉ đổi các cột thuộc tính của bản publish. Hash tính trên mẫu **được chọn**,
-    không trên tip của cây, nên mẫu mà workflow loại không làm lịch dựng lại mãi.
+    ghi vào file đầu vào (`metadata.py`), nên đổi nước, vùng, vật chủ hay ngày là dựng lại. Tên hiển thị và địa danh
+    dưới mức nước (tỉnh, huyện) không vào file của dengue, nên không làm dựng lại: chúng chỉ đổi các cột thuộc tính
+    của bản publish (publish lại là đủ). Với mầm bệnh mà file đầu vào mang cột của nguồn (sởi, ncov), địa danh của
+    nguồn có trong file, nên đổi nó là dựng lại. Hash tính trên mẫu **được chọn**, không trên tip của cây, nên mẫu mà
+    workflow loại không làm lịch dựng lại mãi. Danh sách `include.txt` suy ra từ mẫu được chọn nên không cần băm riêng.
     """
     pathogen = require_buildable(dataset)
     roles = {choice.sample_id: choice.role for choice in choices}

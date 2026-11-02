@@ -22,6 +22,7 @@ from app.jobs.steps import JobContext
 from app.models import (
     AdminUnit,
     AuditLog,
+    Build,
     BuildSample,
     DatasetDef,
     Job,
@@ -31,6 +32,7 @@ from app.models import (
     SamplePlacement,
     SampleSequence,
     Submission,
+    SubmissionOutcome,
 )
 from app.pathogens.registry import PATHOGENS
 from app.submissions import placement, service
@@ -401,18 +403,34 @@ def test_answers_about_submissions_are_not_to_be_stored(client, lab):
 # --- Xem mẫu của mình ---
 
 
-def test_a_lab_sees_which_trees_left_its_sample_out_at_the_last_build(session, client, lab):
+def test_a_lab_sees_which_trees_left_its_sample_out_at_the_last_build_and_why(session, client, lab):
     internal_id = submit(client).json()["internalId"]
     assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == []
     sample = session.scalars(select(Sample).filter_by(internal_id=internal_id)).one()
-    make_dataset(session)
-    # Dataset đã bị xoá thì không còn gì để nói về nó.
-    sample.meta = sample.meta | {"dropped_from": ["dengue-da-xoa", "dengue-denv1"]}
+    genome = make_dataset(session)
+    gene = make_dataset(session, slug="dengue-denv2", lineage="denv2")
+    build = Build(dataset_id=genome.id)
+    session.add(build)
+    session.flush()
+    session.add_all(
+        [
+            SubmissionOutcome(sample_id=sample.id, dataset_id=genome.id, build_id=build.id, reason="clock_filter"),
+            SubmissionOutcome(sample_id=sample.id, dataset_id=gene.id, build_id=None, reason="no_room"),
+        ]
+    )
     session.flush()
 
-    expected = [{"dataset": "dengue-denv1", "title": "Dengue denv1"}]
+    expected = [
+        {"dataset": "dengue-denv1", "title": "Dengue denv1", "reason": "clock_filter", "buildId": build.id},
+        {"dataset": "dengue-denv2", "title": "Dengue denv2", "reason": "no_room", "buildId": None},
+    ]
     assert client.get("/api/submissions").json()["items"][0]["droppedFrom"] == expected
     assert client.get(f"/api/submissions/{internal_id}").json()["droppedFrom"] == expected
+
+    # Dataset bị xoá thì dòng của nó đi theo (cascade).
+    session.delete(gene)
+    session.flush()
+    assert client.get(f"/api/submissions/{internal_id}").json()["droppedFrom"] == expected[:1]
 
 
 def test_a_lab_sees_its_own_submissions_newest_first_and_nobody_elses(session, client, lab):

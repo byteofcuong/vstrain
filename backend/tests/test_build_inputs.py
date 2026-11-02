@@ -283,3 +283,25 @@ def test_ncov_inputs_name_the_accession_column_as_the_source_does_and_find_the_r
     session.flush()
     earlier = new_build(session, dataset)
     assert root_sample(session, earlier.id, dataset) is None
+
+
+def test_include_lists_the_chosen_submitted_samples_and_the_upstream_include_list(session, tmp_path):
+    # M3 (Phase 52): `augur filter --include` giữ các mẫu này bất kể bộ lọc khác. Danh sách của upstream khoá theo
+    # accession, còn tên mẫu trong workflow là mã nội bộ: đổi sang mã nội bộ, và chỉ mẫu có trong build.
+    dataset = make_dataset(session)
+    submitted = [add_submitted(session), add_submitted(session)]
+    forced = add_genome(session, "Thailand", 2018, accession="PQ000777")
+    add_genome(session, "Thailand", 2019, accession="PQ000778")
+    build = new_build(session, dataset)
+    phylogenetic = tmp_path / "phylogenetic"
+    (phylogenetic / "data").mkdir(parents=True)
+    upstream = phylogenetic / "defaults" / "denv1" / "include.txt"
+    upstream.parent.mkdir(parents=True)
+    upstream.write_text("# Format: <GenBank accession>\nPQ000777  # reference strain\nNOTINBUILD\n", encoding="utf-8")
+
+    write_inputs(session, build.id, dataset, phylogenetic / "data")
+
+    lines = (phylogenetic / "data" / "include.txt").read_text(encoding="utf-8").splitlines()
+    assert lines == sorted([forced.internal_id, *(sample.internal_id for sample in submitted)])
+    assert (phylogenetic / "data" / "exclude.txt").read_text(encoding="utf-8") == ""
+

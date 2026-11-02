@@ -345,3 +345,52 @@ def test_models_match_the_migrated_schema(engine):
         differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
 
     assert differences == []
+
+
+def test_the_notes_of_trees_that_left_a_submitted_sample_out_move_to_their_own_table_and_back():
+    # M6 (Phase 52): `meta.dropped_from` (danh sách slug) thành bảng `submission_outcome`, lý do `unknown`, gắn với
+    # build hiện hành của dataset; downgrade dựng lại danh sách. Slug của dataset đã bị xoá thì không còn gì để nói.
+    name = f"{TEST_DATABASE}_outcomes"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    try:
+        schema.upgrade(url, "0018")
+        with engine.begin() as connection:
+            dataset = connection.execute(
+                text(
+                    "INSERT INTO dataset_def (slug, title, pathogen, serotype, gene, min_length, max_samples) "
+                    "VALUES ('dengue-denv1', 'x', 'dengue', 'denv1', 'genome', 5000, 10) RETURNING id"
+                )
+            ).scalar_one()
+            build = connection.execute(
+                text("INSERT INTO build (dataset_id, is_current) VALUES (:d, true) RETURNING id"), {"d": dataset}
+            ).scalar_one()
+            sample = connection.execute(
+                text(
+                    "INSERT INTO sample (display_name, pathogen, source, status, geo_status, published_at, meta) "
+                    "VALUES ('x', 'dengue', 'submission', 'accepted', 'missing', now(), "
+                    """'{"note": "giữ", "dropped_from": ["dengue-denv1", "dengue-da-xoa"]}') RETURNING id"""
+                )
+            ).scalar_one()
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            rows = connection.execute(text("SELECT sample_id, dataset_id, build_id, reason FROM submission_outcome"))
+            assert [tuple(row) for row in rows] == [(sample, dataset, build, "unknown")]
+            assert connection.execute(text("SELECT meta FROM sample")).scalar_one() == {"note": "giữ"}
+            with pytest.raises(IntegrityError, match="reason"):
+                with connection.begin_nested():
+                    connection.execute(
+                        text("UPDATE submission_outcome SET reason = 'because'"),
+                    )
+
+        schema.downgrade(url, "0018")
+        with engine.begin() as connection:
+            assert connection.execute(text("SELECT meta FROM sample")).scalar_one() == {
+                "note": "giữ",
+                "dropped_from": ["dengue-denv1"],
+            }
+        assert "submission_outcome" not in table_names(url)
+    finally:
+        engine.dispose()
+        drop_database(name)

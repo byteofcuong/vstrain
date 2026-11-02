@@ -106,6 +106,11 @@ class DatasetRef(ApiModel):
     title: str
 
 
+class DroppedFrom(DatasetRef):
+    reason: str  # `OutcomeReason`: bước nào của lần dựng gần nhất đã bỏ mẫu
+    build_id: int | None  # lần dựng đó; rỗng khi build đã bị dọn
+
+
 class PlacedOn(DatasetRef):
     clade: str | None
     private_mutations: int
@@ -132,7 +137,7 @@ class SubmissionOut(ApiModel):
     submitter_name: str
     in_datasets: list[DatasetRef]
     placements: list[PlacedOn]
-    dropped_from: list[DatasetRef]  # các dataset mà lần dựng gần nhất đã lọc bỏ mẫu này
+    dropped_from: list[DroppedFrom]  # các dataset mà lần dựng gần nhất không có mẫu này, và vì sao
 
 
 class ProblemOut(ApiModel):

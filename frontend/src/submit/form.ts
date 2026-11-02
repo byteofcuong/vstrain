@@ -1,4 +1,4 @@
-import type { AdminUnit, ApiError, Submission, SubmissionStage } from "../api";
+import { DROP_REASONS, type AdminUnit, type ApiError, type Submission, type SubmissionStage } from "../api";
 import type { MessageKey } from "../i18n";
 
 /**
@@ -101,6 +101,12 @@ const KNOWN_REJECTIONS = new Set<string>(["NOT_THIS_PATHOGEN", "TOO_FEW_VALID_SI
 
 export function rejectionMessage(code: string | null): MessageKey {
   return code !== null && KNOWN_REJECTIONS.has(code) ? (`reject_${code}` as MessageKey) : "reject_OTHER";
+}
+
+/** Câu nói vì sao lần dựng gần nhất của một cây không có mẫu; lý do lạ (backend mới hơn) nói như `unknown`. */
+export function droppedReasonKey(reason: string): MessageKey {
+  const known = (DROP_REASONS as readonly string[]).includes(reason);
+  return `droppedReason_${known ? reason : "unknown"}` as MessageKey;
 }
 
 /** Lời báo khi server không nhận thêm mẫu (429): chờ các mẫu đang kiểm tra xong, hoặc đã hết lượt của hôm nay. */

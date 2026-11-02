@@ -219,8 +219,20 @@ export interface Submission {
   inDatasets: { dataset: string; title: string }[];
   /** Dataset mà mẫu đang là tip tạm trên cây của build hiện hành. */
   placements: { dataset: string; title: string; clade: string | null; privateMutations: number }[];
-  /** Dataset mà lần dựng gần nhất đã lọc bỏ mẫu này (workflow không giữ nó trong cây). */
-  droppedFrom: { dataset: string; title: string }[];
+  /** Dataset mà lần dựng gần nhất không có mẫu này, và vì sao (`submission_outcome` của backend). */
+  droppedFrom: DroppedFrom[];
+}
+
+/** Bước nào của lần dựng gần nhất đã bỏ một mẫu nộp (Phase 52). */
+export const DROP_REASONS = ["no_room", "gene_cut", "filtered", "clock_filter", "unknown"] as const;
+export type DropReason = (typeof DROP_REASONS)[number];
+
+export interface DroppedFrom {
+  dataset: string;
+  title: string;
+  /** Một trong `DROP_REASONS`; backend mới hơn có thể gửi lý do lạ, hiện như `unknown`. */
+  reason: string;
+  buildId: number | null;
 }
 
 export interface SubmissionPage {

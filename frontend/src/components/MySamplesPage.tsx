@@ -6,7 +6,7 @@ import { datasetPath } from "../route";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { useSubmissions } from "../state/submissions";
-import { canCorrect, canPublish, rejectionMessage } from "../submit/form";
+import { canCorrect, canPublish, droppedReasonKey, rejectionMessage } from "../submit/form";
 import { Choice } from "./Choice";
 import { Link } from "./Link";
 
@@ -210,8 +210,8 @@ export function MySamplesPage() {
                   ))}
                   {item.stage === "placed" && <small className="placed-note">{t("placedNote")}</small>}
                   {item.droppedFrom.map((where) => (
-                    <small key={`dropped-${where.dataset}`} className="dropped">
-                      {t("droppedFromTree", { title: where.title })}
+                    <small key={`dropped-${where.dataset}`} className="dropped" data-reason={where.reason}>
+                      {t(droppedReasonKey(where.reason), { title: where.title })}
                     </small>
                   ))}
                   {/* Chỉ ở danh sách của chính mình: mẫu của người khác thì admin xem được nhưng không sửa hộ. */}

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.build.datasets import seed_datasets
-from app.build.selection import NotBuildable, buildable, select_samples
+from app.build.selection import NotBuildable, buildable, choose, select_samples
 from app.models import Build, DatasetDef, Sample, SampleAlignment, SampleSequence
 from app.pathogens import get_pathogen
 from tests.support import add_sample
@@ -422,3 +422,57 @@ def test_a_sample_that_is_not_published_is_never_chosen(session):
     private.published_at = dt.datetime(2026, 10, 27, tzinfo=dt.UTC)
     session.flush()
     assert set(picked(session, dataset)) == {kept.id, private.id}
+
+
+# --- Mẫu nộp vào cây chính thức (Phase 52) ---
+
+
+def test_a_submitted_sample_is_always_chosen_even_when_its_group_is_crowded(session):
+    # M1: trước Phase 52 mẫu nộp đi chung vòng xoay (tỉnh, năm) với hai mươi bản ghi GenBank cùng nhóm và phần của mẫu
+    # trong nước chỉ có hai chỗ: nó thường không được chọn, mà không ai được báo.
+    dataset = make_dataset(session, max_samples=4, min_context_share=0.5)
+    crowd = [add_genome(session, "Vietnam", 2024) for _ in range(20)]
+    abroad = [add_genome(session, "Thailand", 2024) for _ in range(5)]
+    submitted = add_submitted(session, 2024)
+
+    chosen = picked(session, dataset)
+
+    assert chosen[submitted.id] == "home"
+    assert sum(role == "home" for role in chosen.values()) == 2
+    assert sum(role == "context" for role in chosen.values()) == 2
+    assert len(set(chosen) & {sample.id for sample in crowd}) == 1
+    assert len(set(chosen) & {sample.id for sample in abroad}) == 2
+
+
+def test_submitted_samples_beyond_the_home_share_are_left_out_in_order_of_publication(session):
+    # M2: mẫu công bố trước được ưu tiên; cùng lúc công bố thì mẫu nộp trước (mã nhỏ hơn).
+    dataset = make_dataset(session, max_samples=4, min_context_share=0.5)
+    add_genome(session, "Vietnam", 2024)
+    abroad = add_genome(session, "Thailand", 2024)
+    late, early, tied_first, tied_second = (add_submitted(session, 2024) for _ in range(4))
+    moment = dt.datetime(2026, 11, 1, tzinfo=dt.UTC)
+    late.published_at = moment + dt.timedelta(days=2)
+    early.published_at = moment
+    tied_first.published_at = tied_second.published_at = moment + dt.timedelta(days=1)
+    session.flush()
+
+    selection = choose(session, dataset)
+
+    roles = {choice.sample_id: choice.role for choice in selection.choices}
+    assert roles == {early.id: "home", tied_first.id: "home", abroad.id: "context"}
+    assert selection.overflow == [tied_second.id, late.id]
+    # Hàm cũ vẫn trả đúng danh sách được chọn (lịch build và hash dùng nó).
+    assert picked(session, dataset) == roles
+
+
+def test_a_submitted_sample_that_does_not_meet_the_conditions_is_neither_chosen_nor_overflow(session):
+    dataset = make_dataset(session, max_samples=4, min_context_share=0.5)
+    add_genome(session, "Vietnam", 2024)
+    other_serotype = add_submitted(session, 2024, lineage="denv2")
+    failed = add_submitted(session, 2024, status="failed")
+
+    selection = choose(session, dataset)
+
+    chosen = {choice.sample_id for choice in selection.choices}
+    assert not chosen & {other_serotype.id, failed.id}
+    assert selection.overflow == []

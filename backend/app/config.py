@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # Nước nhà của nơi chạy webapp: nước của mẫu nộp, và nước mà bộ nhập GenBank phân giải địa danh tới tỉnh (bộ
     # phân giải chỉ biết tỉnh, thành của Việt Nam). Cây đọc nước nhà của chính dataset (`dataset_def.home_country`).
     home_country: str = Field("Vietnam", min_length=1)
+    # Vùng của nước nhà theo cách ghi của ingest Nextstrain (cột `region`): vùng của mẫu nộp trong file đầu vào.
+    home_region: str = Field("Asia", min_length=1)
     # Vai của các worker phải có mặt (`all`, hoặc các loại job của worker có `--only`, nối bằng dấu phẩy), cách nhau
     # bởi dấu chấm phẩy. Vai được chờ mà chưa từng báo, hoặc đã bị quên, làm `/api/health` báo "degraded".
     expected_workers: str = "all;ingest_sample"

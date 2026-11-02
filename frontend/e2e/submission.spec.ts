@@ -242,22 +242,30 @@ test("an unpublished sample is on the tree for its lab and for an administrator 
   expect(tip?.published).toBe(true);
 });
 
-test("a lab is told which tree left its sample out at the last build", async ({ page }) => {
-  // Trạng thái này chỉ sinh ra trong một lần dựng thật (test `tools` của backend kiểm đường đó); ở đây ghi tay để
-  // xem trang nói gì.
+test("a lab is told which tree left its sample out at the last build, and why", async ({ page }) => {
+  // Lý do chỉ sinh ra trong một lần dựng thật (test của backend và test dựng cây thật ở `admin.spec.ts` kiểm đường
+  // đó); ở đây ghi tay để xem trang nói gì với từng lý do.
   expect(internalId).toMatch(/^S\d{7,}$/);
-  sql(`UPDATE sample SET meta = meta || '{"dropped_from": ["${SLUG}"]}'::jsonb WHERE internal_id = '${internalId}'`);
+  const outcome = (reason: string) =>
+    sql(
+      `INSERT INTO submission_outcome (sample_id, dataset_id, reason) ` +
+        `SELECT sample.id, dataset_def.id, '${reason}' FROM sample, dataset_def ` +
+        `WHERE sample.internal_id = '${internalId}' AND dataset_def.slug = '${SLUG}' ` +
+        `ON CONFLICT (sample_id, dataset_id) DO UPDATE SET reason = EXCLUDED.reason`,
+    );
   try {
     const { title } = await (await page.request.get(`/api/datasets/${SLUG}`)).json();
     await logIn(page, lab);
+    outcome("clock_filter");
     await page.goto("/mine");
     const row = page.getByRole("row", { name: new RegExp(SAMPLE_NAME.slice(0, 14)) });
-    await expect(row).toContainText(`Không vào cây ${title} ở lần dựng gần nhất: workflow đã lọc bỏ mẫu này`);
-    // Kèm lý do thường gặp, và mẫu đi đâu tiếp (Phase 34).
-    await expect(row).toContainText("thường ở bước lọc theo đồng hồ phân tử");
-    await expect(row).toContainText("Mẫu được gắn tạm lại vào cây mới");
+    await expect(row).toContainText(`Không vào cây ${title} ở lần dựng gần nhất: bước lọc theo đồng hồ phân tử`);
+    await expect(row).toContainText("Hãy kiểm lại ngày lấy mẫu");
+    outcome("no_room");
+    await page.reload();
+    await expect(row).toContainText("phần dành cho mẫu trong nước đã đầy");
   } finally {
-    sql(`UPDATE sample SET meta = meta - 'dropped_from' WHERE internal_id = '${internalId}'`);
+    sql(`DELETE FROM submission_outcome WHERE sample_id = (SELECT id FROM sample WHERE internal_id = '${internalId}')`);
   }
 });
 
@@ -274,7 +282,7 @@ test("anyone sees the provisional sample on the tree, marked as provisional, and
   await expect(section).toContainText(`${listed.items.length} mẫu vừa nộp, chưa qua lần dựng cây nào.`);
   // Ghi chú cách vẽ tip tạm nằm trong nút ⓘ của mục (Phase 43).
   await section.getByRole("button", { name: "Giải thích" }).click();
-  await expect(page.locator(".info-tip__box")).toContainText("Vị trí chính thức có sau lần dựng cây kế tiếp.");
+  await expect(page.locator(".info-tip__box")).toContainText("Vị trí chính thức có khi cây được dựng lại với mẫu này.");
   await page.keyboard.press("Escape");
   expect(await hook(page)).toBe(listed.items.length);
 
