@@ -4,7 +4,13 @@ from app.samples.report import geo_report
 
 
 def add_sample(session, number: int, status: str, **fields) -> None:
-    defaults = {"display_name": f"s{number}", "pathogen": "dengue", "source": "genbank", "country": "Vietnam"}
+    defaults = {
+        "display_name": f"s{number}",
+        "pathogen": "dengue",
+        "source": "genbank",
+        "country": "Vietnam",
+        "status": "accepted",
+    }
     session.add(Sample(accession=f"AB{number:06d}", geo_status=status, **(defaults | fields)))
 
 

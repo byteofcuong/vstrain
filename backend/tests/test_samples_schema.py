@@ -14,6 +14,7 @@ def make_sample(**fields) -> Sample:
         "pathogen": "dengue",
         "source": "genbank",
         "geo_status": "missing",
+        "status": "accepted",
     }
     return Sample(**(defaults | fields))
 

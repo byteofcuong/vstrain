@@ -58,3 +58,21 @@ def prefilter(run: Runner, folder: Path, files: dict[str, Path], source: Source)
     ids.write_text("".join(f"{name}\n" for name in seen), encoding="utf-8")
     run("prefilter_sequences", ["seqkit", "grep", "-f", ids, "-o", sequences, files["sequences"]])
     return {"metadata": metadata, "sequences": sequences}
+
+
+def listed_accessions(run: Runner, folder: Path, metadata: Path, column: str, accessions: list[str]) -> set[str]:
+    """Những accession trong `accessions` mà file metadata `metadata` (nén hay không) còn có ở cột `column`.
+
+    Một lượt `csvtk grep` đọc thẳng file nén; danh sách rỗng thì không đọc gì.
+    """
+    if not accessions:
+        return set()
+    keys, found = folder / "withdrawal-keys.txt", folder / "withdrawal-listed.tsv"
+    try:
+        keys.write_text("".join(f"{accession}\n" for accession in accessions), encoding="utf-8")
+        run("withdrawal_context", ["csvtk", "grep", "-t", "-l", "-f", column, "-P", keys, "-o", found, metadata])
+        _, rows = _rows(found)
+        return {row[column] for row in rows if row.get(column)} & set(accessions)
+    finally:
+        keys.unlink(missing_ok=True)
+        found.unlink(missing_ok=True)

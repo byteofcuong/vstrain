@@ -9,13 +9,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, false, select
 from sqlalchemy.orm import Session
 
 from app.accounts.api import AdminUser, CurrentUser, SessionToken, current_user
 from app.accounts.service import record
 from app.apimodel import ApiModel
-from app.build.publish import builds_root
+from app.build.deep_json import load_json
+from app.build.publish import build_folder, builds_root
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
 from app.models import (
@@ -30,7 +31,8 @@ from app.models import (
     UserRole,
 )
 from app.pathogens.registry import PATHOGENS
-from app.samples.queries import PUBLIC
+from app.samples.queries import lock_for_visibility_change, public_or
+from app.samples.visibility import WrongState, change_visibility
 from app.submissions import service
 from app.submissions.attributes import provisional_attributes
 from app.submissions.validate import (
@@ -209,6 +211,35 @@ def _node_indices(tree_file: Path) -> dict[str, int]:
     return {name: index for index, name in enumerate(names)}
 
 
+@functools.lru_cache(maxsize=8)
+def _parents(stored_tree: Path) -> dict[str, str]:
+    """Cha của từng node trong cây gốc của một build (`b<id>/auspice.json`, chưa cắt tip, không bao giờ bị sửa)."""
+    parents: dict[str, str] = {}
+    pending = [load_json(stored_tree.read_bytes())["tree"]]
+    while pending:
+        node = pending.pop()
+        for child in node.get("children") or []:
+            parents[child["name"]] = node["name"]
+            pending.append(child)
+    return parents
+
+
+def _anchor(placement: SamplePlacement, index_of: dict[str, int], stored_tree: Path) -> tuple[str, str | None] | None:
+    """Node cha và nhánh mà tip tạm bám vào, trên bản publish đang phát.
+
+    Gắn tạm chạy trên cây gốc của build, còn bản publish có thể đã cắt mẫu bị ẩn (Phase 53): nhánh mẫu chẻ không còn
+    thì treo thẳng vào node cha; node cha không còn thì lùi lên tổ tiên gần nhất còn trên cây. `None` khi không còn
+    node nào (không nên xảy ra: gốc không bao giờ bị cắt).
+    """
+    parent, branch = placement.parent_node, placement.branch_node
+    if parent in index_of and (branch is None or branch in index_of):
+        return parent, branch
+    parents = _parents(stored_tree)
+    while parent is not None and parent not in index_of:
+        parent = parents.get(parent)
+    return (parent, None) if parent is not None else None
+
+
 def _not_found(internal_id: str) -> ApiError:
     return ApiError(404, "SUBMISSION_NOT_FOUND", f"No submission with id {internal_id[:40]}")
 
@@ -384,19 +415,19 @@ def publish_submission(internal_id: str, user: CurrentUser, session: SessionDep)
     session.commit()
 
 
-def _visible_tips(session: Session, scope: str, token: str | None):
-    """Mẫu nào được hiện làm tip tạm: mẫu công khai, cộng mẫu chưa công bố mà người hỏi được thấy khi `scope=mine`.
+def _also_visible(session: Session, scope: str, token: str | None):
+    """Mẫu chưa công bố mà người hỏi được thấy làm tip tạm, ngoài mẫu công khai: không gì khi `scope=public`.
 
     Mẫu bị admin ẩn không hiện với ai, kể cả người nộp: nó không còn là một mẫu đạt.
     """
     if scope == "public":
-        return PUBLIC
+        return false()
     user = current_user(session, token)  # 401 khi không có phiên
     unpublished = and_(Sample.status == SampleStatus.ACCEPTED.value, Sample.published_at.is_(None))
     if user.role != UserRole.ADMIN.value:
         mine = select(Submission.sample_id).where(Submission.submitter_id == user.id)
         unpublished = and_(unpublished, Sample.id.in_(mine))
-    return or_(PUBLIC, unpublished)
+    return unpublished
 
 
 @placements_router.get("/{slug}/placements")
@@ -420,7 +451,7 @@ def list_placements(
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none()
     if dataset is None:
         raise ApiError(404, "DATASET_NOT_FOUND", f"No dataset with slug {slug[:60]}")
-    visible = _visible_tips(session, scope, token)
+    also_visible = _also_visible(session, scope, token)
     build = session.scalars(select(Build).where(Build.dataset_id == dataset.id, Build.is_current)).one_or_none()
     if build is None or build.path is None:
         return PlacementList(build_id=None, items=[], total=0, limit=limit, offset=offset)
@@ -428,25 +459,18 @@ def list_placements(
     index_of = _node_indices(builds_root() / build.path / "tree.json")
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build_id)
     rows = session.execute(
-        select(Sample, SamplePlacement)
+        public_or(also_visible, Sample, SamplePlacement)
         .join(SamplePlacement, SamplePlacement.sample_id == Sample.id)
-        .where(
-            SamplePlacement.build_id == build_id,
-            visible,
-            Sample.id.not_in(in_build),
-        )
+        .where(SamplePlacement.build_id == build_id, Sample.id.not_in(in_build))
         .order_by(Sample.id)
     ).all()
-    # Chỗ đặt trỏ tới node mà bản publish này không có (không nên xảy ra) thì viewer không vẽ được: bỏ qua.
-    drawable = [
-        (sample, placement)
-        for sample, placement in rows
-        if placement.parent_node in index_of and (placement.branch_node is None or placement.branch_node in index_of)
-    ]
+    stored_tree = builds_root() / build_folder(dataset, build) / "auspice.json"
+    anchored = [(sample, placement, _anchor(placement, index_of, stored_tree)) for sample, placement in rows]
+    drawable = [(sample, placement, anchor) for sample, placement, anchor in anchored if anchor is not None]
     page = drawable[offset : offset + limit]
     pathogen = PATHOGENS.get(dataset.pathogen)
     attributes = (
-        provisional_attributes(session, dataset, pathogen, [(sample, placement.clade) for sample, placement in page])
+        provisional_attributes(session, dataset, pathogen, [(sample, placement.clade) for sample, placement, _ in page])
         if pathogen
         else {}
     )
@@ -460,10 +484,10 @@ def list_placements(
             unit_code=sample.admin_unit_code,
             region_code=sample.region_code,
             host=sample.host,
-            parent_node=placement.parent_node,
-            branch_node=placement.branch_node,
-            parent_index=index_of[placement.parent_node],
-            branch_index=index_of[placement.branch_node] if placement.branch_node else None,
+            parent_node=parent,
+            branch_node=branch,
+            parent_index=index_of[parent],
+            branch_index=index_of[branch] if branch else None,
             attach_div=placement.attach_div,
             div=placement.div,
             private_mutations=placement.private_mutations,
@@ -472,15 +496,13 @@ def list_placements(
             attributes=attributes.get(sample.id, {}),
             published=sample.published_at is not None,
         )
-        for sample, placement in page
+        for sample, placement, (parent, branch) in page
     ]
     return PlacementList(build_id=build_id, items=items, total=len(drawable), limit=limit, offset=offset)
 
 
 def _set_visibility(session: Session, admin: AppUser, internal_id: str, *, hide: bool) -> None:
-    current, wanted = (
-        (SampleStatus.ACCEPTED, SampleStatus.HIDDEN) if hide else (SampleStatus.HIDDEN, SampleStatus.ACCEPTED)
-    )
+    lock_for_visibility_change(session)  # trước khoá dòng của mẫu (`samples.queries.VISIBILITY_LOCK`)
     sample = (
         session.scalars(select(Sample).where(Sample.internal_id == internal_id).with_for_update()).one_or_none()
         if _INTERNAL_ID.fullmatch(internal_id)
@@ -488,16 +510,18 @@ def _set_visibility(session: Session, admin: AppUser, internal_id: str, *, hide:
     )
     if sample is None:
         raise ApiError(404, "SAMPLE_NOT_FOUND", f"No sample with id {internal_id[:40]}")
-    if sample.status != current.value:
-        raise ApiError(409, "INVALID_STATE", f"Only a sample that is {current.value} can become {wanted.value}")
-    sample.status = wanted.value
+    try:
+        change_visibility(session, sample, hide=hide)
+    except WrongState as error:
+        raise ApiError(409, "INVALID_STATE", str(error)) from None
     record(session, admin.id, "sample_hidden" if hide else "sample_unhidden", f"sample:{sample.internal_id}")
     session.commit()
 
 
 @admin_router.post("/{internal_id}/hide", status_code=204)
 def hide_sample(internal_id: str, admin: AdminUser, session: SessionDep) -> None:
-    """Ẩn một mẫu: nó rời dữ liệu công khai và các tip tạm ngay, và không vào build kế tiếp."""
+    """Ẩn một mẫu: nó rời API mẫu và các tip tạm ngay, không vào build kế tiếp, và rời cây đã publish khi job
+    publish lại (xếp cùng lúc, chạy trong vài giây) xong. Bản publish cũ vẫn còn ở URL cũ của nó tới lần dọn kế tiếp."""
     _set_visibility(session, admin, internal_id, hide=True)
 
 

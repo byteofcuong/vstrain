@@ -11,7 +11,18 @@ from app.geo.seed import seed_geo
 from app.models import Sample, SampleSequence
 from app.samples.importer import import_genbank, read_fasta
 
-COLUMNS = ["accession", "strain", "date", "region", "country", "division", "location", "host", "serotype_genbank"]
+COLUMNS = [
+    "accession",
+    "strain",
+    "date",
+    "region",
+    "country",
+    "division",
+    "location",
+    "host",
+    "serotype_genbank",
+    "authors",
+]
 
 
 def record(accession: str, **fields: str) -> dict[str, str]:
@@ -140,6 +151,54 @@ def test_a_record_that_changed_upstream_is_updated_in_place(session, tmp_path):
         "province",
     )
     assert session.get(SampleSequence, updated.id).sequence == "ACGTTT"
+
+
+def test_a_new_record_is_written_public_with_its_status_and_publication_date_spelled_out(session, tmp_path):
+    # Phase 53 (A2): database không còn mặc định cho hai cột này.
+    run_import(session, tmp_path, [record("AB000001")])
+
+    stored = sample(session, "AB000001")
+    assert (stored.status, stored.published_at is not None) == ("accepted", True)
+
+
+def test_importing_again_does_not_show_a_record_that_was_hidden(session, tmp_path):
+    run_import(session, tmp_path, [record("AB000001")])
+    hidden = sample(session, "AB000001")
+    hidden.status = "hidden"
+    published_at = hidden.published_at
+    session.commit()
+
+    run_import(session, tmp_path, [record("AB000001", division="Dak Lak")])
+
+    session.expire_all()
+    again = sample(session, "AB000001")
+    assert (again.status, again.published_at, again.admin_unit_code) == ("hidden", published_at, "vn63:dak-lak")
+
+
+def test_the_samples_whose_published_fields_changed_are_reported_for_republication(session, tmp_path):
+    # Phase 53 (B3): đổi địa danh hay tên của một tip mà không publish lại thì bản đồ lệch với API mẫu mãi.
+    first = [
+        record("AB000001", division="South"),
+        record("AB000002", strain="old-name"),
+        record("AB000003", serotype_genbank="denv1"),
+        record("AB000004", authors="Nguyen et al."),
+    ]
+    run_import(session, tmp_path, first)
+    ids = {accession: sample(session, accession).id for accession in ("AB000001", "AB000002", "AB000003", "AB000004")}
+
+    second = [
+        record("AB000001", division="Dak Lak"),
+        record("AB000002", strain="new-name"),
+        # Cột không đi vào bản publish: đổi cũng không cần publish lại.
+        record("AB000003", serotype_genbank="denv2"),
+        # Lời ghi công đi vào bản publish (`tips.json`).
+        record("AB000004", authors="Tran et al."),
+        record("AB000005"),
+    ]
+    report = run_import(session, tmp_path, second)
+
+    assert sorted(report.changed) == sorted([ids["AB000001"], ids["AB000002"], ids["AB000004"]])
+    assert run_import(session, tmp_path, second).changed == []
 
 
 def test_records_without_accession_or_sequence_are_counted_and_do_not_stop_the_batch(session, tmp_path):

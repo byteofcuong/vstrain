@@ -49,8 +49,8 @@ def test_the_status_of_samples_is_not_dropped_while_some_of_them_are_not_public(
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT INTO sample (display_name, pathogen, source, status, geo_status) "
-                    "VALUES ('x', 'dengue', 'submission', 'hidden', 'missing')"
+                    "INSERT INTO sample (display_name, pathogen, source, status, geo_status, published_at) "
+                    "VALUES ('x', 'dengue', 'submission', 'hidden', 'missing', now())"
                 )
             )
 
@@ -270,7 +270,8 @@ def test_every_sample_already_stored_stays_public_and_unpublished_ones_hold_the_
         with engine.begin() as connection:
             old = connection.execute(text(insert)).scalar_one()
 
-        schema.upgrade(url)
+        # Tới 0017: từ 0018 (Phase 53) hai cột không còn mặc định, câu INSERT này không còn hợp lệ.
+        schema.upgrade(url, "0017")
         with engine.begin() as connection:
             assert connection.execute(
                 text("SELECT published_at IS NOT NULL FROM sample WHERE id = :id"), {"id": old}
@@ -290,6 +291,49 @@ def test_every_sample_already_stored_stays_public_and_unpublished_ones_hold_the_
         with engine.begin() as connection:
             columns = {column["name"] for column in inspect(connection).get_columns("sample")}
         assert "published_at" not in columns
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
+def test_a_sample_stored_without_a_status_is_refused_and_without_a_publication_date_stays_private():
+    # Phase 53 (A2): mặc định `accepted` và `now()` làm một đường ghi quên giá trị thành mẫu công khai.
+    name = f"{TEST_DATABASE}_no_defaults"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    columns = "display_name, pathogen, source, geo_status"
+    values = "'x', 'dengue', 'genbank', 'missing'"
+    try:
+        schema.upgrade(url, "0017")
+        with engine.begin() as connection:
+            before = connection.execute(text(f"INSERT INTO sample ({columns}) VALUES ({values}) RETURNING id"))
+            old = before.scalar_one()
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            # Dữ liệu có sẵn giữ nguyên: mẫu cũ vẫn công khai.
+            assert connection.execute(
+                text("SELECT status, published_at IS NOT NULL FROM sample WHERE id = :id"), {"id": old}
+            ).one() == ("accepted", True)
+        with pytest.raises(IntegrityError, match="status"), engine.begin() as connection:
+            connection.execute(text(f"INSERT INTO sample ({columns}) VALUES ({values})"))
+        with engine.begin() as connection:
+            private = connection.execute(
+                text(f"INSERT INTO sample ({columns}, status) VALUES ({values}, 'accepted') RETURNING published_at")
+            ).scalar_one()
+        assert private is None
+
+        schema.downgrade(url, "0017")
+        with engine.begin() as connection:
+            restored = connection.execute(
+                text(f"INSERT INTO sample ({columns}) VALUES ({values}) RETURNING status, published_at IS NOT NULL")
+            ).one()
+            kept = connection.execute(text("SELECT count(*) FROM sample")).scalar_one()
+        assert (restored, kept) == (("accepted", True), 3)
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            assert connection.execute(text("SELECT count(*) FROM sample")).scalar_one() == 3
     finally:
         engine.dispose()
         drop_database(name)

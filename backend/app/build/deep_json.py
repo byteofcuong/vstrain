@@ -30,6 +30,49 @@ def load_json(text: str | bytes, *, force_iterative: bool = False) -> Any:
     return _load_iteratively(text)
 
 
+def dump_json(value: Any, *, force_iterative: bool = False) -> bytes:
+    """Như `json.dumps(value, ensure_ascii=False, separators=(",", ":"))` mã hoá UTF-8, kể cả khi lồng quá sâu.
+
+    Bộ ghi C của `json` cũng đệ quy như bộ đọc. Bộ ghi thay thế dùng ngăn xếp và chính `json.dumps` cho từng giá trị
+    đơn, nên ra đúng từng byte; nó chỉ chạy khi `json.dumps` gặp `RecursionError`.
+    """
+    if not force_iterative:
+        try:
+            return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        except RecursionError:
+            pass
+    return _dump_iteratively(value).encode("utf-8")
+
+
+def _dump_iteratively(value: Any) -> str:
+    parts: list[str] = []
+    # Mỗi phần tử: (True, chữ viết sẵn) hoặc (False, giá trị còn phải viết). Ngăn xếp nên đẩy theo thứ tự ngược.
+    pending: list[tuple[bool, Any]] = [(False, value)]
+    while pending:
+        written, item = pending.pop()
+        if written:
+            parts.append(item)
+        elif isinstance(item, dict) and item:
+            pending.append((True, "}"))
+            entries = list(item.items())
+            for index in range(len(entries) - 1, -1, -1):
+                key, inner = entries[index]
+                pending.append((False, inner))
+                prefix = "," if index else ""
+                pending.append((True, prefix + json.dumps(key, ensure_ascii=False) + ":"))
+            pending.append((True, "{"))
+        elif isinstance(item, list) and item:
+            pending.append((True, "]"))
+            for index in range(len(item) - 1, -1, -1):
+                pending.append((False, item[index]))
+                if index:
+                    pending.append((True, ","))
+            pending.append((True, "["))
+        else:
+            parts.append(json.dumps(item, ensure_ascii=False))
+    return "".join(parts)
+
+
 def _scalar(text: str, position: int) -> tuple[Any, int]:
     """Một giá trị không phải object hay mảng, bắt đầu ở `position`; trả về giá trị và vị trí sau nó."""
     if text.startswith('"', position):

@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.build.pipeline import build_dataset, republish_build, tip_names
 from app.build.selection import NotBuildable, select_samples
@@ -15,7 +15,17 @@ from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue, tools
 from app.jobs.steps import JobContext
-from app.models import Build, BuildSample, DatasetDef, JobStep, Sample, SampleAlignment, SampleSequence, SampleStatus
+from app.models import (
+    Build,
+    BuildSample,
+    DatasetDef,
+    Job,
+    JobStep,
+    Sample,
+    SampleAlignment,
+    SampleSequence,
+    SampleStatus,
+)
 from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
 from app.submissions.placement import tree_reference
@@ -187,6 +197,9 @@ def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(
     assert tip_names(json.loads((folder / "auspice.json").read_text())) == {sample.internal_id for sample in samples}
     assert (build.is_current, build.sample_count, result["path"]) == (True, 2, build.path)
     assert (result["selected"], result["tips"], result["dropped"]) == (2, 2, [])
+    # Gắn lại mẫu nộp lên cây mới được xếp cùng lúc build thành bản hiện hành (Phase 53, B6).
+    placing = session.scalars(select(Job).where(Job.kind == "place_pending")).all()
+    assert [(job.params, job.status) for job in placing] == [({"dataset": "dengue-denv1"}, "queued")]
 
 
 def test_a_root_sequence_the_workflow_writes_beside_the_tree_is_kept_and_published(session, tmp_path, monkeypatch):
@@ -529,6 +542,8 @@ def test_publishing_a_fresh_build_again_gives_the_same_publication(session, tmp_
     build = session.get(Build, built["build_id"])
     folder = tmp_path / "data" / "builds" / built["path"]
     meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    # Build vừa xếp việc gắn tạm lên cây mới (Phase 53); test này chỉ chạy job publish lại.
+    session.execute(delete(Job).where(Job.kind == "place_pending"))
 
     again = republish_build(new_context(session, tmp_path / "job2", "publish_build", {"build_id": build.id}))
 

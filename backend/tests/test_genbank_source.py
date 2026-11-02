@@ -17,7 +17,7 @@ from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue, tools
 from app.jobs.steps import JobContext
-from app.models import JobStep, Sample, SampleSequence, SampleStatus
+from app.models import Build, BuildSample, DatasetDef, Job, JobStep, Sample, SampleSequence, SampleStatus
 from app.pathogens import get_pathogen, registry
 from app.samples import source
 from app.samples.source import (
@@ -29,6 +29,7 @@ from app.samples.source import (
     keep_latest,
     too_many_gone,
 )
+from app.samples.visibility import change_visibility
 
 DENGUE = get_pathogen("dengue")
 COLUMNS = [*DENGUE.source.required_columns, "authors"]
@@ -263,7 +264,9 @@ def feed(server, tmp_path, monkeypatch) -> Path:
 def ingest_now(session, work: Path, params: dict | None = None) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     queue.enqueue(session, "ingest_genbank", {"pathogen": "dengue"} if params is None else params)
-    return ingest_genbank(JobContext(session=session, job=queue.claim(session, "w1"), work_dir=work))
+    # Chỉ lấy job nạp: hàng đợi có thể đang giữ job publish lại mà chính lần nạp trước vừa xếp (Phase 53).
+    job = queue.claim(session, "w1", frozenset({"ingest_genbank"}))
+    return ingest_genbank(JobContext(session=session, job=job, work_dir=work))
 
 
 def statuses(session) -> dict[str, tuple[str, bool]]:
@@ -456,6 +459,92 @@ def test_a_withdrawn_record_that_an_administrator_shows_again_stays_shown(sessio
     assert ingest_now(session, tmp_path / "job-3")["withdrawn"] == 0
     assert statuses(session)[ACCESSIONS[0]] == (SampleStatus.ACCEPTED.value, True)
 
+    # Bản ghi trở lại nguồn: dấu rút được xoá, nhưng nó đã hiện nên không có gì để hiện lại (Phase 53).
+    publish(feed, ACCESSIONS)
+    assert ingest_now(session, tmp_path / "job-4")["restored"] == 0
+    assert statuses(session)[ACCESSIONS[0]] == (SampleStatus.ACCEPTED.value, False)
+
+
+def test_a_withdrawn_record_the_administrator_hid_again_stays_hidden_when_it_returns(session, feed, tmp_path):
+    # Phase 53 (A6): rút tự động → admin cho hiện → admin ẩn lại. Quyết định cuối là của admin.
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-1")
+    publish(feed, ACCESSIONS[1:])
+    ingest_now(session, tmp_path / "job-2")
+    record = session.scalars(select(Sample).filter_by(accession=ACCESSIONS[0])).one()
+    change_visibility(session, record, hide=False)
+    change_visibility(session, record, hide=True)
+    session.commit()
+
+    publish(feed, ACCESSIONS)
+    result = ingest_now(session, tmp_path / "job-3")
+
+    assert result["restored"] == 0
+    assert statuses(session)[ACCESSIONS[0]] == (SampleStatus.HIDDEN.value, False)
+
+
+def current_build_of(session, accessions: list[str], slug: str = "dengue-denv1") -> Build:
+    """Một build hiện hành đã publish, có các bản ghi này làm tip."""
+    dataset = DatasetDef(
+        slug=slug,
+        title=slug,
+        pathogen="dengue",
+        lineage="denv1",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=10,
+    )
+    session.add(dataset)
+    session.flush()
+    build = Build(dataset_id=dataset.id, is_current=True, path=f"{slug}/b000001/p-000000000000")
+    session.add(build)
+    session.flush()
+    for accession in accessions:
+        sample_id = session.scalars(select(Sample.id).filter_by(accession=accession)).one()
+        session.add(BuildSample(build_id=build.id, sample_id=sample_id, role="context"))
+    session.commit()
+    return build
+
+
+def queued_publications(session) -> list[int]:
+    return sorted(
+        session.scalars(
+            select(Job.params["build_id"].as_integer()).where(Job.kind == "publish_build", Job.status == "queued")
+        )
+    )
+
+
+def test_an_ingest_that_changes_hides_or_shows_a_tip_queues_one_publication_of_its_tree(session, feed, tmp_path):
+    # Phase 53 (B3): file đã publish chỉ đổi khi publish lại.
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-1")
+    build = current_build_of(session, ACCESSIONS[:3])
+
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-2")
+    assert queued_publications(session) == []  # không gì đổi
+
+    (feed / "metadata_all.tsv.zst").write_text(
+        metadata_text(ACCESSIONS).replace(f"strain-{ACCESSIONS[1]}", "renamed"), encoding="utf-8"
+    )
+    ingest_now(session, tmp_path / "job-3")
+    assert queued_publications(session) == [build.id]
+
+    publish(feed, ACCESSIONS)  # tên cũ trở lại; xoá hàng đợi để bước sau chỉ thấy việc rút
+    ingest_now(session, tmp_path / "job-3b")
+    session.execute(Job.__table__.delete().where(Job.kind == "publish_build"))
+    session.commit()
+    publish(feed, ACCESSIONS[1:])  # tip đầu tiên bị rút
+    assert ingest_now(session, tmp_path / "job-4")["withdrawn"] == 1
+    assert queued_publications(session) == [build.id]
+
+    session.execute(Job.__table__.delete().where(Job.kind == "publish_build"))
+    session.commit()
+    publish(feed, ACCESSIONS)  # nó trở lại
+    assert ingest_now(session, tmp_path / "job-5")["restored"] == 1
+    assert queued_publications(session) == [build.id]
+
 
 def test_a_file_missing_a_required_column_fails_before_anything_is_written(session, feed, tmp_path):
     publish(feed, ACCESSIONS, columns=[column for column in COLUMNS if column != "is_lab_host"])
@@ -527,7 +616,7 @@ def covid_feed(server, tmp_path, monkeypatch):
     )
     monkeypatch.setitem(registry.PATHOGENS, "sars-cov-2", dataclasses.replace(COVID, source=changed))
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
-    kept: dict[str, list[tuple[str, str, str]]] = {"rows": []}
+    kept: dict = {"rows": [], "gone": set()}
 
     def fake_prefilter(run, folder, files, source):
         assert set(files) == {"metadata", "sequences", "context"}
@@ -543,6 +632,13 @@ def covid_feed(server, tmp_path, monkeypatch):
         return {"metadata": folder / "metadata.tsv", "sequences": folder / "sequences.fasta"}
 
     monkeypatch.setattr(source, "prefilter", fake_prefilter)
+
+    def fake_listed(run, folder, metadata, column, accessions):
+        # Bản nguồn đầy đủ còn mọi bản ghi từng được phục vụ, trừ những bản ghi bị rút thật (`gone`).
+        assert metadata.name == "metadata.tsv.zst" and column == "genbank_accession"
+        return set(accessions) - kept["gone"]
+
+    monkeypatch.setattr(source, "listed_accessions", fake_listed)
     for name in ("metadata.tsv.zst", "sequences.fasta.zst", "metadata.tsv.xz"):
         (served / name).write_text("big\n", encoding="utf-8")
     return kept
@@ -604,3 +700,28 @@ def test_a_context_set_that_changes_withdraws_nothing_outside_the_home_country(s
     assert result["withdrawn_accessions"] == ["OK000000"]
     shown = set(session.scalars(select(Sample.accession).where(Sample.status == "accepted")))
     assert {f"OL{n:06d}" for n in range(20)} <= shown
+
+
+def test_a_context_record_gone_from_the_full_source_is_withdrawn_too(session, covid_feed, tmp_path):
+    # Phase 53 (B10): trước đây chỉ mẫu Việt Nam được xét, mẫu bối cảnh bị rút hiện mãi.
+    covid_feed["rows"] = covid_rows(range(20), range(20))
+    ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+    # Tuần sau: tập bối cảnh khác hẳn; một mẫu Việt Nam và một mẫu bối cảnh bị rút thật (2/40, đúng ngưỡng 5%).
+    covid_feed["rows"] = covid_rows(range(1, 20), range(20, 30))
+    covid_feed["gone"] = {"OL000003"}
+
+    result = ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})
+
+    assert result["withdrawn_accessions"] == ["OK000000", "OL000003"]
+    shown = set(session.scalars(select(Sample.accession).where(Sample.status == "accepted")))
+    assert {f"OL{n:06d}" for n in range(20) if n != 3} <= shown
+
+
+def test_the_withdrawal_limit_of_a_prefiltered_source_counts_every_record(session, covid_feed, tmp_path):
+    covid_feed["rows"] = covid_rows(range(20), range(20))
+    ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+    covid_feed["rows"] = covid_rows(range(20), range(20, 30))  # tập bối cảnh khác hẳn: phải hỏi bản đầy đủ
+    covid_feed["gone"] = {f"OL{n:06d}" for n in range(3)}  # 3/40: quá 5%, có thể là bản nguồn bị cắt cụt
+
+    with pytest.raises(SourceProblem, match="3/40"):
+        ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})

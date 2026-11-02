@@ -17,7 +17,7 @@ from app.db import SessionDep
 from app.errors import ApiError, invalid_parameter
 from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, Sample, SampleSequence
 from app.pathogens.registry import PATHOGENS
-from app.samples.queries import PUBLIC
+from app.samples.queries import public_sample
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 files_router = APIRouter(tags=["builds"])
@@ -204,20 +204,16 @@ def _public_in_build(build_id: int, sample_ids: list[str]):
     """Điều kiện của mọi truy vấn đọc chuỗi: mẫu công khai, nằm trong đúng build đó, có trong danh sách. Mỗi truy vấn
     tự mang điều kiện này (ở READ COMMITTED, hai truy vấn có thể thấy hai trạng thái khác nhau)."""
     return (
-        select(Sample.internal_id, Sample.display_name, SampleSequence.sequence)
+        public_sample(Sample.internal_id, Sample.display_name, SampleSequence.sequence)
         .join(BuildSample, BuildSample.sample_id == Sample.id)
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
-        .where(
-            BuildSample.build_id == build_id,
-            PUBLIC,
-            Sample.internal_id.in_(sample_ids),
-        )
+        .where(BuildSample.build_id == build_id, Sample.internal_id.in_(sample_ids))
     )
 
 
 @router.post("/{slug}/sequences")
 def dataset_sequences(slug: str, body: SequenceRequest, session: SessionDep) -> StreamingResponse:
-    """Chuỗi FASTA của các mẫu đang hiện trên cây: chỉ mẫu công khai (`PUBLIC`) của build hiện hành của dataset này.
+    """Chuỗi FASTA của các mẫu đang hiện trên cây: chỉ mẫu công khai (`public_sample`) của build hiện hành.
 
     File được viết trọn (vào bộ nhớ, quá 8 MB thì ra đĩa) trước khi trả lời, nên vượt trần là 413 chứ không bao giờ
     là một file cụt, và `X-Samples-Returned` là đúng số bản ghi đã viết.
@@ -235,14 +231,11 @@ def dataset_sequences(slug: str, body: SequenceRequest, session: SessionDep) -> 
     # Từ chối sớm mà không phải đọc chuỗi; lúc viết vẫn đếm lại theo những gì thật sự được viết.
     # Cột `length` (độ dài lưu sẵn) thay cho `octet_length(sequence)`: không phải giải nén mọi chuỗi chỉ để đếm.
     public = (
-        select(SampleSequence.length)
-        .join(Sample, Sample.id == SampleSequence.sample_id)
+        public_sample(SampleSequence.length)
+        .select_from(Sample)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .join(BuildSample, BuildSample.sample_id == Sample.id)
-        .where(
-            BuildSample.build_id == build_id,
-            PUBLIC,
-            Sample.internal_id.in_(sample_ids),
-        )
+        .where(BuildSample.build_id == build_id, Sample.internal_id.in_(sample_ids))
         .subquery()
     )
     planned = session.scalar(select(func.coalesce(func.sum(public.c.length), 0)))

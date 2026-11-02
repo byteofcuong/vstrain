@@ -25,15 +25,17 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.jobs.schedule import queue_republish
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleStatus
 from app.pathogens.registry import PATHOGENS, Source
 from app.samples.importer import import_genbank, read_fasta
-from app.samples.prefilter import prefilter
+from app.samples.prefilter import Runner, listed_accessions, prefilter
+from app.samples.queries import lock_for_visibility_change
 
 MAX_DOWNLOAD_BYTES = 1 << 30
 # `DOWNLOAD_TIMEOUT` là hạn của từng thao tác mạng; một máy chủ nhỏ giọt vẫn qua được nó, nên có thêm hạn tổng.
@@ -155,12 +157,27 @@ def present_accessions(metadata: Path, fasta: Path, source: Source | None = None
     return {listed[name] for name in sequenced if name in listed} - {""}
 
 
-def _genbank(pathogen: str, country: str | None = None):
-    """Bản ghi của nguồn; `country`: chỉ bản ghi của nước đó (nguồn đã lọc trước chỉ chắc chắn về mẫu nước nhà)."""
-    conditions = [Sample.pathogen == pathogen, Sample.source == "genbank"]
-    if country is not None:
-        conditions.append(Sample.country == country)
-    return conditions
+def _genbank(pathogen: str):
+    """Mọi bản ghi của nguồn. Với nguồn lọc trước, `present` đã gồm cả bản ghi bối cảnh còn trong bản đầy đủ
+    (`context_still_listed`), nên mẫu bối cảnh cũng được xét như mẫu nước nhà (Phase 53, B10)."""
+    return [Sample.pathogen == pathogen, Sample.source == "genbank"]
+
+
+def context_still_listed(
+    session: Session, run: Runner, folder: Path, metadata: Path, source: Source, pathogen: str
+) -> set[str]:
+    """Accession của các bản ghi bối cảnh đã nạp mà bản nguồn đầy đủ (`metadata`, file nén) vẫn còn.
+
+    Tập bối cảnh của nguồn lọc trước đổi mỗi lần; một bản ghi không nằm trong tập lần này chưa chắc đã bị rút, chỉ bản
+    đầy đủ mới biết.
+    """
+    home = source.prefilter.home_country
+    known = session.scalars(
+        select(Sample.accession).where(
+            *_genbank(pathogen), Sample.accession.is_not(None), func.coalesce(Sample.country, "") != home
+        )
+    ).all()
+    return listed_accessions(run, folder, metadata, source.columns["accession"], sorted(known))
 
 
 def too_many_gone(gone: int, total: int) -> bool:
@@ -168,11 +185,9 @@ def too_many_gone(gone: int, total: int) -> bool:
     return gone > WITHDRAW_LIMIT * total
 
 
-def check_withdrawals(session: Session, pathogen: str, present: set[str], country: str | None = None) -> int:
+def check_withdrawals(session: Session, pathogen: str, present: set[str]) -> int:
     """Số bản ghi đang có (chưa bị đánh dấu rút) mà nguồn mới không còn; quá ngưỡng thì ném `SourceProblem`."""
-    existing = session.scalars(
-        select(Sample.accession).where(*_genbank(pathogen, country), ~Sample.meta.has_key(WITHDRAWN))
-    )
+    existing = session.scalars(select(Sample.accession).where(*_genbank(pathogen), ~Sample.meta.has_key(WITHDRAWN)))
     total = gone = 0
     for accession in existing:
         total += 1
@@ -185,44 +200,47 @@ def check_withdrawals(session: Session, pathogen: str, present: set[str], countr
     return gone
 
 
-def restore_returned(session: Session, pathogen: str, present: set[str], country: str | None = None) -> int:
-    """Bản ghi từng bị đánh dấu rút mà nay có lại trong nguồn: hiện lại. Bản ghi admin ẩn không có dấu đó."""
-    restored = 0
+def restore_returned(session: Session, pathogen: str, present: set[str]) -> list[int]:
+    """Bản ghi bị rút tự động mà nay có lại trong nguồn: hiện lại; trả về mã của chúng.
+
+    Chỉ bản ghi đang ẩn và còn dấu rút. Admin ẩn một bản ghi thì dấu đó bị xoá (`samples.visibility`), nên quyết định
+    của admin không bao giờ bị lần nạp đảo lại; admin cho hiện một bản ghi đã rút thì nó đã hiện, chỉ còn dấu bị xoá.
+    """
+    lock_for_visibility_change(session)  # tới commit của bên gọi; trước khoá dòng bên dưới
+    restored = []
     for sample in session.scalars(
         select(Sample)
-        .where(*_genbank(pathogen, country), Sample.meta.has_key(WITHDRAWN))
+        .where(*_genbank(pathogen), Sample.meta.has_key(WITHDRAWN))
         .with_for_update()
         .execution_options(populate_existing=True)
     ):
         if sample.accession in present:
-            sample.status = SampleStatus.ACCEPTED.value
+            if sample.status == SampleStatus.HIDDEN.value:
+                sample.status = SampleStatus.ACCEPTED.value
+                restored.append(sample.id)
             sample.meta = {key: value for key, value in sample.meta.items() if key != WITHDRAWN}
-            restored += 1
     return restored
 
 
-def withdraw_missing(
-    session: Session, pathogen: str, present: set[str], when: dt.datetime, country: str | None = None
-) -> list[str]:
-    """Ẩn bản ghi đang hiện mà nguồn không còn, kèm dấu `withdrawn_at`; trả về accession của chúng.
+def withdraw_missing(session: Session, pathogen: str, present: set[str], when: dt.datetime) -> dict[str, int]:
+    """Ẩn bản ghi đang hiện mà nguồn không còn, kèm dấu `withdrawn_at`; trả về accession và mã của chúng.
 
     Chỉ đụng bản ghi `accepted` chưa mang dấu rút: bản ghi admin đã ẩn giữ nguyên quyết định đó và không bao giờ tự
     hiện lại; bản ghi đã rút mà admin cho hiện lại cũng giữ quyết định đó.
     """
-    withdrawn = []
+    lock_for_visibility_change(session)  # tới commit của bên gọi; trước khoá dòng bên dưới
+    withdrawn = {}
     for sample in session.scalars(
         select(Sample)
-        .where(
-            *_genbank(pathogen, country), Sample.status == SampleStatus.ACCEPTED.value, ~Sample.meta.has_key(WITHDRAWN)
-        )
+        .where(*_genbank(pathogen), Sample.status == SampleStatus.ACCEPTED.value, ~Sample.meta.has_key(WITHDRAWN))
         .with_for_update()
         .execution_options(populate_existing=True)
     ):
         if sample.accession not in present:
             sample.status = SampleStatus.HIDDEN.value
             sample.meta = sample.meta | {WITHDRAWN: when.isoformat()}
-            withdrawn.append(sample.accession)
-    return sorted(withdrawn)
+            withdrawn[sample.accession] = sample.id
+    return withdrawn
 
 
 def keep_latest(folder: Path, keep: int) -> list[str]:
@@ -307,9 +325,6 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
 
     source = pathogen.source
     unpacked = {"metadata": context.work_dir / "metadata.tsv", "sequences": context.work_dir / "sequences.fasta"}
-    # Nguồn đã lọc trước chỉ giữ trọn mẫu của nước nhà (bối cảnh đổi theo tập bối cảnh mỗi lần): chỉ xét bản ghi bị
-    # rút trong số đó.
-    country = source.prefilter.home_country if source.prefilter else None
     try:
         if source.prefilter is not None:
             prefilter(
@@ -331,10 +346,23 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
         with context.step("check") as step:
             warnings = check_columns(_header(unpacked["metadata"]), source)
             present = present_accessions(unpacked["metadata"], unpacked["sequences"], source)
-            step.metrics["gone"] = check_withdrawals(session, pathogen.id, present, country)
+            if source.prefilter is not None:
+                # Tập lọc trước chỉ chắc chắn về mẫu nước nhà; hỏi bản đầy đủ về các mẫu bối cảnh đã nạp (B10).
+                present |= context_still_listed(
+                    session,
+                    lambda name, argv: context.run_tool(name, argv, timeout=PREFILTER_TIMEOUT),
+                    context.work_dir,
+                    files["metadata"],
+                    source,
+                    pathogen.id,
+                )
+            step.metrics["gone"] = check_withdrawals(session, pathogen.id, present)
 
+        # Mỗi thay đổi đi vào bản publish (hiện lại, đổi tên hay địa danh, rút) xếp publish lại các build hiện hành có
+        # mẫu đó, trong cùng commit với chính thay đổi (Phase 53, B3).
         with context.step("import") as step:
-            restored = restore_returned(session, pathogen.id, present, country)
+            restored = restore_returned(session, pathogen.id, present)
+            queue_republish(session, restored)
             session.commit()
             report = import_genbank(
                 session,
@@ -343,11 +371,13 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
                 pathogen=pathogen.id,
                 columns=source.columns,
                 sequence_id=source.sequence_id,
+                before_commit=lambda changed: queue_republish(session, changed),
             )
-            step.metrics.update({"created": report.created, "updated": report.updated})
+            step.metrics.update({"created": report.created, "updated": report.updated, "changed": len(report.changed)})
 
         with context.step("withdraw") as step:
-            withdrawn = withdraw_missing(session, pathogen.id, present, started, country)
+            withdrawn = withdraw_missing(session, pathogen.id, present, started)
+            queue_republish(session, list(withdrawn.values()))
             session.commit()
             step.metrics["withdrawn"] = len(withdrawn)
     finally:
@@ -360,10 +390,11 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
             _remove([files["metadata"], files["sequences"]])
         keep_latest(folder, KEEP_SOURCES)
     return {
-        **asdict(report),
+        **{key: value for key, value in asdict(report).items() if key != "changed"},
+        "changed": len(report.changed),
         "withdrawn": len(withdrawn),
-        "withdrawn_accessions": withdrawn[:100],
-        "restored": restored,
+        "withdrawn_accessions": sorted(withdrawn)[:100],
+        "restored": len(restored),
         **warnings,
         "metadata_sha256": record["metadata"]["sha256"],
         "sequences_sha256": record["sequences"]["sha256"],

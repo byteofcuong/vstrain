@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.build.align import RawSequence, is_nucleotide_text, raw_sequences
+from app.build.deep_json import load_json
 from app.build.publish import build_folder, builds_root
 from app.config import settings
 from app.jobs.steps import JobContext
@@ -135,7 +136,7 @@ def place_on_build(
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "input.fasta").open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f">{sample.internal_id}\n{sample.sequence}\n")
-    base = json.loads(tree_path.read_text(encoding="utf-8"))
+    base = load_json(tree_path.read_bytes())  # cây có thể sâu hơn giới hạn của `json.loads` (Phase 53)
     reference = tree_reference(base, lineage, folder)
     context.run_tool(
         name,
@@ -160,9 +161,7 @@ def place_on_build(
     if record is None or record.get("errors"):
         return None
     base_names = node_names(base)
-    placed = read_placement(
-        json.loads((folder / "placed.json").read_text(encoding="utf-8")), base_names, sample.internal_id
-    )
+    placed = read_placement(load_json((folder / "placed.json").read_bytes()), base_names, sample.internal_id)
 
     values = {
         "parent_node": placed.parent_node,

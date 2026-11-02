@@ -1312,6 +1312,76 @@ def test_hiding_takes_a_sample_out_of_public_view_and_unhiding_brings_it_back(se
     ]
 
 
+def queued_publications(session) -> list[int]:
+    return sorted(
+        session.scalars(
+            select(Job.params["build_id"].as_integer()).where(Job.kind == "publish_build", Job.status == "queued")
+        )
+    )
+
+
+def test_hiding_or_showing_a_tip_queues_one_publication_of_every_current_tree_it_is_in(session, client, lab, data_dir):
+    # Phase 53 (A4): file đã publish chỉ đổi khi publish lại; không xếp thì mẫu bị ẩn còn trên cây tới lần dựng sau.
+    tip, other = dated_sample(session), dated_sample(session)
+    genome = published(session, make_dataset(session), data_dir, [tip, other])
+    gene_e = published(session, make_dataset(session, slug="dengue-denv1-e"), data_dir, [tip, other])
+    outside = dated_sample(session)
+    make_user(session, "boss@example.org", role="admin")
+    log_in(client, "boss@example.org")
+
+    assert client.post(f"/api/admin/samples/{outside.internal_id}/hide", headers=BROWSER).status_code == 204
+    assert queued_publications(session) == []
+
+    assert client.post(f"/api/admin/samples/{tip.internal_id}/hide", headers=BROWSER).status_code == 204
+    assert queued_publications(session) == sorted([genome.id, gene_e.id])
+
+    # Job còn chờ chưa đọc gì, nên nó sẽ thấy cả việc hiện lại: không xếp thêm.
+    assert client.post(f"/api/admin/samples/{tip.internal_id}/unhide", headers=BROWSER).status_code == 204
+    assert queued_publications(session) == sorted([genome.id, gene_e.id])
+
+
+def test_after_the_republication_a_hidden_tip_is_gone_from_the_published_files(session, client, lab, data_dir):
+    tip, other = dated_sample(session), dated_sample(session)
+    build = published(session, make_dataset(session), data_dir, [tip, other])
+    make_user(session, "boss@example.org", role="admin")
+    log_in(client, "boss@example.org")
+    client.post(f"/api/admin/samples/{tip.internal_id}/hide", headers=BROWSER)
+
+    publish_build(session, build)
+
+    session.refresh(build)
+    tips = json.loads((data_dir / "builds" / build.path / "tree.json").read_text(encoding="utf-8"))["name"]
+    assert tip.internal_id not in tips and other.internal_id in tips
+
+
+def test_a_provisional_tip_hung_on_a_tip_that_gets_hidden_stays_on_the_tree(session, client, lab, data_dir):
+    # Review P53, phát hiện 1: gắn tạm chạy trên cây gốc, nên mẫu có thể bám vào chính tip bị ẩn hay vào một node
+    # trong chỉ dẫn tới tip bị ẩn. Sau khi cắt, nó bám vào node tổ tiên gần nhất còn trên cây, không biến mất.
+    #   cây rich: NODE_0000000 ─┬─ NODE_0000001 ─┬─ a
+    #                           │                └─ b
+    #                           └─ c
+    a, b, c = dated_sample(session), dated_sample(session), dated_sample(session)
+    build = make_build(session, make_dataset(session), [a, b, c], data_dir / "builds", data_dir, rich=True)
+    publish_build(session, build)
+    sample = submitted(session, client)
+    aligned(session, sample)
+    place(session, sample, build, parent_node="NODE_0000001", branch_node=a.internal_id)
+
+    def hung_on() -> list[tuple]:
+        listed = client.get("/api/datasets/dengue-denv1/placements").json()["items"]
+        return [(item["internalId"], item["parentNode"], item["branchNode"]) for item in listed]
+
+    a.status = "hidden"  # nhánh nó chẻ không còn; node cha còn
+    session.flush()
+    publish_build(session, build)
+    assert hung_on() == [(sample.internal_id, "NODE_0000001", None)]
+
+    b.status = "hidden"  # node cha cũng mất: lùi lên gốc
+    session.flush()
+    publish_build(session, build)
+    assert hung_on() == [(sample.internal_id, "NODE_0000000", None)]
+
+
 def test_a_sample_still_being_checked_or_rejected_cannot_be_made_public_by_unhiding(session, client, lab):
     sample = submitted(session, client)
     make_user(session, "boss@example.org", role="admin")

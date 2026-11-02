@@ -5,25 +5,30 @@ Khoá của bản ghi là accession, nên chạy lại lệnh chỉ cập nhật
 
 import csv
 import hashlib
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
 
-from sqlalchemy import literal_column
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.build.publish import ACKNOWLEDGEMENTS
 from app.config import settings
 from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
-from app.models import Sample, SampleSequence
+from app.models import Sample, SampleSequence, SampleStatus
 from app.samples.dates import parse_collection_date
 
 # Cột của file metadata được đưa vào cột riêng của bảng `sample`; các cột còn lại vào `meta`. Tên cột của nguồn theo
 # từng trường có thể khác (`[source.columns]` của mầm bệnh, ví dụ accession của ncov là `genbank_accession`).
 SOURCE_FIELDS = ("accession", "strain", "date", "country", "division", "location", "host")
 DEFAULT_COLUMNS = {field: field for field in SOURCE_FIELDS}
+# Trường của mẫu đi vào bản publish (`publish._tip_rows`): đổi một trong số này ở mẫu đang là tip thì phải publish lại.
+PUBLISHED_COLUMNS = ("display_name", "collection_date_raw", "admin_unit_code", "region_code")
+# Trạng thái và lúc công bố chỉ ghi khi chèn mới: cập nhật không được làm hiện lại mẫu admin đã ẩn (Phase 53).
+_INSERT_ONLY = ("status", "published_at")
 
 
 @dataclass
@@ -36,6 +41,8 @@ class ImportReport:
     missing_sequence: int = 0  # có metadata nhưng không có chuỗi trong file FASTA
     sequence_without_metadata: int = 0
     invalid_date: int = 0  # vẫn được nhập, nhưng không có khoảng ngày
+    # Mã các mẫu đã có mà lần nhập này đổi một trường đi vào bản publish; bên gọi xếp publish lại (Phase 53, B3).
+    changed: list[int] = field(default_factory=list)
 
 
 def read_fasta(handle: TextIO) -> Iterator[tuple[str, str]]:
@@ -124,13 +131,50 @@ def _sample_values(
         "geo_status": status.value,
         "host": value("host"),
         "meta": {column: text for column, text in row.items() if column not in columns.values() and text},
+        # Ghi rõ (Phase 53): database không còn mặc định. Chỉ dùng khi chèn mới, xem `_INSERT_ONLY`.
+        "status": SampleStatus.ACCEPTED.value,
+        "published_at": func.now(),
     }
 
 
-def _upsert(session: Session, batch: list[tuple[dict[str, Any], str]], report: ImportReport) -> None:
+def _published(values: dict[str, Any] | Any) -> tuple:
+    """Phần của một mẫu đi vào bản publish, từ dòng mới (dict) hay dòng đang có trong database."""
+    if isinstance(values, dict):
+        meta = values["meta"]
+        own = tuple(values[column] for column in PUBLISHED_COLUMNS)
+    else:
+        meta = values.meta or {}
+        own = tuple(getattr(values, column) for column in PUBLISHED_COLUMNS)
+    return own + tuple(meta.get(key) or None for key in ACKNOWLEDGEMENTS)
+
+
+def _upsert(
+    session: Session,
+    batch: list[tuple[dict[str, Any], str]],
+    report: ImportReport,
+    before_commit: Callable[[list[int]], object] | None = None,
+) -> None:
     samples = [values for values, _ in batch]
+    before = {
+        row.accession: (row.id, _published(row))
+        for row in session.execute(
+            select(Sample.id, Sample.accession, Sample.meta, *(getattr(Sample, c) for c in PUBLISHED_COLUMNS)).where(
+                Sample.accession.in_([values["accession"] for values in samples])
+            )
+        )
+    }
+    changed_here = [
+        before[values["accession"]][0]
+        for values in samples
+        if values["accession"] in before and before[values["accession"]][1] != _published(values)
+    ]
+    report.changed.extend(changed_here)
     statement = insert(Sample).values(samples)
-    changed = {column: statement.excluded[column] for column in samples[0] if column != "accession"}
+    changed = {
+        column: statement.excluded[column]
+        for column in samples[0]
+        if column != "accession" and column not in _INSERT_ONLY
+    }
     result = session.execute(
         statement.on_conflict_do_update(index_elements=[Sample.accession], set_=changed).returning(
             Sample.id,
@@ -163,6 +207,8 @@ def _upsert(session: Session, batch: list[tuple[dict[str, Any], str]], report: I
             where=SampleSequence.sha256 != statement.excluded.sha256,
         )
     )
+    if before_commit is not None and changed_here:
+        before_commit(changed_here)  # cùng commit với thay đổi: không thể có cái này mà thiếu cái kia
     session.commit()
 
 
@@ -186,11 +232,13 @@ def import_genbank(
     batch_size: int = 500,
     columns: dict[str, str] | None = None,
     sequence_id: str = "accession",
+    before_commit: Callable[[list[int]], object] | None = None,
 ) -> ImportReport:
     """Nhập hoặc cập nhật mẫu; ghi theo từng lô và commit sau mỗi lô.
 
     `columns`: cột của nguồn theo trường (mặc định cùng tên); `sequence_id`: trường mà tiêu đề FASTA mang
-    (`accession` với dengue và sởi, `strain` với ncov).
+    (`accession` với dengue và sởi, `strain` với ncov). `before_commit`: gọi với mã các mẫu đã có mà lô này đổi
+    một trường đi vào bản publish, ngay trước commit của lô (job nạp xếp publish lại ở đó).
     """
     columns = DEFAULT_COLUMNS | (columns or {})
     report = ImportReport()
@@ -208,7 +256,7 @@ def import_genbank(
                     yield _sample_values(accession, row, pathogen, resolver, report, columns), sequence
 
     for batch in _batches(matched(), batch_size):
-        _upsert(session, batch, report)
+        _upsert(session, batch, report, before_commit)
 
     report.missing_sequence = len(records)
     return report

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, func, make_url, text
 from sqlalchemy.orm import Session
 
 from app.build.publish import store_tree
@@ -49,6 +49,9 @@ def add_sample(session: Session, **fields: Any) -> Sample:
         "accession": f"T{number:07d}",
         "country": "Vietnam",
         "geo_status": "missing",
+        # Phase 53: hai cột này không còn mặc định trong database; mẫu thử mặc định là mẫu công khai.
+        "status": "accepted",
+        "published_at": func.now(),
     }
     sample = Sample(**(defaults | fields))
     session.add(sample)

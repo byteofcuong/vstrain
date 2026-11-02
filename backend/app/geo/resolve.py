@@ -35,6 +35,7 @@ class _Unit:
     level: str
     parent_code: str | None
     successor_code: str | None
+    valid_from: dt.date | None
     valid_to: dt.date | None
 
 
@@ -51,7 +52,9 @@ class PlaceResolver:
 
     def __init__(self, units: Iterable[AdminUnit], aliases: Iterable[PlaceAlias]) -> None:
         self._units = {
-            unit.code: _Unit(unit.code, unit.level, unit.parent_code, unit.successor_code, unit.valid_to)
+            unit.code: _Unit(
+                unit.code, unit.level, unit.parent_code, unit.successor_code, unit.valid_from, unit.valid_to
+            )
             for unit in units
         }
         self._unit_of_key = {alias.key: alias.unit_code for alias in aliases}
@@ -90,12 +93,21 @@ class PlaceResolver:
         """Đi theo đơn vị kế thừa cho tới khi đơn vị còn hiệu lực vào ngày muộn nhất mẫu có thể được lấy.
 
         Không biết ngày thì coi như có thể sau mọi mốc: đơn vị kế thừa rộng hơn nên chắc chắn chứa nơi lấy mẫu,
-        còn đơn vị cũ thì chỉ đúng nếu mẫu được lấy trước ngày nó hết hiệu lực.
+        còn đơn vị cũ thì chỉ đúng nếu mẫu được lấy trước ngày nó hết hiệu lực. Biết ngày mà ngày đó chưa tới lúc đơn
+        vị kế thừa bắt đầu hiệu lực (khoảng trống giữa hai mốc) thì giữ đơn vị cũ (Phase 53). Vòng kế thừa trong dữ
+        liệu thì dừng ở đơn vị đã gặp.
         """
+        seen = {unit.code}
         while (
             unit.valid_to is not None
             and unit.successor_code is not None
             and (date_max is None or date_max > unit.valid_to)
         ):
-            unit = self._units[unit.successor_code]
+            successor = self._units[unit.successor_code]
+            if successor.code in seen:
+                break
+            if date_max is not None and successor.valid_from is not None and date_max < successor.valid_from:
+                break
+            seen.add(successor.code)
+            unit = successor
         return unit

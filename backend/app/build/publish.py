@@ -28,10 +28,13 @@ from app.build.columnar import (
     mutation_table,
     tree_arrays,
 )
-from app.build.deep_json import load_json
+from app.build.deep_json import dump_json, load_json
+from app.build.tree_prune import prune_tips, tip_names, trim_scales
 from app.config import settings
+from app.jobs import queue
 from app.models import AdminUnit, Build, BuildSample, DatasetDef, Sample
 from app.pathogens.registry import PATHOGENS
+from app.samples.queries import is_public, lock_for_publish
 
 FORMAT_VERSION = 2
 # Thư mục tạm cũ hơn mức này chắc chắn không còn job nào đang ghi: một lần publish mất chưa tới một giây.
@@ -157,9 +160,28 @@ def _meta(
     }
 
 
-def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) -> dict[str, bytes]:
+def _withheld_tips(session: Session, build: Build) -> set[str]:
+    """Mẫu của build không còn công khai lúc này: đọc lại mỗi lần publish, vì workflow chạy hàng chục phút sau lúc
+    chọn mẫu. Tip không phải mẫu của build không nằm ở đây: nó vẫn là lỗi (`_tip_rows`), không bị cắt lặng lẽ."""
+    return set(
+        session.scalars(
+            select(Sample.internal_id)
+            .join(BuildSample, BuildSample.sample_id == Sample.id)
+            .where(BuildSample.build_id == build.id, ~is_public())
+        )
+    )
+
+
+def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) -> tuple[dict[str, bytes], list[str]]:
+    """Mọi file của bản publish, và mã các mẫu đã bị cắt khỏi cây vì không còn công khai."""
     auspice_bytes = (folder / "auspice.json").read_bytes()
     auspice = load_json(auspice_bytes)  # cây có thể sâu hơn giới hạn của `json.loads`
+    # Mẫu bị ẩn hay chưa công bố ra khỏi cây trước mọi file khác (Phase 53); cây gốc của build giữ nguyên. Không cắt
+    # gì thì `auspice.json` của bản publish vẫn đúng từng byte của workflow.
+    withheld = prune_tips(auspice, tip_names(auspice) - _withheld_tips(session, build))
+    if withheld:
+        trim_scales(auspice)
+        auspice_bytes = dump_json(auspice)
     root_sequence = _optional_json(folder / ROOT_SEQUENCE_SOURCE)
     if root_sequence is not None:
         auspice["root_sequence"] = root_sequence
@@ -249,7 +271,27 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
     # Hash tính trên manifest chưa có hash; manifest liệt kê hash của mọi file khác, nên nó đại diện cho tất cả.
     manifest["contentHash"] = hashlib.sha256(_dump(manifest)).hexdigest()
     files["manifest.json"] = _dump(manifest)
-    return files
+    return files, withheld
+
+
+def _purge_withheld(root: Path, dataset: DatasetDef, keep: str, withheld: list[str]) -> list[str]:
+    """Xoá ngay mọi bản publish khác của dataset còn chứa một mẫu bị giữ lại; trả về các thư mục đã xoá.
+
+    Bản bị thay thế thường được giữ ít nhất một ngày (`build/prune.py`) để trình duyệt đang tải nó không hỏng giữa
+    chừng; với một mẫu bị ẩn hay rút thì quyền riêng tư đi trước (review P53, phát hiện 3). Chỉ xét thư mục thật dạng
+    `b<id>/p-<hash>` của chính dataset; mẫu được nhận ra qua tên của nó trong `tree.json`.
+    """
+    needles = [f'"{name}"'.encode() for name in withheld]
+    removed = []
+    for publication in sorted((root / dataset.slug).glob("b*/p-*")):
+        relative = publication.relative_to(root).as_posix()
+        if relative == keep or publication.is_symlink() or not publication.is_dir():
+            continue
+        tree = publication / "tree.json"
+        if tree.is_file() and any(needle in tree.read_bytes() for needle in needles):
+            shutil.rmtree(publication)
+            removed.append(relative)
+    return removed
 
 
 def _remove_stale_temporaries(parent: Path) -> None:
@@ -281,16 +323,22 @@ def _write_folder(final: Path, files: dict[str, bytes]) -> None:
         shutil.rmtree(temporary, ignore_errors=True)
 
 
-def publish_build(session: Session, build: Build, root: Path | None = None) -> str:
+def publish_build(session: Session, build: Build, root: Path | None = None, *, queue_placement: bool = False) -> str:
     """Publish (hoặc publish lại) một build; trả về thư mục publish, tương đối so với thư mục gốc.
 
     Build trở thành bản hiện hành của dataset, trừ khi dataset đã có một build mới hơn đang hiện hành.
+    `queue_placement`: build vừa dựng; nếu nó thành bản hiện hành thì việc gắn lại các mẫu nộp lên cây mới được xếp
+    trong cùng commit với việc đổi bản hiện hành, nên không thể có cái này mà thiếu cái kia (Phase 53, B6).
     """
     root = root or builds_root()
+    # Giữ tới commit: một mẫu bị ẩn trong lúc này chờ publish xong, rồi thấy build này là bản hiện hành và xếp publish
+    # lại; ẩn xong trước thì publish này thấy nó (`_withheld_tips`).
+    lock_for_publish(session)
     dataset = session.get(DatasetDef, build.dataset_id)
     folder = build_folder(dataset, build)
-    files = _files(session, dataset, build, root / folder)
-    content_hash = json.loads(files["manifest.json"])["contentHash"]
+    files, withheld = _files(session, dataset, build, root / folder)
+    manifest = json.loads(files["manifest.json"])
+    content_hash = manifest["contentHash"]
     path = f"{folder}/p-{content_hash[:12]}"
     _write_folder(root / path, files)
 
@@ -307,8 +355,14 @@ def publish_build(session: Session, build: Build, root: Path | None = None) -> s
             .values(is_current=False)
         )
         build.is_current = True
+        if queue_placement:
+            queue.enqueue(session, "place_pending", {"dataset": dataset.slug}, priority=queue.INTERACTIVE)
     build.path = path
     build.content_hash = content_hash
+    # Số tip của bản đang phát, sau khi cắt mẫu không còn công khai (review P53, phát hiện 7).
+    build.sample_count = manifest["counts"]["tips"]
     build.published_at = func.now()
     session.commit()
+    if withheld:
+        _purge_withheld(root, dataset, path, withheld)
     return path

@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from app.build.deep_json import load_json
+from app.build.deep_json import dump_json, load_json
 
 
 def nested_tree(depth: int) -> str:
@@ -64,3 +64,22 @@ def test_random_documents_read_back_the_same(seed):
 def test_broken_json_is_refused_like_the_standard_parser_would(text):
     with pytest.raises(ValueError):
         load_json(text, force_iterative=True)
+
+
+# --- Ghi (Phase 53: bản publish ghi lại cây đã cắt tip) ---
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_writing_gives_the_bytes_of_the_compact_standard_writer(seed):
+    document = random_document(random.Random(seed))
+    expected = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    assert dump_json(document) == expected
+    assert dump_json(document, force_iterative=True) == expected
+
+
+@pytest.mark.parametrize("depth", [2_000, 50_000])
+def test_a_tree_deeper_than_the_standard_writer_can_follow_is_written(depth):
+    text = nested_tree(depth)
+
+    assert dump_json(load_json(text)).decode("utf-8") == text

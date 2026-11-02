@@ -23,6 +23,7 @@ from app.build.publish import (
     store_tree,
 )
 from app.build.selection import NotBuildable, require_buildable
+from app.build.tree_prune import tip_names
 from app.build.workflow import (
     WORKFLOW_TIMEOUT,
     prepare_workflow,
@@ -49,20 +50,6 @@ def _workflow_env() -> dict[str, str]:
 
 
 DROPPED_FROM = "dropped_from"  # khoá trong `sample.meta`: các dataset mà lần dựng gần nhất không giữ mẫu nộp này
-
-
-def tip_names(auspice: dict[str, Any]) -> set[str]:
-    """Tên các tip của một cây Auspice v2. Duyệt bằng ngăn xếp: cây thật có thể sâu hàng nghìn tầng."""
-    names: set[str] = set()
-    pending = [auspice["tree"]]
-    while pending:
-        node = pending.pop()
-        children = node.get("children")
-        if children:
-            pending.extend(children)
-        else:
-            names.add(node["name"])
-    return names
 
 
 def _note_submitted(session, slug: str, members: dict[str, int], tips: set[str]) -> list[str]:
@@ -168,7 +155,7 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
         versions = tools.tool_versions(context.work_dir)
         (stored.parent / VERSIONS_SOURCE).write_text(json.dumps(versions), encoding="utf-8")
         (stored.parent / WORKFLOW_SOURCE).write_text(json.dumps({"commit": pathogen.workflow.commit}), encoding="utf-8")
-        path = publish_build(session, build)
+        path = publish_build(session, build, queue_placement=True)
         step.metrics.update({"tips": len(tips), "dropped": len(dropped)})
 
     return {

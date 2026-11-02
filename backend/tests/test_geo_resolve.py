@@ -1,9 +1,12 @@
 import csv
 import datetime as dt
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
 from app.geo.seed import OLD_SET, seed_geo, unit_code
 
@@ -153,3 +156,67 @@ def test_at_least_95_percent_of_331_province_spellings_resolve_to_the_right_prov
 
     assert len(rows) == 331
     assert len(wrong) <= 0.05 * len(rows), wrong
+
+
+# --- Đơn vị kế thừa có ngày bắt đầu hiệu lực riêng (Phase 53, B8) ---
+
+
+def unit(code, *, successor=None, valid_from=None, valid_to=None, parent="vnr:x"):
+    return SimpleNamespace(
+        code=code,
+        level="province",
+        parent_code=parent,
+        successor_code=successor,
+        valid_from=valid_from,
+        valid_to=valid_to,
+    )
+
+
+def alias(key, code):
+    return SimpleNamespace(key=key, unit_code=code)
+
+
+def test_a_sample_collected_between_the_end_of_a_unit_and_the_start_of_its_successor_keeps_the_old_unit():
+    # Đơn vị cũ hết hiệu lực 30/6, đơn vị kế thừa mới có từ 1/9: mẫu lấy giữa hai ngày đó không thuộc đơn vị mới.
+    resolver = PlaceResolver(
+        [
+            unit("a", successor="b", valid_to=dt.date(2025, 6, 30)),
+            unit("b", valid_from=dt.date(2025, 9, 1)),
+            SimpleNamespace(
+                code="vnr:x", level="region", parent_code=None, successor_code=None, valid_from=None, valid_to=None
+            ),
+        ],
+        [alias(place_key("Tinh A"), "a")],
+    )
+
+    def assigned(day):
+        return resolver.resolve(division="Tinh A", date_min=day, date_max=day).unit_code
+
+    assert assigned(dt.date(2025, 6, 30)) == "a"
+    assert assigned(dt.date(2025, 7, 15)) == "a"
+    assert assigned(dt.date(2025, 9, 1)) == "b"
+    assert resolver.resolve(division="Tinh A").unit_code == "b"  # không biết ngày: như trước, đơn vị rộng hơn
+
+
+def test_a_loop_of_successors_ends_instead_of_running_forever():
+    resolver = PlaceResolver(
+        [
+            # a → b → c → b: vòng không đi qua đơn vị bắt đầu.
+            unit("a", successor="b", valid_to=dt.date(2020, 1, 1)),
+            unit("b", successor="c", valid_to=dt.date(2020, 1, 1)),
+            unit("c", successor="b", valid_to=dt.date(2020, 1, 1)),
+            SimpleNamespace(
+                code="vnr:x", level="region", parent_code=None, successor_code=None, valid_from=None, valid_to=None
+            ),
+        ],
+        [alias(place_key("Tinh A"), "a")],
+    )
+
+    # Chạy trong một luồng phụ có hạn giờ: vòng lặp vô hạn thì test hỏng thay vì treo cả bộ test.
+    answer: list = []
+    worker = threading.Thread(target=lambda: answer.append(resolver.resolve(division="Tinh A")), daemon=True)
+    worker.start()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert answer[0].unit_code in {"b", "c"}

@@ -89,9 +89,9 @@ export function createUnresolvedSample() {
   const place = { tag, accession: `E2E${tag.toUpperCase()}`, text: `Xóm Thử ${tag}`, key: `xomthu${tag}` };
   place.internalId = sql(
     `INSERT INTO sample (display_name, pathogen, source, accession, country, division_raw, geo_status,
-                         collection_date_raw, date_min, date_max)
+                         collection_date_raw, date_min, date_max, status, published_at)
      VALUES ('e2e/${tag}', 'dengue', 'genbank', '${place.accession}', 'Vietnam', '${place.text}', 'unresolved',
-             '2019-03-15', DATE '2019-03-15', DATE '2019-03-15')
+             '2019-03-15', DATE '2019-03-15', DATE '2019-03-15', 'accepted', now())
      RETURNING internal_id`,
   ).split("\n")[0];
   return place;

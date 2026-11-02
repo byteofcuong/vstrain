@@ -13,7 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
-from sqlalchemy import false, func, null, or_, select
+from sqlalchemy import false, func, null, select
 from sqlalchemy.orm import Session
 
 from app.accounts.service import record
@@ -39,7 +39,7 @@ from app.models import (
 )
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
-from app.samples.queries import PUBLIC
+from app.samples.queries import public_or
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
@@ -194,16 +194,16 @@ def _province_named(
 def identical_samples(session: Session, user: AppUser, sha256: str) -> tuple[list[dict[str, Any]], int]:
     """Các mẫu có đúng chuỗi này mà `user` được phép biết, của chính mình trước rồi mới nhất trước; kèm tổng số.
 
-    Được phép biết: mẫu do chính `user` nộp (mọi tình trạng) và mẫu công khai (`PUBLIC`). Mẫu chưa công khai của
+    Được phép biết: mẫu do chính `user` nộp (mọi tình trạng) và mẫu công khai (`public_or`). Mẫu chưa công khai của
     người khác, kể cả mẫu đạt kiểm tra mà phòng đó chưa công bố, không bao giờ được tính: nói rằng nó giống hệt là để
     lộ rằng nó tồn tại.
     """
     mine = func.coalesce(Submission.submitter_id == user.id, false())
     found = (
-        select(Sample, mine.label("mine"))
+        public_or(mine, Sample, mine.label("mine"))
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .outerjoin(Submission, Submission.sample_id == Sample.id)
-        .where(SampleSequence.sha256 == sha256, or_(mine, PUBLIC))
+        .where(SampleSequence.sha256 == sha256)
     )
     total = session.scalar(select(func.count()).select_from(found.subquery())) or 0
     rows = session.execute(found.order_by(mine.desc(), Sample.id.desc()).limit(MAX_IDENTICAL_NAMED)).all()

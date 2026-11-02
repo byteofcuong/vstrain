@@ -90,6 +90,119 @@ def ids(samples: list[Sample]) -> list[str]:
     return [sample.internal_id for sample in samples]
 
 
+def test_a_sample_hidden_or_unpublished_after_the_build_chose_it_is_in_no_published_file(session, build, samples, root):
+    # Phase 53 (B1): workflow chạy 9–90 phút; mẫu bị admin ẩn hay chưa công bố trong lúc đó không được lộ ra.
+    samples[0].status = "hidden"
+    samples[1].published_at = None
+    session.flush()
+
+    folder = root / publish_build(session, build, root)
+
+    gone = [samples[0].internal_id, samples[0].accession, "Hà_Nội/01/2024", samples[1].internal_id]
+    leaks = {
+        path.name: found
+        for path in folder.iterdir()
+        if (found := [word for word in gone if word in path.read_text(encoding="utf-8")])
+    }
+    assert leaks == {}
+    assert read(folder, "manifest.json")["counts"]["tips"] == 1
+    assert read(folder, "tips.json")["displayName"] == ["thai"]
+    # Số mẫu mà API báo cho build là số tip của bản đang phát (review P53, phát hiện 7).
+    assert session.get(Build, build.id).sample_count == 1
+    published = read(folder, "auspice.json")["tree"]
+    assert [child["name"] for child in published["children"]] == [samples[2].internal_id]
+
+
+def test_older_publications_that_still_hold_a_withheld_sample_are_removed_at_once(
+    session, dataset, samples, build, root, tmp_path
+):
+    # Review P53, phát hiện 3: bản publish cũ vẫn được phát ở URL cũ tới lần dọn kế tiếp (ít nhất một ngày); với một
+    # mẫu bị ẩn vì quyền riêng tư thì phải gỡ ngay. Bản không chứa mẫu đó thì giữ, như mọi bản bị thay thế khác.
+    without = make_build(session, dataset, samples[1:], root, tmp_path)
+    clean = root / publish_build(session, without, root)
+    old = root / publish_build(session, build, root)
+    samples[0].status = "hidden"
+    session.flush()
+
+    new = root / publish_build(session, build, root)
+
+    assert (new.is_dir(), old.exists(), clean.is_dir()) == (True, False, True)
+    assert not [path for path in root.rglob("tree.json") if samples[0].internal_id in path.read_text(encoding="utf-8")]
+
+
+def test_a_colour_kept_only_for_a_withheld_sample_leaves_the_publication_too(session, build, samples, root):
+    # Review P53, phát hiện 5: workflow dựng thang màu từ đúng các giá trị có trong dữ liệu, nên một giá trị mà chỉ mẫu
+    # bị giữ lại có (ở đây "Thailand" của tip thứ ba) vẫn nằm trong thang màu nếu không lọc.
+    samples[2].status = "hidden"
+    session.flush()
+
+    folder = root / publish_build(session, build, root)
+
+    published = read(folder, "auspice.json")["meta"]["colorings"]
+    scale = next(coloring["scale"] for coloring in published if coloring["key"] == "country")
+    assert [value for value, _ in scale] == ["Vietnam"]
+    assert set(read(folder, "col.country.json")["colors"]) == {"Vietnam"}
+
+
+def test_a_sample_shown_again_comes_back_because_the_stored_tree_was_never_cut(session, build, samples, root):
+    samples[0].status = "hidden"
+    session.flush()
+    publish_build(session, build, root)
+    samples[0].status = "accepted"
+    session.flush()
+
+    folder = root / publish_build(session, build, root)
+
+    assert read(folder, "manifest.json")["counts"]["tips"] == 3
+    stored = root / f"dengue-denv1/b{build.id:06d}" / "auspice.json"
+    assert (folder / "auspice.json").read_bytes() == stored.read_bytes()
+
+
+def test_a_build_whose_every_tip_is_hidden_is_not_published(session, build, samples, root):
+    for sample in samples:
+        sample.status = "hidden"
+    session.flush()
+
+    with pytest.raises(ValueError, match="no tip"):
+        publish_build(session, build, root)
+    assert session.get(Build, build.id).path is None
+
+
+def jobs_seen_at_commit(session, monkeypatch) -> list[list[tuple]]:
+    """Job đang chờ, đọc ngay trước mỗi lần commit của session."""
+    seen: list[list[tuple]] = []
+    real_commit = session.commit
+
+    def commit():
+        seen.append([tuple(row) for row in session.execute(select(Job.kind, Job.params).where(Job.status == "queued"))])
+        real_commit()
+
+    monkeypatch.setattr(session, "commit", commit)
+    return seen
+
+
+def test_a_build_that_becomes_current_queues_its_placements_in_the_same_commit(session, build, root, monkeypatch):
+    # Phase 53 (B6): xếp sau commit thì worker chết giữa hai bước làm mất tip tạm của build mới.
+    seen = jobs_seen_at_commit(session, monkeypatch)
+
+    publish_build(session, build, root, queue_placement=True)
+
+    assert seen == [[("place_pending", {"dataset": "dengue-denv1"})]]
+
+
+def test_publishing_again_or_publishing_an_older_build_queues_no_placement(
+    session, dataset, samples, build, root, tmp_path, monkeypatch
+):
+    newer = make_build(session, dataset, samples, root, tmp_path)
+    publish_build(session, newer, root)
+    seen = jobs_seen_at_commit(session, monkeypatch)
+
+    publish_build(session, build, root, queue_placement=True)  # cũ hơn bản hiện hành: không thành bản hiện hành
+    publish_build(session, newer, root)  # publish lại (sửa địa danh, ẩn mẫu): cây không đổi
+
+    assert seen == [[], []]
+
+
 def test_a_publication_holds_the_tree_the_tips_the_metadata_and_one_file_per_column(session, build, samples, root):
     folder = root / publish_build(session, build, root)
 

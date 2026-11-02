@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from app.pathogens import get_pathogen
-from app.samples.prefilter import prefilter
+from app.samples.prefilter import listed_accessions, prefilter
 
 COLUMNS = ["strain", "genbank_accession", "date", "region", "country", "division", "location", "host", "length"]
 ROWS = [
@@ -57,3 +57,32 @@ def test_the_home_country_the_context_set_and_the_root_are_kept_and_nothing_else
     names = [line[1:] for line in result["sequences"].read_text(encoding="utf-8").splitlines() if line.startswith(">")]
     assert sorted(names) == sorted(kept)
     assert steps == ["prefilter_home", "prefilter_context_names", "prefilter_context", "prefilter_sequences"]
+
+
+@pytest.mark.tools
+def test_the_full_source_is_asked_which_known_context_records_it_still_lists(tmp_path):
+    # Phase 53 (B10): mẫu bối cảnh không nằm trong tập bối cảnh lần này chưa chắc đã bị rút; chỉ bản đầy đủ biết.
+    lines = ["\t".join(COLUMNS)]
+    for strain, accession, country in ROWS:
+        lines.append("\t".join([strain, accession, "2021-07-03", "Asia", country, country, "", "Human", "29000"]))
+    (tmp_path / "metadata.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    compress(tmp_path / "metadata.tsv", "zstd")
+    steps: list[str] = []
+
+    def run(name, argv):
+        steps.append(name)
+        subprocess.run([str(part) for part in argv], check=True, capture_output=True)  # noqa: S603 - chỉ trong test
+
+    found = listed_accessions(
+        run, tmp_path, tmp_path / "metadata.tsv.zst", "genbank_accession", ["OK000003", "OK000004", "OK999999"]
+    )
+
+    assert found == {"OK000003", "OK000004"}
+    assert steps == ["withdrawal_context"]
+
+
+def test_asking_about_no_record_reads_nothing(tmp_path):
+    def run(name, argv):
+        raise AssertionError("nothing to ask")
+
+    assert listed_accessions(run, tmp_path, tmp_path / "metadata.tsv.zst", "genbank_accession", []) == set()

@@ -376,12 +376,12 @@ Tới P37, mẫu nộp đạt kiểm tra là công khai ngay: ai mở cây cũng
 
 - **Dữ liệu:** cột mới `sample.published_at` (`timestamptz`, có thể rỗng), migration `0016`. Rỗng là chưa công bố. Mặc định của cột là `now()`, nên mọi dòng đã có (GenBank và mẫu nộp trước P38) và mọi bản ghi GenBank nạp sau vẫn công khai mà không phải sửa bộ nạp. Chỉ luồng nộp ghi rỗng.
 - **Vì sao không thêm giá trị `status`:** `status` là kết quả kiểm tra (`received`, `accepted`, `rejected`) cộng lệnh ẩn của admin (`hidden`). "Chưa công bố" trực giao với cả hai: mẫu chưa công bố vẫn `accepted`, vẫn bị admin ẩn được, vẫn sửa được. Thêm một trạng thái thì phép gắn tạm, việc ẩn, việc sửa và `stage` đều phải rẽ nhánh; thêm cột thì chúng giữ nguyên `== accepted`, chỉ các chỗ **công khai** thêm một điều kiện.
-- **Một điều kiện công khai duy nhất** `PUBLIC = status = 'accepted' AND published_at IS NOT NULL` (`app/samples/queries.py`), dùng ở mọi chỗ người khác có thể thấy mẫu:
+- **Một điều kiện công khai duy nhất** `status = 'accepted' AND published_at IS NOT NULL` (`app/samples/queries.py`), dùng ở mọi chỗ người khác có thể thấy mẫu. Từ Phase 53 nó là `is_public()`, và mọi đường đọc công khai đi qua `public_sample()` hay `public_or()`, có test đọc mã chặn truy vấn thô (`specs/SPEC-rieng-tu.md`):
   - `GET /api/samples`, `GET /api/samples/{id}`;
   - `GET /api/datasets/{slug}/placements` (phạm vi `public`);
   - FASTA (`POST /api/datasets/{slug}/sequences`);
   - chọn mẫu cho build (`_eligible`): mẫu chưa công bố không bao giờ vào cây, nên không bao giờ vào file publish;
-  - luật chuỗi giống hệt: người nộp được biết mẫu của mình (mọi tình trạng) và mẫu `PUBLIC`.
+  - luật chuỗi giống hệt: người nộp được biết mẫu của mình (mọi tình trạng) và mẫu công khai.
 - **Không đổi:** kiểm tra và gắn tạm (`ingest_sample`, `place_sample`, `place_pending`) vẫn chạy cho mẫu chưa công bố, và mẫu đó vẫn chiếm chỗ trong trần `max_placements_per_build`; ẩn và bỏ ẩn vẫn theo `status`; sửa mẫu vẫn chỉ cần `accepted`.
 - **Nộp:** `POST /api/submissions` và `POST /api/submissions/batch` nhận thêm `publish` (mặc định `false`). Với lô, một cờ cho cả lô (một lần tải lên là một quyết định; file TSV không đổi). Nhật ký `sample_submitted` ghi `publish`.
 - **Công bố:** `POST /api/submissions/{internal_id}/publish` → 204, ghi `published_at = now()` và nhật ký `sample_published` (`by`: `submitter` hay `admin`). Chỉ người đã nộp mẫu hoặc admin; người nộp khác nhận 404 như mẫu không tồn tại. Mẫu đã công bố nhận 409 `ALREADY_PUBLISHED`; mẫu `rejected` hoặc đang chờ kiểm tra nhận 409 `INVALID_STATE`. Mẫu chưa công bố đã có chỗ gắn thì tip tạm công khai ngay, và mẫu vào lần dựng cây kế tiếp. Lịch dựng lại cây thấy tập mẫu đổi qua `inputs_hash` như mọi mẫu mới.

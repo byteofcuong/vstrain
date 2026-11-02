@@ -3,7 +3,6 @@
 from typing import Any
 
 from app.build.pipeline import build_dataset, republish_build
-from app.jobs import queue
 from app.jobs.steps import Handler, JobContext
 from app.jobs.tools import VERSION_COMMANDS
 from app.samples.source import ingest_genbank
@@ -21,19 +20,10 @@ def tool_versions(context: JobContext) -> dict[str, Any]:
     return versions
 
 
-def build_then_place(context: JobContext) -> dict[str, Any]:
-    """Dựng cây, rồi xếp việc gắn các mẫu đã nộp mà build mới chưa có vào cây của nó.
-
-    Chỗ gắn tạm chỉ có nghĩa với cây của đúng một build, nên mỗi build mới phải gắn lại.
-    """
-    result = build_dataset(context)
-    queue.enqueue(context.session, "place_pending", {"dataset": context.params["dataset"]}, priority=queue.INTERACTIVE)
-    context.session.commit()
-    return result
-
-
 HANDLERS: dict[str, Handler] = {
-    "build_dataset": build_then_place,
+    # Dựng cây; việc gắn lại các mẫu nộp lên cây mới được xếp trong cùng commit với lúc build thành bản hiện hành
+    # (`publish_build(..., queue_placement=True)`): chỗ gắn tạm chỉ có nghĩa với cây của đúng một build.
+    "build_dataset": build_dataset,
     "ingest_genbank": ingest_genbank,
     "ingest_sample": ingest_sample,
     "place_pending": place_pending,

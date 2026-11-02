@@ -120,10 +120,12 @@ class Sample(Base):
     source: Mapped[str] = mapped_column(String(20))  # 'genbank' | 'submission'
     # Chỉ mẫu 'accepted' là công khai và được vào build. Mẫu nộp bắt đầu ở 'received', rồi thành 'accepted' hoặc
     # 'rejected' sau bước kiểm tra chất lượng; admin đổi được giữa 'accepted' và 'hidden'.
-    status: Mapped[str] = mapped_column(String(20), server_default=SampleStatus.ACCEPTED.value)
+    # Không có mặc định (Phase 53): mọi đường ghi phải nói rõ; một câu INSERT quên cột này thì hỏng.
+    status: Mapped[str] = mapped_column(String(20))
     # Lúc mẫu được công bố; rỗng là chưa công bố (Phase 38): chỉ người nộp và admin thấy nó, và nó không vào build.
-    # Mặc định của database là lúc ghi, nên bản ghi GenBank luôn công khai; chỉ luồng nộp ghi rỗng.
-    published_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Không có mặc định (Phase 53): một đường ghi quên cột này thì mẫu chưa công bố, tức hỏng về phía an toàn. Bộ nhập
+    # GenBank ghi lúc chèn; luồng nộp ghi theo lựa chọn của người nộp.
+    published_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     accession: Mapped[str | None] = mapped_column(String(40), unique=True)
 
     collection_date_raw: Mapped[str | None] = mapped_column(String(40))

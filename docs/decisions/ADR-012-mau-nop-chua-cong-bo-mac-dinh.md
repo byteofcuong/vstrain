@@ -14,7 +14,7 @@ Tới Phase 37, mẫu nộp đạt kiểm tra là công khai ngay: ai mở cây 
 ## Decision
 1. **Mẫu nộp mặc định chưa công bố.** Form có lựa chọn "Công bố ngay khi đạt kiểm tra", không chọn sẵn. Người nộp hoặc admin công bố sau bằng một nút; không có lịch tự công bố. Người dùng chốt ba điều này ngày 2026-10-27.
 2. **Biểu diễn bằng cột `sample.published_at`** (rỗng là chưa công bố), không bằng một giá trị `status` mới. "Chưa công bố" trực giao với kết quả kiểm tra và với lệnh ẩn: mẫu chưa công bố vẫn được kiểm tra, vẫn được gắn tạm, vẫn bị ẩn được, vẫn sửa được. Giữ `status` cho hai nghĩa cũ thì việc gắn tạm, ẩn, sửa không đổi; chỉ các chỗ công khai thêm một điều kiện. Cột có mặc định `now()`, nên bản ghi GenBank và mẫu có trước luôn công khai.
-3. **Một điều kiện công khai duy nhất** (`PUBLIC` ở `app/samples/queries.py`), dùng ở mọi chỗ người khác có thể thấy một mẫu.
+3. **Một điều kiện công khai duy nhất** (ở `app/samples/queries.py`; từ Phase 53 là `is_public()`, `public_sample()`, `public_or()`), dùng ở mọi chỗ người khác có thể thấy một mẫu.
 4. **Mẫu chưa công bố vẫn được gắn tạm**, và người nộp (đã đăng nhập) cùng admin thấy tip của nó qua `GET /api/datasets/{slug}/placements?scope=mine`. Giá trị chính của việc nộp (biết ngay mẫu rơi vào đâu trên cây) vẫn còn khi chưa công bố.
 5. **Không rút công bố.** Mẫu đã vào một build nằm trong file bất biến của build đó tới lần dựng kế tiếp (ADR-009), và người khác có thể đã tải file về. Hệ thống không hứa được việc rút lại nên không đưa ra; admin vẫn ẩn được mẫu khi khẩn cấp.
 

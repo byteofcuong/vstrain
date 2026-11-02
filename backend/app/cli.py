@@ -43,8 +43,16 @@ def init_db(args: argparse.Namespace) -> None:
 
 def run_import_genbank(args: argparse.Namespace) -> None:
     with SessionLocal() as session:
-        report = import_genbank(session, args.metadata, args.sequences, pathogen=args.pathogen)
-    json.dump(dataclasses.asdict(report), sys.stdout, ensure_ascii=False, indent=2)
+        # Như job nạp: đổi tên hay địa danh của một tip thì xếp publish lại cây có nó, cùng commit (Phase 53).
+        report = import_genbank(
+            session,
+            args.metadata,
+            args.sequences,
+            pathogen=args.pathogen,
+            before_commit=lambda changed: schedule.queue_republish(session, changed),
+        )
+    summary = dataclasses.asdict(report) | {"changed": len(report.changed)}
+    json.dump(summary, sys.stdout, ensure_ascii=False, indent=2)
     print()
 
 
