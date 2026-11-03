@@ -10,6 +10,7 @@ import {
   droppedReasonKey,
   identicalSamples,
   identicalSampleNote,
+  kindLabel,
   limitMessage,
   problemMessage,
   provincesOn,
@@ -151,11 +152,26 @@ describe("problemMessage and rejectionMessage", () => {
 
   it("explains each reason a sample can be rejected for", () => {
     expect(rejectionMessage("NOT_THIS_PATHOGEN")).toBe("reject_NOT_THIS_PATHOGEN");
+    expect(rejectionMessage("NOT_GENOME_OR_E")).toBe("reject_NOT_GENOME_OR_E");
+    // Mẫu bị từ chối theo ngưỡng cũ (trước Phase 54) vẫn có lời giải thích.
     expect(rejectionMessage("TOO_FEW_VALID_SITES")).toBe("reject_TOO_FEW_VALID_SITES");
     expect(rejectionMessage("SOMETHING_NEW")).toBe("reject_OTHER");
     expect(rejectionMessage(null)).toBe("reject_OTHER");
-    const keys: MessageKey[] = ["reject_NOT_THIS_PATHOGEN", "reject_TOO_FEW_VALID_SITES", "reject_OTHER"];
-    expect(new Set(keys.map((key) => translate("vi", key))).size).toBe(3);
+    const keys: MessageKey[] = [
+      "reject_NOT_THIS_PATHOGEN",
+      "reject_NOT_GENOME_OR_E",
+      "reject_TOO_FEW_VALID_SITES",
+      "reject_OTHER",
+    ];
+    expect(new Set(keys.map((key) => translate("vi", key))).size).toBe(4);
+  });
+
+  it("names the kind of an accepted sequence", () => {
+    expect(kindLabel("genome")).toEqual({ key: "kind_genome" });
+    expect(kindLabel("E")).toEqual({ key: "kind_E" });
+    expect(kindLabel("NS1")).toEqual({ key: "kind_gene", gene: "NS1" });
+    expect(translate("vi", "kind_E")).toBe("Gen E");
+    expect(translate("en", "kind_gene", { gene: "NS1" })).toBe("NS1 gene");
   });
 
   it("says why the last build left a sample out, and treats a reason it does not know as unknown", () => {

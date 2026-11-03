@@ -1,3 +1,4 @@
+import csv
 import datetime as dt
 import json
 import random
@@ -29,10 +30,9 @@ from app.models import (
     SamplePlacement,
     Submission,
 )
-from app.pathogens import get_pathogen
 from app.samples.importer import import_genbank, read_fasta
 from app.submissions import service
-from app.submissions.ingest import ingest_sample
+from app.submissions.ingest import GENE_COVERAGE_JOB, ingest_sample, queue_gene_coverage
 from app.submissions.placement import node_names, place_pending
 from tests.support import add_sample
 
@@ -42,6 +42,12 @@ HOSTILE_NAME = "Hà_Nội/01/2024; touch pwned"
 # Một genome DENV1 gần trọn vẹn của Việt Nam (lấy mẫu ngày 2012-12-19) và genome DENV2 duy nhất của bộ thử.
 VIETNAM_DENV1 = "PP269639"
 DENV2 = "PP564622"
+# Chuỗi thật cho Phase 54 (`fixtures/dengue_e_gene.*`, từ GenBank qua ingest của Nextstrain): mỗi serotype một chuỗi
+# chỉ có gen E, một chuỗi gen E phủ thiếu, một genome khuyết gen E; cột `E_coverage` là giá trị của ingest.
+with (FIXTURES / "dengue_e_gene.tsv").open(encoding="utf-8", newline="") as _handle:
+    E_GENE = list(csv.DictReader(_handle, delimiter="\t"))
+with (FIXTURES / "dengue_e_gene.fasta").open() as _handle:
+    E_GENE_SEQUENCES = dict(read_fasta(_handle))
 
 
 @pytest.fixture
@@ -114,13 +120,14 @@ def test_the_serotype_is_found_without_the_lab_naming_it(session, lab, tmp_path)
     assert result == {
         "sample": sample.internal_id,
         "lineage": "denv2",
+        "kind": "genome",
         "reject_code": None,
         "status": "accepted",
         "placed_on": [],  # chưa có dataset DENV2 nào để đặt lên
         "full": [],
     }
     assert (sample.status, alignment.lineage, alignment.status) == ("accepted", "denv2", "aligned")
-    assert alignment.valid_nt >= get_pathogen("dengue").lineages["denv2"].min_valid_nt
+    assert float(sample.meta["E_coverage"]) >= 0.9
     # Mỗi reference được thử một lần, mỗi lần là một bước có số đo.
     steps = session.scalars(select(JobStep.name).order_by(JobStep.position)).all()
     assert steps == ["nextclade-version", "align-denv1", "align-denv2", "align-denv3", "align-denv4"]
@@ -147,26 +154,64 @@ def test_a_sequence_that_is_not_dengue_is_rejected_with_the_reason(session, lab,
     assert (described["stage"], described["lineage"]) == ("rejected", None)
 
 
+def masked_outside_e(sequence: str, letters: int) -> str:
+    """Genome thật với vùng gen E (khoảng 935..2419; chuỗi nộp lệch reference vài vị trí) và phần đuôi đổi thành N,
+    còn đúng `letters` chữ A, C, G, T."""
+    masked = list(sequence[:934] + "N" * (2419 - 934) + sequence[2419:])
+    known = [index for index, base in enumerate(masked) if base in "ACGT"]
+    for index in known[letters:]:
+        masked[index] = "N"
+    return "".join(masked)
+
+
 @pytest.mark.tools
-def test_a_genome_with_too_few_readable_positions_after_alignment_is_rejected(session, lab, tmp_path):
-    # Đủ A, C, G, T để qua kiểm tra lúc nộp, nhưng một phần là đoạn lạ gắn ở đuôi: sau khi gióng theo reference,
-    # số vị trí đọc được không còn đủ để vào cây.
-    real = genome(VIETNAM_DENV1)
-    masked = sum(real.count(base) for base in "ACGT") - 9_900
-    tail = "".join(random.Random(2).choices("ACGT", k=400))
-    sequence = real[:300] + "N" * masked + real[300 + masked :] + tail
-    assert sum(sequence.count(base) for base in "ACGT") >= 10_000
+@pytest.mark.parametrize(("letters", "code"), [(4999, "NOT_GENOME_OR_E"), (5000, None)])
+def test_a_sequence_without_the_e_gene_needs_the_letters_of_a_genome(session, lab, tmp_path, letters, code):
+    # Phase 54: ngưỡng genome là `filter.min_length.genome` (5.000) của workflow, đếm A, C, G, T như `augur filter`.
+    sequence = masked_outside_e(genome(VIETNAM_DENV1), letters)
+    assert sum(sequence.count(base) for base in "ACGT") == letters
 
     sample, result = check(session, lab, tmp_path, sequence)
 
     submission = session.get(Submission, sample.id)
-    alignment = session.get(SampleAlignment, sample.id)
-    assert (result["status"], result["reject_code"]) == ("rejected", "TOO_FEW_VALID_SITES")
-    assert (alignment.lineage, alignment.status) == ("denv1", "aligned")
-    assert alignment.valid_nt < get_pathogen("dengue").lineages["denv1"].min_valid_nt
-    assert str(alignment.valid_nt) in submission.reject_message
-    # Mẫu bị từ chối không được chọn vào build dù có kết quả gióng.
-    assert sample.status == "rejected"
+    assert (result["status"], result["reject_code"], result["lineage"]) == (
+        "accepted" if code is None else "rejected",
+        code,
+        "denv1",
+    )
+    assert result["kind"] == (None if code else "genome")
+    assert float(sample.meta["E_coverage"]) < 0.1  # gen E gần như toàn N: bản dịch gần như chỉ có X
+    if code:
+        assert f"{letters} A, C, G or T" in submission.reject_message and "covered: E " in submission.reject_message
+
+
+@pytest.mark.tools
+@pytest.mark.parametrize("row", [row for row in E_GENE if row["role"] == "e"], ids=lambda row: row["serotype_genbank"])
+def test_a_sequence_of_only_the_e_gene_is_taken_for_its_serotype_with_the_coverage_of_the_ingest(
+    session, lab, tmp_path, row
+):
+    sample, result = check(session, lab, tmp_path, E_GENE_SEQUENCES[row["accession"]])
+
+    assert (result["status"], result["lineage"], result["kind"], result["reject_code"]) == (
+        "accepted",
+        row["serotype_genbank"],
+        "E",
+        None,
+    )
+    # Cùng số với cột `E_coverage` mà ingest của Nextstrain tính cho đúng bản ghi GenBank ấy.
+    assert float(sample.meta["E_coverage"]) == float(row["E_coverage"]) == 1.0
+
+
+@pytest.mark.tools
+def test_a_partial_e_gene_is_refused_and_a_genome_missing_the_e_gene_is_a_genome(session, lab, tmp_path):
+    rows = {row["role"]: row for row in E_GENE}
+    partial, refused = check(session, lab, tmp_path / "e", E_GENE_SEQUENCES[rows["e_partial"]["accession"]])
+    whole, taken = check(session, lab, tmp_path / "g", E_GENE_SEQUENCES[rows["genome_without_e"]["accession"]])
+
+    assert (refused["status"], refused["reject_code"], refused["lineage"]) == ("rejected", "NOT_GENOME_OR_E", "denv1")
+    assert float(partial.meta["E_coverage"]) == float(rows["e_partial"]["E_coverage"])
+    assert (taken["status"], taken["kind"]) == ("accepted", "genome")
+    assert float(whole.meta["E_coverage"]) == float(rows["genome_without_e"]["E_coverage"])
 
 
 @pytest.mark.tools
@@ -219,6 +264,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
     assert result == {
         "sample": sample.internal_id,
         "lineage": "denv1",
+        "kind": "genome",
         "reject_code": None,
         "status": "accepted",
         "placed_on": ["dengue-denv1"],
@@ -359,3 +405,161 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "in_tree",
         [{"dataset": "dengue-denv1", "title": "DENV1 Việt Nam"}],
     )
+
+
+@pytest.mark.tools
+def test_a_sequence_of_only_the_e_gene_becomes_a_provisional_tip_of_the_e_tree_of_its_serotype(
+    session, client, lab, tmp_path, monkeypatch
+):
+    # Phase 54, E7: cây gen E thật dựng bằng workflow; mẫu được gắn bằng reference gen E, theo toạ độ của gen.
+    monkeypatch.setattr(settings, "tool_threads", 2)
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    import_genbank(session, FIXTURES / "dengue_small.tsv", FIXTURES / "dengue_small.fasta")
+    whole = genome(VIETNAM_DENV1)
+    session.execute(delete(Sample).where(Sample.accession == VIETNAM_DENV1))
+    e_tree = DatasetDef(
+        slug="dengue-denv1-e",
+        title="DENV1 gen E",
+        pathogen="dengue",
+        serotype="denv1",
+        gene="E",
+        min_length=1000,
+        max_samples=10_000,
+        min_context_share=0.0,
+    )
+    session.add(e_tree)
+    session.flush()
+    run_job(session, tmp_path / "build", "build_dataset", {"dataset": "dengue-denv1-e"})
+    build = session.scalars(select(Build).where(Build.is_current)).one()
+    # Job gắn lại được xếp ngay sau build (E8: cả cây gen E); lúc này chưa có mẫu nào.
+    assert place_pending(claimed(session, tmp_path / "place-0")) == {
+        "dataset": "dengue-denv1-e",
+        "build_id": build.id,
+        "placed": 0,
+        "unplaced": 0,
+        "skipped": 0,
+    }
+    tree_path = tmp_path / "data" / "builds" / "dengue-denv1-e" / f"b{build.id:06d}" / "auspice.json"
+    tree = json.loads(tree_path.read_text())
+    assert len(tree["root_sequence"]["nuc"]) == 1485
+
+    e_row = next(row for row in E_GENE if row["role"] == "e" and row["serotype_genbank"] == "denv1")
+    e_only, result = check(session, lab, tmp_path / "e", E_GENE_SEQUENCES[e_row["accession"]])
+    assert (result["kind"], result["placed_on"]) == ("E", ["dengue-denv1-e"])
+    whole_sample, result = check(session, lab, tmp_path / "g", whole)
+    assert (result["kind"], result["placed_on"]) == ("genome", ["dengue-denv1-e"])
+
+    base_names = node_names(tree)
+    for sample in (e_only, whole_sample):
+        placed = session.scalars(select(SamplePlacement).filter_by(sample_id=sample.id)).one()
+        assert placed.build_id == build.id and placed.parent_node in base_names
+        # Đột biến riêng tính trên 1.485 nt của gen E: vài chục là nhiều; toạ độ genome sẽ cho hàng nghìn.
+        assert 0 <= placed.private_mutations < 60, placed.private_mutations
+    tips = client.get("/api/datasets/dengue-denv1-e/placements").json()["items"]
+    assert sorted(tip["internalId"] for tip in tips) == sorted([e_only.internal_id, whole_sample.internal_id])
+
+    # Job tính bù (mẫu nộp trước Phase 54 không có độ phủ): bỏ độ phủ và chỗ gắn, rồi chạy job.
+    for sample in (e_only, whole_sample):
+        sample.meta = {key: value for key, value in sample.meta.items() if key != "E_coverage"}
+    session.execute(delete(SamplePlacement))
+    session.flush()
+    assert queue_gene_coverage(session) is True
+    assert queue_gene_coverage(session) is False  # đã có một job đang chờ
+    context = claimed(session, tmp_path / "backfill")
+    assert context.job.kind == GENE_COVERAGE_JOB
+    assert HANDLERS[GENE_COVERAGE_JOB](context) == {"filled": 2, "placed": 2}
+    assert queue.finish(session, context.job, {})
+    session.expire_all()
+    assert e_only.meta["E_coverage"] == "1.0" and float(whole_sample.meta["E_coverage"]) >= 0.9
+    assert session.scalar(select(func.count()).select_from(SamplePlacement)) == 2
+    # Không còn gì để tính: không xếp job, và job chạy lại không làm gì.
+    assert queue_gene_coverage(session) is False
+    assert run_job(session, tmp_path / "again", GENE_COVERAGE_JOB, {}) == {"filled": 0, "placed": 0}
+
+
+def test_the_backfill_is_queued_only_for_kept_submitted_samples_without_a_coverage(session, lab):
+    gen_bank = add_sample(session)  # bản ghi GenBank không có độ phủ: không phải việc của job
+    submitted = submit(session, lab, "ACGT" * 2650)
+    session.add(
+        SampleAlignment(
+            sample_id=submitted.id,
+            lineage="denv1",
+            status="aligned",
+            aligned_sequence="ACGT",
+            valid_nt=10_600,
+            sequence_sha256="0" * 64,
+            tool="nextclade 3.24.0",
+        )
+    )
+    session.flush()
+    assert gen_bank.meta.get("E_coverage") is None
+
+    for status, queued in (("received", False), ("rejected", False), ("hidden", True), ("accepted", True)):
+        session.execute(delete(Job).where(Job.kind == GENE_COVERAGE_JOB))
+        submitted.status = status
+        session.flush()
+        assert queue_gene_coverage(session) is queued, status
+        if queued:
+            assert queue_gene_coverage(session) is False  # đã có job đang chờ: không xếp thêm
+            # Chạy trước mọi job dựng cây đang chờ (review P54 pha 2, phát hiện 2).
+            job = session.scalars(select(Job).where(Job.kind == GENE_COVERAGE_JOB)).one()
+            assert job.priority == queue.INTERACTIVE
+    session.execute(delete(Job).where(Job.kind == GENE_COVERAGE_JOB))
+    submitted.meta = {**(submitted.meta or {}), "E_coverage": "1.0"}
+    session.flush()
+    assert queue_gene_coverage(session) is False
+
+
+def kept_submission(session, lab, lineage: str) -> Sample:
+    """Mẫu nộp đã nhận trước Phase 54: gióng được, chưa có độ phủ gen."""
+    sample = submit(session, lab, "ACGT" * 2650, allow_identical=True)
+    session.add(
+        SampleAlignment(
+            sample_id=sample.id,
+            lineage=lineage,
+            status="aligned",
+            aligned_sequence="ACGT",
+            valid_nt=10_600,
+            sequence_sha256="0" * 64,
+            tool="nextclade 3.24.0",
+        )
+    )
+    sample.status = "accepted"
+    session.flush()
+    return sample
+
+
+def test_the_backfill_goes_on_past_a_sample_it_cannot_place_or_align_again(session, lab, tmp_path, monkeypatch):
+    # Review P54 pha 2, phát hiện 1 và 3: một lần gắn hỏng không chặn nhóm sau và không bỏ mất mẫu đã tính độ phủ; lần
+    # gióng lại hỏng thì không ghi độ phủ giả, mẫu còn chờ lần chạy sau.
+    from app.submissions import ingest as module
+    from app.submissions.placement import PlacedOn, PlacementFailed
+
+    unplaceable, realign_fails, fine = (kept_submission(session, lab, key) for key in ("denv1", "denv2", "denv3"))
+
+    def align(context, lineage, samples, *, name, translations):
+        assert translations
+        return [
+            {"sample_id": one.id, "status": "failed" if one.id == realign_fails.id else "aligned"} for one in samples
+        ]
+
+    placed: list[int] = []
+
+    def place(context, sample_id):
+        if sample_id == unplaceable.id:
+            raise RuntimeError("nextclade broke")
+        placed.append(sample_id)
+        return PlacedOn(placed=["x"], full=[])
+
+    monkeypatch.setattr(module, "align_sequences", align)
+    monkeypatch.setattr(module, "read_translations", lambda context, name, gene: {})
+    monkeypatch.setattr(module, "place_sample", place)
+    queue.enqueue(session, GENE_COVERAGE_JOB, {}, priority=100)
+
+    with pytest.raises(PlacementFailed, match="1 of 2 placements failed"):
+        HANDLERS[GENE_COVERAGE_JOB](claimed(session, tmp_path))
+
+    session.expire_all()
+    assert placed == [fine.id]
+    assert unplaceable.meta["E_coverage"] == "0.0" and fine.meta["E_coverage"] == "0.0"
+    assert "E_coverage" not in (realign_fails.meta or {})

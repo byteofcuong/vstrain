@@ -37,10 +37,13 @@ def add_genome(
     return sample
 
 
-def add_submitted(session, year: int = 2024, *, lineage="denv1", status="aligned", acgt=10_500) -> Sample:
-    """Một mẫu nộp đã qua kiểm tra: serotype là lineage tìm ra lúc gióng, không có `meta` của ingest."""
+def add_submitted(
+    session, year: int = 2024, *, lineage="denv1", status="aligned", acgt=10_500, meta: dict | None = None
+) -> Sample:
+    """Một mẫu nộp đã qua kiểm tra: serotype là lineage tìm ra lúc gióng; `meta` là độ phủ gen mà job kiểm tra ghi."""
     day = {"date_min": dt.date(year, 5, 1), "date_max": dt.date(year, 5, 1)}
-    sample = add_sample(session, source="submission", accession=None, country="Vietnam", **day)
+    extra = {"meta": meta} if meta is not None else {}
+    sample = add_sample(session, source="submission", accession=None, country="Vietnam", **day, **extra)
     add_sequence(session, sample, "C" * acgt)
     session.add(
         SampleAlignment(
@@ -181,11 +184,24 @@ def test_a_gene_tree_needs_enough_letters_and_good_coverage_of_the_gene(session)
     add_genome(session, "Thailand", 2019, acgt=999, meta={"E_coverage": "1.0"})
     add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": "0.89"})
     add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": ""})
-    # Mẫu nộp không có cột độ phủ: chỉ xét số chữ; workflow tự loại nếu không cắt được gen.
-    submitted = add_submitted(session, acgt=10_500)
+    # Mẫu nộp: độ phủ do job kiểm tra ghi (Phase 54), cùng ngưỡng với bản ghi GenBank. Thiếu khoá là chưa tính,
+    # nên chưa đủ điều kiện (trước Phase 54 mẫu nộp thiếu độ phủ được nhận chỉ theo số chữ).
+    submitted = add_submitted(session, acgt=10_500, meta={"E_coverage": "1.0"})
+    e_only = add_submitted(session, acgt=1_485, meta={"E_coverage": "0.9"})
+    add_submitted(session, acgt=10_500)
+    add_submitted(session, acgt=10_500, meta={"E_coverage": "0.89"})
+    add_submitted(session, acgt=999, meta={"E_coverage": "1.0"})
     dataset = make_dataset(session, slug="dengue-denv1-e", gene="E", lineage=None, min_length=1000)
 
-    assert set(picked(session, dataset)) == {good.id, edge.id, submitted.id}
+    assert set(picked(session, dataset)) == {good.id, edge.id, submitted.id, e_only.id}
+
+
+def test_a_sequence_of_only_the_e_gene_never_joins_a_genome_tree(session):
+    genome = add_submitted(session, acgt=5_000, meta={"E_coverage": "1.0"})
+    add_submitted(session, acgt=4_999, meta={"E_coverage": "1.0"})
+    add_submitted(session, acgt=1_485, meta={"E_coverage": "1.0"})
+
+    assert set(picked(session, make_dataset(session))) == {genome.id}
 
 
 def test_home_samples_leave_room_for_the_minimum_share_of_context(session):

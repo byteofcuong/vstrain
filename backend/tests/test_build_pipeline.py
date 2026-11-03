@@ -329,7 +329,8 @@ def test_a_submitted_sample_the_gene_cut_leaves_out_is_told_so(session, tmp_path
     seed_geo(session)
     genome_dataset(session, slug="dengue-denv1-e", gene="E", min_length=1000, lineage=None)
     add_genome(session, "Thailand", 2018)
-    cut, filtered, aligned_away = (add_submitted(session) for _ in range(3))
+    # Mẫu nộp có độ phủ gen E do job kiểm tra ghi (Phase 54); thiếu thì chưa đủ điều kiện vào cây gen E.
+    cut, filtered, aligned_away = (add_submitted(session, meta={"E_coverage": "1.0"}) for _ in range(3))
     folder = "results/denv1/E"
     everything = {cut.internal_id, filtered.internal_id, aligned_away.internal_id}
     fake_snakemake(
@@ -560,6 +561,7 @@ def test_an_e_gene_tree_is_built_by_the_vendored_workflow_with_a_submitted_sampl
         country="Vietnam",
         date_min=dt.date(2019, 3, 15),
         date_max=dt.date(2019, 4, 20),
+        meta={"E_coverage": "1.0"},  # do job kiểm tra ghi (Phase 54); thiếu thì chưa vào cây gen E
     )
     add_sequence(session, submitted, source)
     session.add(

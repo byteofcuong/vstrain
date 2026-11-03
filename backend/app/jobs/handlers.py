@@ -6,7 +6,7 @@ from app.build.pipeline import build_dataset, republish_build
 from app.jobs.steps import Handler, JobContext
 from app.jobs.tools import VERSION_COMMANDS
 from app.samples.source import ingest_genbank
-from app.submissions.ingest import ingest_sample
+from app.submissions.ingest import gene_coverage_backfill, ingest_sample
 from app.submissions.placement import place_pending
 
 
@@ -24,6 +24,8 @@ HANDLERS: dict[str, Handler] = {
     # Dựng cây; việc gắn lại các mẫu nộp lên cây mới được xếp trong cùng commit với lúc build thành bản hiện hành
     # (`publish_build(..., queue_placement=True)`): chỗ gắn tạm chỉ có nghĩa với cây của đúng một build.
     "build_dataset": build_dataset,
+    # Độ phủ gen cho mẫu nộp đã nhận trước Phase 54; `init-db` xếp khi cần.
+    "gene_coverage": gene_coverage_backfill,
     "ingest_genbank": ingest_genbank,
     "ingest_sample": ingest_sample,
     "place_pending": place_pending,

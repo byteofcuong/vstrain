@@ -59,6 +59,39 @@ describe("what the pages say about the next build", () => {
   });
 });
 
+// Phase 54: cửa nộp nhận chuỗi từ 1.000 nt (genome từ 5.000, hay chỉ gen E); ngưỡng riêng 10 nghìn nt đã bỏ.
+describe("what the pages say about the sequences a lab can submit", () => {
+  it("no longer asks for ten thousand nucleotides", () => {
+    for (const key of MESSAGE_KEYS) {
+      expect(translate("vi", key), key).not.toMatch(/10[.,]000|10 000|10000/);
+      expect(translate("en", key), key).not.toMatch(/10[.,]000|10 000|10000/);
+    }
+  });
+
+  it("names both kinds of sequence, with the thresholds of the trees", () => {
+    for (const lang of ["vi", "en"] as const) {
+      const intro = translate(lang, "submitIntro");
+      expect(intro).toMatch(lang === "vi" ? /gen E/ : /E gene/);
+      expect(intro).toContain(lang === "vi" ? "5.000" : "5,000");
+      expect(intro).toContain(lang === "vi" ? "1.000" : "1,000");
+      expect(intro).toContain("90%");
+      expect(translate(lang, "problem_SEQUENCE_TOO_SHORT")).toContain(lang === "vi" ? "1.000" : "1,000");
+      expect(translate(lang, "problem_TOO_FEW_KNOWN_BASES")).toContain(lang === "vi" ? "1.000" : "1,000");
+    }
+  });
+
+  it("explains a sequence that is neither a genome nor the E gene", () => {
+    expect(MESSAGE_KEYS).toContain("reject_NOT_GENOME_OR_E");
+    expect(translate("vi", "reject_NOT_GENOME_OR_E")).toMatch(/5\.000.*gen E/);
+    expect(translate("en", "reject_NOT_GENOME_OR_E")).toMatch(/5,000.*E gene/);
+  });
+
+  it("says the tree of all serotypes takes no provisional samples", () => {
+    expect(translate("vi", "placedNote")).toMatch(/cây gộp bốn serotype không nhận mẫu tạm/);
+    expect(translate("en", "placedNote")).toMatch(/all four serotypes takes no provisional samples/);
+  });
+});
+
 // Link `#/…` cũ (trước Phase 44): slug vẫn đọc được, thứ gì khác về danh sách. Đường dẫn mới ở `route.test.ts`.
 describe("parseRoute, old addresses", () => {
   it("reads the dataset slug from the fragment of the URL", () => {

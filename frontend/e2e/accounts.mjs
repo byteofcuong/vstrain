@@ -96,6 +96,29 @@ export function genomesOutsideBuild(slug, count) {
   return genomes;
 }
 
+/**
+ * Chuỗi thật chỉ có gen E của một serotype (bản ghi GenBank mà ingest của Nextstrain tính độ phủ gen E từ 0,9), để
+ * nộp như một phòng xét nghiệm chỉ giải gen E (Phase 54). Ngày là ngày sớm nhất của khoảng ngày lấy mẫu.
+ */
+export function eGenes(serotype, count) {
+  if (!/^denv[1-4]$/.test(serotype) || !Number.isInteger(count)) throw new Error("Unexpected arguments");
+  const rows = sql(
+    `SELECT s.date_min, q.sequence FROM sample s
+       JOIN sample_sequence q ON q.sample_id = s.id
+      WHERE s.source = 'genbank' AND s.status = 'accepted' AND s.meta->>'serotype_genbank' = '${serotype}'
+        AND q.acgt_count BETWEEN 1000 AND 4999 AND s.date_min < DATE '2025-01-01'
+        AND s.meta->>'E_coverage' ~ '^[0-9]+(\\.[0-9]+)?$' AND (s.meta->>'E_coverage')::float >= 0.9
+      ORDER BY md5(s.internal_id) LIMIT ${count}`,
+  );
+  const genes = rows
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split("\t"))
+    .map(([date, sequence]) => ({ date, sequence }));
+  if (genes.length < count) throw new Error(`Only ${genes.length} E gene sequences of ${serotype}`);
+  return genes;
+}
+
 /** Một file văn bản trong bộ nhớ, ở dạng mà `setInputFiles` của Playwright nhận. */
 export function textFile(name, mimeType, text) {
   return { name, mimeType, buffer: Buffer.from(text, "utf8") };

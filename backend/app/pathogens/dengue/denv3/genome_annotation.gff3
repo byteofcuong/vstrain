@@ -3,7 +3,7 @@
 Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	95	436	.	+	.	codon_start=1;gene=C;gene_name=C;
 Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	437	709	.	+	.	codon_start=1;gene=pr;gene_name=pr;
 Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	437	934	.	+	.	codon_start=1;gene=M;gene_name=M;
-Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	935	2419	.	+	.	codon_start=1;gene=E;gene_name=E;
+Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	935	2413	.	+	.	codon_start=1;gene=E;gene_name=E;
 Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	2414	3469	.	+	.	codon_start=1;gene=NS1;gene_name=NS1;
 Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	3470	4123	.	+	.	codon_start=1;gene=NS2A;gene_name=NS2A;
 Reconstructed_root_sequence_of_https_nextstrain_org_dengue/denv3/genome	feature	gene	4124	4513	.	+	.	codon_start=1;gene=NS2B;gene_name=NS2B;

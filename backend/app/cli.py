@@ -24,6 +24,7 @@ from app.jobs.schedule import BUILD_JOB, BuildAlreadyWaiting, request_build
 from app.models import Build, Job, JobStep
 from app.samples.importer import import_genbank
 from app.samples.report import geo_report
+from app.submissions.ingest import queue_gene_coverage
 
 
 def run_seed_geo(_args: argparse.Namespace) -> None:
@@ -39,6 +40,10 @@ def init_db(args: argparse.Namespace) -> None:
     with SessionLocal.begin() as session:
         created = seed_datasets(session)
     print(f"Đã tạo {created} dataset mặc định.")
+    with SessionLocal.begin() as session:
+        # Mẫu nộp đã nhận trước Phase 54 chưa có độ phủ gen: tính bù bằng một job (cần Nextclade, chạy ở worker).
+        if queue_gene_coverage(session):
+            print("Đã xếp job tính độ phủ gen cho mẫu nộp cũ.")
 
 
 def run_import_genbank(args: argparse.Namespace) -> None:

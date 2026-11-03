@@ -43,7 +43,8 @@ def test_the_dengue_config_has_four_lineages_for_submitted_samples_with_the_valu
     assert list(dengue.lineages) == ["denv1", "denv2", "denv3", "denv4"]
     for key, lineage in dengue.lineages.items():
         assert (lineage.pathogen, lineage.key, lineage.title) == ("dengue", key, f"Dengue virus {key[-1]}")
-        assert (lineage.min_valid_nt, lineage.max_divergence) == (10_000, 0.25)
+        assert lineage.max_divergence == 0.25
+        assert not hasattr(lineage, "min_valid_nt")  # ngưỡng riêng 10.000 nt đã bỏ (Phase 54)
         assert lineage.reference_fasta == DENGUE_DIR / key / "reference.fasta"
         assert lineage.reference_genbank == DENGUE_DIR / key / "reference.gb"
         assert lineage.annotation == DENGUE_DIR / key / "genome_annotation.gff3"
@@ -56,6 +57,84 @@ def test_the_dengue_config_has_four_lineages_for_submitted_samples_with_the_valu
             "--min-length=1000",
         )
     assert get_lineage("dengue", "denv3") is dengue.lineages["denv3"]
+
+
+def test_each_dengue_lineage_has_an_e_gene_reference_where_the_convention_says():
+    for key, lineage in get_pathogen("dengue").lineages.items():
+        assert list(lineage.genes) == ["E"]
+        gene = lineage.reference("E")
+        folder = DENGUE_DIR / key / "E"
+        assert (gene.gene, gene.reference_fasta, gene.reference_genbank, gene.annotation) == (
+            "E",
+            folder / "reference.fasta",
+            folder / "reference.gb",
+            folder / "annotation.gff3",
+        )
+        # Tham số của rule `align_and_extract_E` (so với rule của workflow ở test của bộ worker).
+        assert gene.nextclade_alignment_args == ("--min-seed-cover=0.01", "--min-length=1000")
+        genome = lineage.reference("genome")
+        assert (genome.reference_fasta, genome.annotation, genome.nextclade_alignment_args) == (
+            lineage.reference_fasta,
+            lineage.annotation,
+            lineage.nextclade_alignment_args,
+        )
+        assert genome.reference_length == lineage.reference_length
+        with pytest.raises(KeyError):
+            lineage.reference("NS1")
+
+
+def test_the_e_gene_reference_is_the_e_cds_of_the_genome_reference():
+    for lineage in get_pathogen("dengue").lineages.values():
+        genome = "".join(lineage.reference_fasta.read_text(encoding="ascii").splitlines()[1:])
+        gene = lineage.reference("E")
+        e_gene = "".join(gene.reference_fasta.read_text(encoding="ascii").splitlines()[1:])
+        # Toạ độ theo CDS E của file GenBank, như `newreference.py` của workflow cắt.
+        start, end = _genbank_cds(lineage.reference_genbank, "E")
+        assert e_gene == genome[start - 1 : end]
+        assert gene.reference_length == end - start + 1 == len(e_gene)
+        assert _cds(gene.annotation, "E") == (1, len(e_gene))
+    assert get_pathogen("dengue").lineages["denv3"].reference("E").reference_length == 1479
+
+
+def test_the_genome_annotation_has_the_genes_of_the_genbank_reference():
+    # Độ phủ gen E của mẫu nộp được tính trên bản dịch theo annotation này; ingest của Nextstrain cho ra đúng toạ độ
+    # của RefSeq (đo ở `specs/SPEC-gen-e.md`). File chép từ dataset Nextclade ghi E của DENV3 là 935..2419, RefSeq
+    # ghi 935..2413; Phase 54 sửa theo RefSeq.
+    for lineage in get_pathogen("dengue").lineages.values():
+        annotated = set()
+        for line in lineage.annotation.read_text(encoding="ascii").splitlines():
+            cells = line.split("\t")
+            if len(cells) == 9:
+                name = cells[8].split("gene=", 1)[1].split(";", 1)[0]
+                annotated.add((name, int(cells[3]), int(cells[4])))
+        names = {name for name, _, _ in annotated}
+        assert annotated == {(name, *_genbank_cds(lineage.reference_genbank, name)) for name in names}, lineage.key
+        assert len(names) == 12
+
+
+def _genbank_cds(genbank: Path, name: str) -> tuple[int, int]:
+    """Toạ độ CDS mang `/gene="name"` trong bảng FEATURES (mỗi feature: một dòng vị trí rồi các dòng qualifier)."""
+    lines = genbank.read_text(encoding="ascii").splitlines()
+    for index, line in enumerate(lines):
+        if not line.startswith("     CDS "):
+            continue
+        qualifiers = []
+        for following in lines[index + 1 :]:
+            if not following.startswith(" " * 21):
+                break
+            qualifiers.append(following.strip())
+        if f'/gene="{name}"' in qualifiers:
+            start, end = line.split()[1].split("..")
+            return int(start), int(end)
+    raise AssertionError(f"no {name} in {genbank}")
+
+
+def _cds(annotation: Path, name: str) -> tuple[int, int]:
+    for line in annotation.read_text(encoding="ascii").splitlines():
+        cells = line.split("\t")
+        if len(cells) == 9 and f"gene={name};" in cells[8]:
+            return int(cells[3]), int(cells[4])
+    raise AssertionError(f"no {name} in {annotation}")
 
 
 def test_the_dengue_config_has_one_dataset_for_each_target_of_the_workflow():
@@ -206,9 +285,9 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         ('title_vi = "Dengue, cả bốn serotype: Việt Nam và bối cảnh thế giới"', 'title_vi = "Dengue"'),
         ('title_en = "Dengue, all serotypes: Viet Nam and global context"', 'title_en = "Dengue"'),
         ('title = "Dengue virus 1"', 'title = "DENV-1"'),
-        ("min_valid_nt = 10000", "min_valid_nt = 5000"),
         ("max_divergence = 0.25", "max_divergence = 0.3"),
         ('"--min-length=1000",', '"--min-length=900",'),
+        ('"--min-seed-cover=0.01"', '"--min-seed-cover=0.02"'),
         ("# Cấu hình mầm bệnh dengue.", "# Một chú thích khác."),
         ('id = "dengue"\n', 'id    =    "dengue"\n\n'),
     ],
@@ -218,9 +297,9 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "title_vi",
         "title_en",
         "lineage title",
-        "min_valid_nt",
         "max_divergence",
         "nextclade_args",
+        "gene nextclade_args",
         "comment",
         "spacing",
     ],
@@ -330,8 +409,9 @@ BROKEN = [
     (DENV1_FASTA, 'reference_fasta = "../../elsewhere/Snakefile"', "reference_fasta"),
     (DENV1_FASTA, 'reference_fasta = "/etc/hostname"', "reference_fasta"),
     ('annotation = "denv1/genome_annotation.gff3"', 'annotation = "denv1"', "annotation"),
-    ("min_valid_nt = 10000", "min_valid_nt = 0", "min_valid_nt"),
-    ("min_valid_nt = 10000", 'min_valid_nt = "10000"', "min_valid_nt"),
+    ("max_divergence = 0.25\n", "max_divergence = 0.25\nmin_valid_nt = 10000\n", "min_valid_nt"),
+    ("[alignment.genes.E]", "[alignment.genes.NS1]", "alignment.genes"),
+    ('nextclade_args = ["--min-seed-cover=0.01"', 'nextclade_args = ["--min-seed-cover 0.01"', "nextclade_args"),
     ("max_divergence = 0.25", "max_divergence = 1.5", "max_divergence"),
     ("max_divergence = 0.25", "max_divergence = 0", "max_divergence"),
     ('"--min-length=1000",\n]', '"--min-length=1000",\n  3,\n]', "nextclade_args"),
@@ -364,6 +444,15 @@ def test_a_broken_config_is_refused_with_the_file_and_the_field_in_the_message(c
     message = str(refused.value)
     assert str(config) in message
     assert field in message
+
+
+@pytest.mark.parametrize("name", ["reference.fasta", "reference.gb", "annotation.gff3"])
+def test_a_lineage_without_the_reference_of_a_workflow_gene_is_refused(config, name):
+    # Gen E của workflow cần reference ở `denv3/E/` cho mẫu nộp (Phase 54).
+    (config.parent / "denv3" / "E" / name).unlink()
+
+    with pytest.raises(PathogenConfigError, match=r"lineages\.denv3\.E"):
+        load(config)
 
 
 def test_every_config_is_read_at_once_and_one_broken_file_stops_the_start(config):

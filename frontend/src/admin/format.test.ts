@@ -51,6 +51,7 @@ describe("jobs", () => {
     const kinds = [
       "align_pending",
       "build_dataset",
+      "gene_coverage",
       "ingest_genbank",
       "ingest_sample",
       "place_pending",

@@ -1,6 +1,7 @@
 import pytest
 
 from app.pathogens import get_pathogen
+from app.pathogens.lineage import GeneReference
 from app.submissions.placement import Placement, node_names, read_placement, tree_reference
 
 
@@ -125,23 +126,51 @@ def test_a_very_deep_tree_is_read_without_recursion():
 DENV1 = get_pathogen("dengue").lineages["denv1"]
 
 
+def short_reference(folder, length: int = 20) -> GeneReference:
+    """Reference giả dài `length` nt, để chuỗi gốc của cây thử dài bằng nó."""
+    path = folder / "ref.fasta"
+    path.write_text(">ref\n" + "A" * length + "\n", encoding="ascii")
+    return GeneReference("genome", path, path, path, ())
+
+
 def test_a_tree_with_an_inferred_root_is_placed_against_that_root(tmp_path):
     # Workflow của Nextstrain suy ra gốc cây (không cố định gốc bằng reference), và đột biến trên nhánh tính so với
     # gốc đó. Nextclade phải nhận đúng chuỗi gốc ấy, không thì nó báo đột biến mâu thuẫn và không gắn được.
     root = "ACGTN" * 4
     with_root = tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": root, "E": "MRCIG"}}
+    folder = tmp_path / "work"
+    folder.mkdir()
 
-    reference = tree_reference(with_root, DENV1, tmp_path)
+    reference = tree_reference(with_root, short_reference(tmp_path), folder)
 
-    assert reference == tmp_path / "root.fasta"
+    assert reference == folder / "root.fasta"
     assert reference.read_text(encoding="ascii") == f">root\n{root}\n"
 
 
-def test_a_tree_without_a_root_sequence_is_placed_against_the_reference_of_the_lineage(tmp_path):
-    assert tree_reference(BASE, DENV1, tmp_path) == DENV1.reference_fasta
+def test_a_tree_without_a_root_sequence_is_placed_against_the_reference_of_its_gene(tmp_path):
+    for gene in ("genome", "E"):
+        assert tree_reference(BASE, DENV1.reference(gene), tmp_path) == DENV1.reference(gene).reference_fasta
     assert list(tmp_path.iterdir()) == []
 
 
 def test_a_root_sequence_that_is_not_nucleotides_is_refused(tmp_path):
     with pytest.raises(ValueError, match="root sequence"):
-        tree_reference(tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "ACGT\n>x; touch pwned"}}, DENV1, tmp_path)
+        tree_reference(
+            tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "ACGT\n>x; touch pwned"}},
+            DENV1.reference("genome"),
+            tmp_path,
+        )
+
+
+@pytest.mark.parametrize("gene", ["genome", "E"])
+def test_a_root_sequence_of_another_length_than_the_reference_of_the_gene_is_refused(tmp_path, gene):
+    # Phase 54: cây gen E có chuỗi gốc 1.485 nt (DENV1); gắn nó theo reference genome, hay ngược lại, là sai toạ độ.
+    reference = DENV1.reference(gene)
+    other = 10_735 if gene == "E" else 1_485
+    assert reference.reference_length != other
+    with pytest.raises(ValueError, match=f"{other} nt long, but the {gene} reference is {reference.reference_length}"):
+        tree_reference(tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "A" * other}}, reference, tmp_path)
+    exact = tree_reference(
+        tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "A" * reference.reference_length}}, reference, tmp_path
+    )
+    assert exact == tmp_path / "root.fasta"

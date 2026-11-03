@@ -130,6 +130,10 @@ class SubmissionOut(ApiModel):
     reject_code: str | None
     reject_message: str | None
     lineage: str | None
+    # 'genome' hay tên gen (dengue: 'E') khi mẫu đã nhận; rỗng khi chưa nhận hay bị từ chối (Phase 54).
+    kind: str | None
+    # Các cây mà mẫu đã nhận hợp, tức sẽ vào khi đã công bố (`app/submissions/kinds.py`); rỗng khi chưa nhận.
+    targets: list[DatasetRef]
     coverage: float | None
     valid_nt: int | None
     sequence_length: int | None

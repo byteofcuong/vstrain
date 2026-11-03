@@ -1,0 +1,45 @@
+LOCUS       DENV4/NA/REFERENCE/2003 1485 bp    DNA              UNK 01-JAN-1980
+DEFINITION  Dengue virus 4, complete genome.
+ACCESSION   NC_002640
+VERSION     NC_002640.1
+KEYWORDS    .
+SOURCE      .
+  ORGANISM  .
+            .
+FEATURES             Location/Qualifiers
+     CDS             1..1485
+                     /gene="E"
+                     /product="envelope protein E"
+                     /protein_id="NP_740317.1"
+     source          1..1485
+                     /clone="rDEN4"
+                     /db_xref="taxon:11070"
+                     /mol_type="genomic RNA"
+                     /organism="Dengue virus 4"
+ORIGIN
+        1 atgcgatgcg taggagtagg aaacagagac tttgtggaag gagtctcagg tggagcatgg
+       61 gtcgacctgg tgctagaaca tggaggatgc gtcacaacca tggcccaggg aaaaccaacc
+      121 ttggattttg aactgactaa gacaacagcc aaggaagtgg ctctgttaag aacctattgc
+      181 attgaagcct caatatcaaa cataactacg gcaacaagat gtccaacgca aggagagcct
+      241 tatctgaaag aggaacagga ccaacagtac atttgccgga gagatgtggt agacagaggg
+      301 tggggcaatg gctgtggctt gtttggaaaa ggaggagttg tgacatgtgc gaagttttca
+      361 tgttcgggga agataacagg caatttggtc caaattgaga accttgaata cacagtggtt
+      421 gtaacagtcc acaatggaga cacccatgca gtaggaaatg acacatccaa tcatggagtt
+      481 acagccatga taactcccag gtcaccatcg gtggaagtca aattgccgga ctatggagaa
+      541 ctaacactcg attgtgaacc caggtctgga attgacttta atgagatgat tctgatgaaa
+      601 atgaaaaaga aaacatggct cgtgcataag caatggtttt tggatctgcc tcttccatgg
+      661 acagcaggag cagacacatc agaggttcac tggaattaca aagagagaat ggtgacattt
+      721 aaggttcctc atgccaagag acaggatgtg acagtgctgg gatctcagga aggagccatg
+      781 cattctgccc tcgctggagc cacagaagtg gactccggtg atggaaatca catgtttgca
+      841 ggacatctta agtgcaaagt ccgtatggag aaattgagaa tcaagggaat gtcatacacg
+      901 atgtgttcag gaaagttttc aattgacaaa gagatggcag aaacacagca tgggacaaca
+      961 gtggtgaaag tcaagtatga aggtgctgga gctccgtgta aagtccccat agagataaga
+     1021 gatgtaaaca aggaaaaagt ggttgggcgt atcatctcat ccaccccttt ggctgagaat
+     1081 accaacagtg taaccaacat agaattagaa cccccctttg gggacagcta catagtgata
+     1141 ggtgttggaa acagcgcatt aacactccat tggttcagga aagggagttc cattggcaag
+     1201 atgtttgagt ccacatacag aggtgcaaaa cgaatggcca ttctaggtga aacagcttgg
+     1261 gattttggtt ccgttggtgg actgttcaca tcattgggaa aggctgtgca ccaggttttt
+     1321 ggaagtgtgt atacaaccat gtttggagga gtctcatgga tgattagaat cctaattggg
+     1381 ttcttagtgt tgtggattgg cacgaactcg aggaacactt caatggctat gacgtgcata
+     1441 gctgttggag gaatcactct gtttctgggc ttcacagttc aagca
+//

@@ -22,6 +22,8 @@ export interface Genome {
 }
 
 export function genomesOutsideBuild(slug: string, count: number): Genome[];
+/** Chuỗi thật chỉ có gen E của một serotype, kèm ngày (Phase 54). */
+export function eGenes(serotype: string, count: number): Genome[];
 
 /** Một file trong bộ nhớ, ở dạng mà `setInputFiles` nhận. */
 export type FilePayload = Extract<Parameters<Locator["setInputFiles"]>[0], { name: string }>;

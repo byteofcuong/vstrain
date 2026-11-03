@@ -34,6 +34,8 @@ test("a sample already in the official tree links straight to its tip (D4)", asy
             rejectCode: null,
             rejectMessage: null,
             lineage: "denv1",
+            kind: "genome",
+            targets: [{ dataset: SLUG, title }],
             coverage: 0.99,
             validNt: 10000,
             sequenceLength: 10100,

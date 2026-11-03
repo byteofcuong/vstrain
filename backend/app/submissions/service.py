@@ -41,6 +41,7 @@ from app.models import (
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
 from app.samples.queries import public_or
+from app.submissions.kinds import fits, kind_of, submission_min_length
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
@@ -68,6 +69,8 @@ _DAY = dt.timedelta(days=1)
 _WAITING = (JobStatus.QUEUED.value, JobStatus.RUNNING.value)
 # Job không chạy tới cùng: hỏng, hoặc bị admin huỷ giữa chừng.
 _STOPPED_SHORT = (JobStatus.FAILED.value, JobStatus.CANCELLED.value)
+# Mẫu đã nhận, kể cả bị admin ẩn: có loại chuỗi (`kinds.kind_of`).
+_KEPT = (SampleStatus.ACCEPTED.value, SampleStatus.HIDDEN.value)
 
 # Việt Nam không có giờ mùa hè, nên một độ lệch cố định là đủ.
 _VIETNAM_TIME = dt.timezone(dt.timedelta(hours=7))
@@ -135,10 +138,12 @@ def submission_pathogen() -> Pathogen:
 
 
 def sequence_limits() -> SequenceLimits:
-    """Khoảng độ dài của một genome đủ để vào cây, tính từ cấu hình các lineage của pathogen."""
-    lineages = submission_pathogen().lineages.values()
+    """Khoảng độ dài của một chuỗi nộp: từ `min_length` nhỏ nhất của các cây (dengue: 1.000, cây gen E; Phase 54) tới
+    hơn reference dài nhất một chút. Chuỗi qua được bước này còn phải là genome hay phủ đủ một gen (`kinds.kind_of`)."""
+    pathogen = submission_pathogen()
+    lineages = pathogen.lineages.values()
     return SequenceLimits(
-        min_length=min(lineage.min_valid_nt for lineage in lineages),
+        min_length=submission_min_length(pathogen),
         # Rộng hơn reference dài nhất 10%: đủ cho đoạn chèn và phần đầu mồi còn sót ở hai đầu.
         max_length=int(max(lineage.reference_length for lineage in lineages) * 1.1),
     )
@@ -619,7 +624,15 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
     if not sample_ids:
         return []
     rows = session.execute(
-        select(Sample, Submission, SampleAlignment, Job.status, SampleSequence.length, AppUser.display_name)
+        select(
+            Sample,
+            Submission,
+            SampleAlignment,
+            Job.status,
+            SampleSequence.length,
+            SampleSequence.acgt_count,
+            AppUser.display_name,
+        )
         .join(Submission, Submission.sample_id == Sample.id)
         .join(AppUser, AppUser.id == Submission.submitter_id)
         .outerjoin(SampleAlignment, SampleAlignment.sample_id == Sample.id)
@@ -666,9 +679,22 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
         dropped_from[outcome.sample_id].append(
             {"dataset": slug, "title": title, "reason": outcome.reason, "build_id": outcome.build_id}
         )
+    # Cây mà mẫu đã nhận hợp (`kinds.fits`), để "Mẫu của tôi" nói mẫu sẽ vào đâu (Phase 54).
+    datasets = session.scalars(select(DatasetDef).order_by(DatasetDef.slug)).all()
     described = {}
-    for sample, submission, alignment, job_status, length, submitter in rows:
+    for sample, submission, alignment, job_status, length, acgt_count, submitter in rows:
         aligned = alignment is not None and alignment.status == "aligned"
+        pathogen = PATHOGENS.get(sample.pathogen)
+        kept = aligned and pathogen is not None and sample.status in _KEPT
+        kind = kind_of(pathogen, acgt_count or 0, sample.meta) if kept else None
+        targets = [
+            {"dataset": dataset.slug, "title": dataset.title}
+            for dataset in datasets
+            if kind is not None
+            and sample.status == SampleStatus.ACCEPTED.value
+            and dataset.pathogen == sample.pathogen
+            and fits(pathogen, dataset, lineage=alignment.lineage, acgt_count=acgt_count or 0, meta=sample.meta)
+        ]
         described[sample.id] = {
             "internal_id": sample.internal_id,
             "display_name": sample.display_name,
@@ -681,6 +707,8 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "reject_code": submission.reject_code,
             "reject_message": submission.reject_message,
             "lineage": alignment.lineage if aligned else None,
+            "kind": kind,
+            "targets": targets,
             "coverage": alignment.coverage if aligned else None,
             "valid_nt": alignment.valid_nt if aligned else None,
             "sequence_length": length,

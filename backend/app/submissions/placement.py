@@ -25,10 +25,13 @@ from app.models import (
     Sample,
     SampleAlignment,
     SamplePlacement,
+    SampleSequence,
     SampleStatus,
 )
 from app.pathogens import Lineage, get_lineage
-from app.pathogens.registry import GENOME, PATHOGENS
+from app.pathogens.lineage import GENOME, GeneReference
+from app.pathogens.registry import PATHOGENS
+from app.submissions.kinds import fits
 
 _TIMEOUT_SECONDS = 600
 
@@ -105,18 +108,24 @@ def read_placement(placed: dict[str, Any], base_names: set[str], tip: str) -> Pl
     return Placement(parent_node=anchor["name"], branch_node=branch, attach_div=_div(attached_to), div=_div(node))
 
 
-def tree_reference(tree: dict[str, Any], lineage: Lineage, folder: Path) -> Path:
-    """Reference để Nextclade gắn mẫu vào `tree`: chuỗi gốc của cây nếu cây có, không thì reference của lineage.
+def tree_reference(tree: dict[str, Any], reference: GeneReference, folder: Path) -> Path:
+    """Reference để Nextclade gắn mẫu vào `tree`: chuỗi gốc của cây nếu cây có, không thì reference của gen.
 
     Workflow của Nextstrain suy ra gốc cây (không cố định gốc bằng reference), và đột biến trên nhánh tính so với
     gốc đó; Nextclade coi `--input-ref` là gốc, nên phải nhận đúng chuỗi ấy. Chuỗi gốc đã được gióng theo reference
-    của lineage, nên dài bằng nó và annotation vẫn đúng toạ độ.
+    của gen (cả genome, hay gen E với cây gen E), nên phải dài bằng nó để annotation đúng toạ độ; lệch thì lỗi, không
+    gắn mẫu theo toạ độ sai (Phase 54).
     """
     root = (tree.get("root_sequence") or {}).get("nuc")
     if not root:
-        return lineage.reference_fasta
+        return reference.reference_fasta
     if not is_nucleotide_text(root):
         raise ValueError("The root sequence of the tree contains characters that are not nucleotide codes")
+    if len(root) != reference.reference_length:
+        raise ValueError(
+            f"The root sequence of the tree is {len(root)} nt long, but the {reference.gene} reference is "
+            f"{reference.reference_length} nt"
+        )
     path = folder / "root.fasta"
     path.write_text(f">root\n{root}\n", encoding="ascii", newline="\n")
     return path
@@ -127,8 +136,10 @@ def place_on_build(
 ) -> Placement | None:
     """Gắn một mẫu vào cây của `build` và ghi chỗ gắn vào `sample_placement`; `None` nếu Nextclade không đặt được.
 
-    Công cụ chỉ thấy mã nội bộ và chuỗi của mẫu. Chỉ flush.
+    Reference, annotation và tham số Nextclade theo gen của dataset (`Lineage.reference`): cây gen E dùng reference gen
+    E, nên Nextclade gióng mẫu (cả genome) vào đúng vùng gen ấy. Công cụ chỉ thấy mã nội bộ và chuỗi của mẫu. Chỉ flush.
     """
+    gene = lineage.reference(dataset.gene)
     if not is_nucleotide_text(sample.sequence):
         raise ValueError(f"Sequence of {sample.internal_id} contains characters that are not nucleotide codes")
     tree_path = builds_root() / build_folder(dataset, build) / "auspice.json"
@@ -137,16 +148,16 @@ def place_on_build(
     with (folder / "input.fasta").open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f">{sample.internal_id}\n{sample.sequence}\n")
     base = load_json(tree_path.read_bytes())  # cây có thể sâu hơn giới hạn của `json.loads` (Phase 53)
-    reference = tree_reference(base, lineage, folder)
+    reference = tree_reference(base, gene, folder)
     context.run_tool(
         name,
         [
             "nextclade",
             "run",
             f"--input-ref={reference}",
-            f"--input-annotation={lineage.annotation}",
+            f"--input-annotation={gene.annotation}",
             f"--input-tree={tree_path}",
-            *lineage.nextclade_alignment_args,
+            *gene.nextclade_alignment_args,
             f"--output-ndjson={folder / 'placed.ndjson'}",
             f"--output-tree={folder / 'placed.json'}",
             f"--jobs={settings.tool_threads}",
@@ -182,19 +193,19 @@ def place_on_build(
     return placed
 
 
-def _current_builds(context: JobContext, pathogen: str, lineage: str, slug: str | None = None) -> list[Any]:
-    """Các dataset cây genome của một lineage đang có build hiện hành đã publish, kèm build đó.
+def _current_builds(context: JobContext, lineage: Lineage, slug: str | None = None) -> list[Any]:
+    """Các dataset một lineage có gen mà lineage có reference, đang có build hiện hành đã publish, kèm build đó.
 
-    Chỉ cây genome cùng serotype: mẫu được gióng theo reference genome của lineage, nên toạ độ không khớp cây gen
-    E, và cây gộp các serotype không phải của riêng lineage nào.
+    Chỉ cây cùng serotype (genome, và gen E từ Phase 54): cây gộp các serotype không có reference chung, nên không
+    nhận mẫu tạm.
     """
     query = (
         select(DatasetDef, Build)
         .join(Build, Build.dataset_id == DatasetDef.id)
         .where(
-            DatasetDef.pathogen == pathogen,
-            DatasetDef.serotype == lineage,
-            DatasetDef.gene == GENOME,
+            DatasetDef.pathogen == lineage.pathogen,
+            DatasetDef.serotype == lineage.key,
+            DatasetDef.gene.in_(placeable_genes(lineage)),
             Build.is_current,
             Build.path.is_not(None),
         )
@@ -203,6 +214,11 @@ def _current_builds(context: JobContext, pathogen: str, lineage: str, slug: str 
     if slug is not None:
         query = query.where(DatasetDef.slug == slug)
     return list(context.session.execute(query).all())
+
+
+def placeable_genes(lineage: Lineage) -> list[str]:
+    """Gen mà mẫu của `lineage` gắn tạm được: genome và mọi gen có reference."""
+    return [GENOME, *sorted(lineage.genes)]
 
 
 def provisional_count(session: Any, build: Build) -> int:
@@ -232,16 +248,18 @@ class PlacedOn:
 
 
 def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
-    """Đặt một mẫu đã qua kiểm tra lên mọi dataset của lineage của nó.
+    """Đặt một mẫu đã qua kiểm tra lên mọi dataset của lineage của nó mà mẫu hợp (`kinds.fits`).
 
-    Dataset mà build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Build đã đủ trần mẫu tạm cũng bỏ
-    qua: gắn thêm thì phải bỏ chỗ của một mẫu khác; mẫu vẫn vào lần dựng kế tiếp nếu đã được công bố (Phase 38). Một
-    dataset làm lần gắn hỏng không chặn các dataset sau nó; `PlacementFailed` được ném khi đã thử hết.
+    Genome lên cây genome và cây gen E (nếu phủ đủ gen E); chuỗi chỉ có gen E chỉ lên cây gen E (Phase 54). Dataset mà
+    build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Build đã đủ trần mẫu tạm cũng bỏ qua: gắn
+    thêm thì phải bỏ chỗ của một mẫu khác. Một dataset làm lần gắn hỏng không chặn các dataset sau nó;
+    `PlacementFailed` được ném khi đã thử hết.
     """
     session = context.session
     found = session.execute(
-        select(Sample.pathogen, SampleAlignment.lineage)
+        select(Sample.pathogen, Sample.meta, SampleAlignment.lineage, SampleSequence.acgt_count)
         .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .where(
             Sample.id == sample_id,
             Sample.status == SampleStatus.ACCEPTED.value,
@@ -251,14 +269,17 @@ def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
     if found is None:
         return PlacedOn(placed=[], full=[])
     lineage = get_lineage(found.pathogen, found.lineage)
+    pathogen = PATHOGENS[found.pathogen]
     (sample,) = raw_sequences(session, [sample_id])
 
     placed: list[str] = []
     full: list[str] = []
     failures: list[str] = []
     attempted = 0
-    for dataset, build in _current_builds(context, found.pathogen, found.lineage):
+    for dataset, build in _current_builds(context, lineage):
         slug = dataset.slug
+        if not fits(pathogen, dataset, lineage=lineage.key, acgt_count=found.acgt_count, meta=found.meta):
+            continue
         if session.get(BuildSample, (build.id, sample_id)) is not None:
             continue
         if provisional_count(session, build) >= settings.max_placements_per_build:
@@ -300,19 +321,20 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none() if isinstance(slug, str) else None
     if dataset is None:
         raise LookupError(f"No dataset with slug {slug!r}")
-    # Chỉ cây genome của một lineage nhận mẫu gắn tạm (xem `_current_builds`).
+    # Chỉ cây một lineage (genome, gen E) nhận mẫu gắn tạm (xem `_current_builds`).
     pathogen = PATHOGENS.get(dataset.pathogen)
-    lineage = pathogen.lineages.get(dataset.serotype) if pathogen and dataset.gene == GENOME else None
-    current = _current_builds(context, dataset.pathogen, lineage.key, dataset.slug) if lineage else []
+    lineage = pathogen.lineages.get(dataset.serotype) if pathogen else None
+    current = _current_builds(context, lineage, dataset.slug) if lineage else []
     if not current:
         return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0, "skipped": 0}
     _, build = current[0]
 
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
     already = select(SamplePlacement.sample_id).where(SamplePlacement.build_id == build.id)
-    waiting = session.scalars(
-        select(Sample.id)
+    candidates = session.execute(
+        select(Sample.id, Sample.meta, SampleSequence.acgt_count)
         .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
+        .join(SampleSequence, SampleSequence.sample_id == Sample.id)
         .where(
             Sample.source == "submission",
             Sample.pathogen == dataset.pathogen,
@@ -324,6 +346,12 @@ def place_pending(context: JobContext) -> dict[str, Any]:
         )
         .order_by(Sample.id.desc())
     ).all()
+    # Chuỗi chỉ có gen E không lên cây genome; genome thiếu gen E không lên cây gen E (`kinds.fits`).
+    waiting = [
+        sample_id
+        for sample_id, meta, acgt_count in candidates
+        if fits(pathogen, dataset, lineage=lineage.key, acgt_count=acgt_count, meta=meta)
+    ]
     room = max(0, settings.max_placements_per_build - provisional_count(session, build))
     trying = waiting[:room]
 

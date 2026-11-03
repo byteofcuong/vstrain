@@ -54,14 +54,17 @@ nextclade_args = [
     "--min-length=1000",
 ]
 
+[alignment.genes.E]
+# Gắn mẫu lên cây gen E: tham số của rule `align_and_extract_E` (rules/prepare_sequences_E.smk của workflow). Reference
+# của gen ở `denvN/E/`, sinh bằng `scripts/gene_reference.py` (NGUON.md).
+nextclade_args = ["--min-seed-cover=0.01", "--min-length=1000"]
+
 [[lineages]]
 key = "denv1"
 title = "Dengue virus 1"
 reference_fasta = "denv1/reference.fasta"
 reference_genbank = "denv1/reference.gb"
 annotation = "denv1/genome_annotation.gff3"
-# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
-min_valid_nt = 10000
 # Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
 # khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
 max_divergence = 0.25
@@ -72,8 +75,6 @@ title = "Dengue virus 2"
 reference_fasta = "denv2/reference.fasta"
 reference_genbank = "denv2/reference.gb"
 annotation = "denv2/genome_annotation.gff3"
-# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
-min_valid_nt = 10000
 # Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
 # khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
 max_divergence = 0.25
@@ -84,8 +85,6 @@ title = "Dengue virus 3"
 reference_fasta = "denv3/reference.fasta"
 reference_genbank = "denv3/reference.gb"
 annotation = "denv3/genome_annotation.gff3"
-# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
-min_valid_nt = 10000
 # Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
 # khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
 max_divergence = 0.25
@@ -96,8 +95,6 @@ title = "Dengue virus 4"
 reference_fasta = "denv4/reference.fasta"
 reference_genbank = "denv4/reference.gb"
 annotation = "denv4/genome_annotation.gff3"
-# Số A, C, G, T tối thiểu sau khi gióng để một genome được vào cây.
-min_valid_nt = 10000
 # Trong một serotype, genome khác reference nhiều nhất khoảng 19% (genotype rừng của DENV2); genome của serotype
 # khác thì khác khoảng 31%. Ngưỡng nằm giữa hai mức đó (NGUON.md).
 max_divergence = 0.25

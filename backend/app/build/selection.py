@@ -116,11 +116,13 @@ def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
         serotype = case((submitted, SampleAlignment.lineage), else_=meta[lineage_column].astext)
         conditions.append(serotype == dataset.serotype)
     if pathogen.min_gene_coverage is not None and dataset.gene != GENOME:
-        # Cột độ phủ của ingest (ví dụ `E_coverage`) là chuỗi; giá trị không phải số coi như không có độ phủ.
+        # Cột độ phủ của ingest (ví dụ `E_coverage`) là chuỗi; giá trị không phải số coi như không có độ phủ. Bản ghi
+        # GenBank thiếu cột thì qua (như trước); mẫu nộp thiếu khoá thì chưa đủ điều kiện: độ phủ của nó được tính lúc
+        # kiểm tra (`app/submissions/ingest.py`, Phase 54), thiếu là chưa tính.
         key = f"{dataset.gene}_coverage"
         text = meta[key].astext
         coverage = case((text.op("~")(_NUMBER), cast(text, Float)), else_=None)
-        conditions.append(or_(~meta.has_key(key), coverage >= pathogen.min_gene_coverage))
+        conditions.append(or_(and_(~submitted, ~meta.has_key(key)), coverage >= pathogen.min_gene_coverage))
     return conditions
 
 

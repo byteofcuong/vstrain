@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   createAccount,
+  eGenes,
   fastaFile,
   genomesOutsideBuild,
   removeAccount,
@@ -165,7 +166,7 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await expect(row).toContainText("Hà Nội");
   await expect(row).toContainText("DENV1");
   // Người nộp biết mẫu tạm chỉ nằm trên cây genome cùng serotype (Phase 34).
-  await expect(row).toContainText("Mẫu tạm chỉ có trên cây genome cùng serotype.");
+  await expect(row).toContainText("cây gộp bốn serotype không nhận mẫu tạm");
   // Form không được chọn "Công bố ngay": mẫu chưa công bố (Phase 38).
   await expect(row).toContainText("chưa công bố");
   await expect(row.getByRole("button", { name: "Công bố" })).toBeVisible();
@@ -175,8 +176,14 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   internalId = mine.items[0].internalId;
   expect(internalId).toMatch(/^S\d{7,}$/);
 
-  // Từ đó đi thẳng tới cây, với mẫu này được chọn sẵn.
-  await row.getByRole("link", { name: /Xem trên cây/ }).click();
+  // Genome phủ đủ gen E nên là tip tạm của cả cây genome và cây gen E (Phase 54).
+  await expect(row.locator(".kind")).toHaveText("Genome");
+  expect(mine.items[0].placements.map((where: { dataset: string }) => where.dataset).sort()).toEqual([
+    "dengue-denv1",
+    "dengue-denv1-e",
+  ]);
+  // Từ đó đi thẳng tới cây genome, với mẫu này được chọn sẵn.
+  await row.getByRole("link", { name: /Xem trên cây Dengue virus 1:/ }).click();
   await expect(page).toHaveURL(new RegExp(`${TREE}/t/${internalId}$`));
   const panel = page.getByRole("complementary", { name: "Mẫu tạm" });
   await expect(panel.getByRole("heading")).toContainText(SAMPLE_NAME);
@@ -491,6 +498,50 @@ test("an administrator sees the sample of a lab but cannot correct it", async ({
   );
 });
 
+test("a lab that sequences only the E gene submits it and finds it on the E gene tree only (E12)", async ({ page }) => {
+  // Phase 54: cửa nộp nhận chuỗi từ 1.000 nt; chuỗi chỉ có gen E là tip tạm của cây gen E cùng serotype, không của
+  // cây genome, và "Mẫu của tôi" nói loại chuỗi cùng các cây mẫu hợp.
+  const [gene] = eGenes("denv1", 1);
+  const name = "Gen E/01";
+  await logIn(page, lab);
+  await page.goto("/submit");
+  await page.getByLabel("Tên mẫu").fill(name);
+  await date(page).fill(gene.date);
+  await province(page).selectOption({ label: "Hà Nội" });
+  await page.getByLabel("File FASTA").setInputFiles(fastaFile("gen-e.fasta", `>e\n${gene.sequence}\n`));
+  await submitButton(page).click();
+  // Chuỗi lấy từ GenBank nên form hỏi lại như với genome.
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Chuỗi này giống hệt" })
+    .getByRole("button", { name: "Vẫn nộp" })
+    .click();
+
+  await expect(page).toHaveURL(/\/mine$/);
+  const row = page.getByRole("row", { name: new RegExp(name) });
+  await expect(row).toContainText("Đang là mẫu tạm trên cây", { timeout: 30_000 });
+  await expect(row).toContainText("DENV1");
+  await expect(row.locator(".kind")).toHaveText("Gen E");
+  await expect(row.locator(".targets")).toContainText("Dengue virus 1, gen E");
+  await expect(row.locator(".targets")).not.toContainText("Dengue virus 1: ");
+
+  const item = (await (await page.request.get("/api/submissions")).json()).items.find(
+    (one: { displayName: string }) => one.displayName === name,
+  );
+  expect(item.kind).toBe("E");
+  expect(item.placements.map((where: { dataset: string }) => where.dataset)).toEqual(["dengue-denv1-e"]);
+  expect(item.targets.map((where: { dataset: string }) => where.dataset)).toContain("dengue-denv1-e");
+  expect(item.targets.every((where: { dataset: string }) => where.dataset.endsWith("-e"))).toBe(true);
+
+  await row.getByRole("link", { name: /Xem trên cây/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/t/${item.internalId}$`));
+  const panel = page.getByRole("complementary", { name: "Mẫu tạm" });
+  await expect(panel.getByRole("heading")).toContainText(name);
+  // Cây genome không có mẫu này.
+  const genomeTips = await (await page.request.get("/api/datasets/dengue-denv1/placements?scope=mine")).json();
+  expect(genomeTips.items.map((tip: { internalId: string }) => tip.internalId)).not.toContain(item.internalId);
+});
+
 test("a lab submits several genomes at once, and sending the batch again submits only what it confirms (B9)", async ({
   page,
 }) => {
@@ -515,7 +566,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
   const send = async () => {
     await page.goto("/submit");
     await page.getByLabel("Nhiều mẫu").check();
-    await page.getByLabel("File FASTA (nhiều genome)").setInputFiles(fastaFile("lo.fasta", fasta));
+    await page.getByLabel("File FASTA (nhiều chuỗi)").setInputFiles(fastaFile("lo.fasta", fasta));
     await page.getByLabel("File TSV thông tin mẫu").setInputFiles(fastaFile("lo.tsv", metadata));
     await page.getByRole("button", { name: "Nộp các mẫu" }).click();
   };
@@ -552,7 +603,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
   });
   await page.goto("/submit");
   await page.getByLabel("Nhiều mẫu").check();
-  await page.getByLabel("File FASTA (nhiều genome)").setInputFiles(fastaFile("lo.fasta", fasta));
+  await page.getByLabel("File FASTA (nhiều chuỗi)").setInputFiles(fastaFile("lo.fasta", fasta));
   await page.getByLabel("File TSV thông tin mẫu").setInputFiles(fastaFile("lo.tsv", metadata));
   await page.getByRole("button", { name: "Nộp các mẫu" }).dblclick();
   await expect(result.getByRole("heading")).toBeVisible();

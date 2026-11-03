@@ -210,6 +210,10 @@ export interface Submission {
   rejectCode: string | null;
   rejectMessage: string | null;
   lineage: string | null;
+  /** `genome` hay tên gen (dengue: `E`) khi mẫu đã nhận; `null` khi chưa nhận hay bị từ chối (Phase 54). */
+  kind: string | null;
+  /** Các cây mà mẫu đã nhận hợp, tức sẽ vào khi đã công bố; rỗng khi chưa nhận (Phase 54). */
+  targets: { dataset: string; title: string }[];
   coverage: number | null;
   validNt: number | null;
   sequenceLength: number | null;

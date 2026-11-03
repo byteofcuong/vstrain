@@ -97,7 +97,8 @@ export function problemMessage(code: string | undefined): MessageKey {
   return code !== undefined && KNOWN_PROBLEMS.has(code) ? (`problem_${code}` as MessageKey) : "problem_OTHER";
 }
 
-const KNOWN_REJECTIONS = new Set<string>(["NOT_THIS_PATHOGEN", "TOO_FEW_VALID_SITES"]);
+// `TOO_FEW_VALID_SITES` chỉ còn ở mẫu bị từ chối trước Phase 54 (ngưỡng 10 nghìn nt đã bỏ).
+const KNOWN_REJECTIONS = new Set<string>(["NOT_THIS_PATHOGEN", "NOT_GENOME_OR_E", "TOO_FEW_VALID_SITES"]);
 
 export function rejectionMessage(code: string | null): MessageKey {
   return code !== null && KNOWN_REJECTIONS.has(code) ? (`reject_${code}` as MessageKey) : "reject_OTHER";
@@ -107,6 +108,12 @@ export function rejectionMessage(code: string | null): MessageKey {
 export function droppedReasonKey(reason: string): MessageKey {
   const known = (DROP_REASONS as readonly string[]).includes(reason);
   return `droppedReason_${known ? reason : "unknown"}` as MessageKey;
+}
+
+/** Tên loại chuỗi của một mẫu đã nhận (Phase 54): genome, gen E, hay gen khác mà workflow có cây. */
+export function kindLabel(kind: string): { key: MessageKey; gene?: string } {
+  if (kind === "genome" || kind === "E") return { key: `kind_${kind}` as MessageKey };
+  return { key: "kind_gene", gene: kind };
 }
 
 /** Lời báo khi server không nhận thêm mẫu (429): chờ các mẫu đang kiểm tra xong, hoặc đã hết lượt của hôm nay. */

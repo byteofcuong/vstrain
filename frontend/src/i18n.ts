@@ -556,8 +556,8 @@ const MESSAGES = {
   onlyMine: { vi: "Chỉ mẫu của tôi", en: "Only mine" },
   submissionsShown: { vi: "Danh sách", en: "List" },
   submitIntro: {
-    vi: "Nộp một genome dengue. Mẫu được kiểm tra chất lượng rồi gắn tạm lên cây trong vài giây. Khi đã công bố, mẫu được đưa vào lần dựng lại cây sau đó (cây được xét dựng lại mỗi ngày); “Mẫu của tôi” cho biết mẫu đã vào cây chưa, và lý do nếu workflow bỏ nó.",
-    en: "Submit one dengue genome. It is quality-checked and attached to the tree provisionally within seconds. Once published, it is put into the following rebuild of the tree (trees are considered for a rebuild every day); “My samples” says whether it is in the tree, and why not if the workflow left it out.",
+    vi: "Nộp một chuỗi dengue: một genome (từ 5.000 vị trí A, C, G, T), hoặc chỉ gen E (từ 1.000 nucleotide, phủ ít nhất 90% gen E), như cây của Nextstrain. Mẫu được kiểm tra chất lượng rồi gắn tạm lên cây trong vài giây: genome lên cây genome và cây gen E, chuỗi gen E lên cây gen E. Khi đã công bố, mẫu được đưa vào lần dựng lại cây sau đó (cây được xét dựng lại mỗi ngày); “Mẫu của tôi” cho biết mẫu hợp những cây nào, đã vào cây chưa, và lý do nếu workflow bỏ nó.",
+    en: "Submit one dengue sequence: a genome (at least 5,000 A, C, G or T), or only the E gene (at least 1,000 nucleotides, covering at least 90% of the E gene), as the Nextstrain trees take. It is quality-checked and attached to the trees provisionally within seconds: a genome to the genome tree and the E gene tree, an E gene sequence to the E gene tree. Once published, it is put into the following rebuild of the trees (trees are considered for a rebuild every day); “My samples” says which trees it fits, whether it is in them, and why not if the workflow left it out.",
   },
   sampleName: { vi: "Tên mẫu", en: "Sample name" },
   sampleNameHint: {
@@ -584,8 +584,8 @@ const MESSAGES = {
   hostUnknown: { vi: "Không rõ", en: "Not known" },
   fastaFile: { vi: "File FASTA", en: "FASTA file" },
   fastaHint: {
-    vi: "Một genome, tối đa 2 MB. Tên ghi trong file không được dùng.",
-    en: "One genome, at most 2 MB. The name written in the file is not used.",
+    vi: "Một genome hay một chuỗi gen E, tối đa 2 MB. Tên ghi trong file không được dùng.",
+    en: "One genome or one E gene sequence, at most 2 MB. The name written in the file is not used.",
   },
   submitting: { vi: "Đang gửi…", en: "Sending…" },
   identicalTitle: {
@@ -605,18 +605,18 @@ const MESSAGES = {
   submitOne: { vi: "Một mẫu", en: "One sample" },
   submitMany: { vi: "Nhiều mẫu", en: "Several samples" },
   batchIntro: {
-    vi: "Nộp tới 20 genome dengue một lần: một file FASTA chứa các genome, và một file TSV ghi thông tin của từng mẫu. Mỗi genome được kiểm tra và gắn tạm lên cây như khi nộp một mẫu; dòng nào sai thì chỉ dòng đó không được nộp.",
-    en: "Submit up to 20 dengue genomes at once: one FASTA file with the genomes, and one TSV file with the details of each sample. Each genome is checked and attached to the tree as for a single sample; a wrong row keeps only that row out.",
+    vi: "Nộp tới 20 chuỗi dengue một lần (genome hay gen E, như khi nộp một mẫu): một file FASTA chứa các chuỗi, và một file TSV ghi thông tin của từng mẫu. Mỗi chuỗi được kiểm tra và gắn tạm lên cây như khi nộp một mẫu; dòng nào sai thì chỉ dòng đó không được nộp.",
+    en: "Submit up to 20 dengue sequences at once (genomes or E genes, as for a single sample): one FASTA file with the sequences, and one TSV file with the details of each sample. Each sequence is checked and attached to the trees as for a single sample; a wrong row keeps only that row out.",
   },
   batchColumns: {
     vi: "File TSV có dòng tiêu đề với các cột name (đúng tên ghi sau dấu > trong file FASTA, cũng là tên mẫu), collection_date (YYYY, YYYY-MM hoặc YYYY-MM-DD), province (tên tỉnh, thành như trong danh sách, hoặc mã của nó), và host nếu có.",
     en: "The TSV file has a header line with the columns name (exactly the name after > in the FASTA file, also the sample name), collection_date (YYYY, YYYY-MM or YYYY-MM-DD), province (the province name as in the list, or its code), and host if known.",
   },
   batchTemplate: { vi: "Tải file TSV mẫu", en: "Download a template TSV" },
-  fastaFileMany: { vi: "File FASTA (nhiều genome)", en: "FASTA file (several genomes)" },
+  fastaFileMany: { vi: "File FASTA (nhiều chuỗi)", en: "FASTA file (several sequences)" },
   fastaManyHint: {
-    vi: "Tối đa 20 genome, 2 MB. Tên mỗi genome là chữ đầu tiên sau dấu >.",
-    en: "At most 20 genomes, 2 MB. Each genome is named by the first word after >.",
+    vi: "Tối đa 20 chuỗi, 2 MB. Tên mỗi chuỗi là chữ đầu tiên sau dấu >.",
+    en: "At most 20 sequences, 2 MB. Each sequence is named by the first word after >.",
   },
   metadataFile: { vi: "File TSV thông tin mẫu", en: "TSV file of sample details" },
   metadataHint: { vi: "Tối đa 256 KB, mã UTF-8.", en: "At most 256 KB, UTF-8." },
@@ -638,8 +638,8 @@ const MESSAGES = {
   },
   batchNoName: { vi: "(không tên)", en: "(no name)" },
   batch_TOO_MANY_SEQUENCES: {
-    vi: "File có hơn 20 genome. Chia thành nhiều lần nộp.",
-    en: "The file holds more than 20 genomes. Split it into several submissions.",
+    vi: "File có hơn 20 chuỗi. Chia thành nhiều lần nộp.",
+    en: "The file holds more than 20 sequences. Split it into several submissions.",
   },
   batch_METADATA_TOO_LARGE: { vi: "File TSV lớn hơn 256 KB.", en: "The TSV file is larger than 256 KB." },
   batch_METADATA_REQUIRED: { vi: "Chọn một file TSV thông tin mẫu.", en: "Choose a TSV file of sample details." },
@@ -661,8 +661,8 @@ const MESSAGES = {
     en: "No row of the TSV file has this name.",
   },
   batch_MISSING_SEQUENCE: {
-    vi: "File FASTA không có genome nào mang tên này.",
-    en: "No genome in the FASTA file has this name.",
+    vi: "File FASTA không có chuỗi nào mang tên này.",
+    en: "No sequence in the FASTA file has this name.",
   },
   batch_AMBIGUOUS_UNIT: {
     vi: "Tên này ứng với hai tỉnh, thành vào ngày lấy mẫu (năm 2025 có cả bộ 63 và bộ 34). Ghi mã, ví dụ vn63:ha-noi.",
@@ -706,16 +706,16 @@ const MESSAGES = {
     en: "The sequence has a character that is not a nucleotide code.",
   },
   problem_SEQUENCE_TOO_SHORT: {
-    vi: "Chuỗi quá ngắn để là một genome dengue (cần ít nhất 10.000 nucleotide).",
-    en: "The sequence is too short for a dengue genome (at least 10,000 nucleotides are needed).",
+    vi: "Chuỗi quá ngắn (cần ít nhất 1.000 nucleotide: một gen E hay một genome dengue).",
+    en: "The sequence is too short (at least 1,000 nucleotides are needed: a dengue E gene or genome).",
   },
   problem_SEQUENCE_TOO_LONG: {
     vi: "Chuỗi dài hơn một genome dengue.",
     en: "The sequence is longer than a dengue genome.",
   },
   problem_TOO_FEW_KNOWN_BASES: {
-    vi: "Chuỗi có quá nhiều vị trí không đọc được (cần ít nhất 10.000 vị trí là A, C, G hoặc T).",
-    en: "Too many positions of the sequence are unreadable (at least 10,000 must be A, C, G or T).",
+    vi: "Chuỗi có quá nhiều vị trí không đọc được (cần ít nhất 1.000 vị trí là A, C, G hoặc T).",
+    en: "Too many positions of the sequence are unreadable (at least 1,000 must be A, C, G or T).",
   },
   problem_FASTA_TOO_LARGE: { vi: "File lớn hơn 2 MB.", en: "The file is larger than 2 MB." },
   problem_FILE_REQUIRED: { vi: "Chọn một file FASTA.", en: "Choose a FASTA file." },
@@ -765,11 +765,19 @@ const MESSAGES = {
     en: "The sequence is not close enough to the reference of any dengue serotype.",
   },
   reject_TOO_FEW_VALID_SITES: {
-    vi: "Sau khi gióng theo reference, số vị trí đọc được không đủ (cần 10.000).",
-    en: "After alignment to the reference, too few positions are readable (10,000 are needed).",
+    vi: "Sau khi gióng theo reference, số vị trí đọc được không đủ theo ngưỡng cũ của hệ thống (mẫu nộp trước khi nhận chuỗi gen E).",
+    en: "After alignment to the reference, too few positions were readable under the former threshold (a sample submitted before E gene sequences were taken).",
+  },
+  reject_NOT_GENOME_OR_E: {
+    vi: "Chuỗi không là một genome (cần ít nhất 5.000 vị trí A, C, G, T) và không phủ đủ gen E (cần ít nhất 90% gen E đọc được).",
+    en: "The sequence is not a genome (at least 5,000 A, C, G or T are needed) and does not cover enough of the E gene (at least 90% of the E gene must be readable).",
   },
   reject_OTHER: { vi: "Mẫu không qua được bước kiểm tra.", en: "The sample did not get through the check." },
   serotype: { vi: "Serotype", en: "Serotype" },
+  kind_genome: { vi: "Genome", en: "Genome" },
+  kind_E: { vi: "Gen E", en: "E gene" },
+  kind_gene: { vi: "Gen {gene}", en: "{gene} gene" },
+  targetsNote: { vi: "Hợp các cây: {titles}.", en: "Fits the trees: {titles}." },
   viewOnTree: { vi: "Xem trên cây {title}", en: "See on the tree {title}" },
   // Vì sao lần dựng gần nhất của một cây không có mẫu (Phase 52, `submission_outcome.reason`).
   droppedReason_no_room: {
@@ -793,8 +801,8 @@ const MESSAGES = {
     en: "Not in the tree {title} at the last build: the workflow left the sample out at a step that could not be told. It is considered again when the tree is rebuilt.",
   },
   placedNote: {
-    vi: "Mẫu tạm chỉ có trên cây genome cùng serotype. Khi đã công bố, mẫu vào các cây dengue khác hợp với nó khi những cây đó được dựng lại.",
-    en: "A provisional sample is only on the genome tree of its serotype. Once published, it joins the other dengue trees it fits when they are rebuilt.",
+    vi: "Mẫu tạm có trên cây genome và cây gen E cùng serotype (genome lên cả hai nếu phủ ít nhất 90% gen E, chuỗi gen E chỉ lên cây gen E); cây gộp bốn serotype không nhận mẫu tạm. Khi đã công bố, mẫu vào mọi cây dengue hợp với nó khi những cây đó được dựng lại.",
+    en: "A provisional sample is on the genome tree and the E gene tree of its serotype (a genome on both when it covers at least 90% of the E gene, an E gene sequence on the E gene tree only); the tree of all four serotypes takes no provisional samples. Once published, it joins every dengue tree it fits when those trees are rebuilt.",
   },
   correctSample: { vi: "Sửa", en: "Correct" },
   editSample: { vi: "Sửa thông tin mẫu", en: "Correct a sample" },
@@ -1029,6 +1037,7 @@ const MESSAGES = {
   jobTook: { vi: "Chạy trong", en: "Took" },
   jobKind_align_pending: { vi: "Gióng mẫu đã nhập", en: "Align imported samples" },
   jobKind_build_dataset: { vi: "Dựng cây", en: "Build tree" },
+  jobKind_gene_coverage: { vi: "Tính bù độ phủ gen E", en: "Fill in E gene coverage" },
   jobKind_ingest_genbank: { vi: "Nạp GenBank hằng ngày", en: "Daily GenBank update" },
   jobKind_ingest_sample: { vi: "Kiểm tra mẫu nộp", en: "Check submitted sample" },
   jobKind_place_pending: { vi: "Gắn lại mẫu tạm", en: "Re-place provisional samples" },

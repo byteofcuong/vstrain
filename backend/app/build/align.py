@@ -21,6 +21,7 @@ from app.pathogens import Lineage
 from app.samples.importer import read_fasta
 
 _TIMEOUT_SECONDS = 1800
+_TRANSLATION = "translation_{cds}.fasta"  # mẫu tên file bản dịch của Nextclade, `{cds}` là tên gen
 # Mã nucleotide của IUPAC và dấu gạch; chuỗi đã được viết hoa lúc nhập.
 _NUCLEOTIDES = re.compile(r"[ACGTURYKMSWBDHVN-]+")
 
@@ -103,8 +104,13 @@ def align_sequences(
     *,
     name: str = "align",
     tool_version: str | None = None,
+    translations: bool = False,
 ) -> list[dict[str, Any]]:
-    """Gióng một lô chuỗi theo reference của `lineage`; trả về một dòng `sample_alignment` cho mỗi mẫu, chưa ghi."""
+    """Gióng một lô chuỗi theo reference của `lineage`; trả về một dòng `sample_alignment` cho mỗi mẫu, chưa ghi.
+
+    `translations`: Nextclade ghi thêm bản dịch của từng gen vào thư mục của lần gióng, để đọc độ phủ gen bằng
+    `read_translations` (Phase 54).
+    """
     # Chuỗi có ký tự không phải mã nucleotide (xuống dòng, dấu ">", chữ ngoài ASCII) không được ghi ra file:
     # nó có thể tạo ra một dòng tiêu đề giả, hoặc làm hỏng cả lô.
     usable = [sample for sample in samples if is_nucleotide_text(sample.sequence)]
@@ -130,6 +136,7 @@ def align_sequences(
                 *lineage.nextclade_alignment_args,
                 f"--output-fasta={folder / 'aligned.fasta'}",
                 f"--output-tsv={folder / 'nextclade.tsv'}",
+                *([f"--output-translations={folder / _TRANSLATION}"] if translations else []),
                 f"--jobs={settings.tool_threads}",
                 folder / "input.fasta",
             ],
@@ -158,6 +165,18 @@ def align_sequences(
         }
         for sample in samples
     ]
+
+
+def read_translations(context: JobContext, name: str, gene: str) -> dict[str, str]:
+    """Bản dịch của `gene` mà lần gióng `name` (với `translations=True`) đã ghi, theo mã nội bộ của mẫu.
+
+    Nextclade không ghi file cho gen mà không mẫu nào dịch được; khi đó không mẫu nào có bản dịch.
+    """
+    path = context.work_dir / name / _TRANSLATION.replace("{cds}", gene)
+    if not path.is_file():
+        return {}
+    with path.open(encoding="ascii") as handle:
+        return dict(read_fasta(handle))
 
 
 def store_alignments(session: Session, rows: Sequence[dict[str, Any]]) -> None:

@@ -6,7 +6,7 @@ import { datasetPath } from "../route";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { useSubmissions } from "../state/submissions";
-import { canCorrect, canPublish, droppedReasonKey, rejectionMessage } from "../submit/form";
+import { canCorrect, canPublish, droppedReasonKey, kindLabel, rejectionMessage } from "../submit/form";
 import { Choice } from "./Choice";
 import { Link } from "./Link";
 
@@ -195,7 +195,14 @@ export function MySamplesPage() {
                 </th>
                 <td>{item.collectionDate}</td>
                 <td>{unitName(provinces.units, item.unitCode, lang)}</td>
-                <td>{item.lineage?.toUpperCase() ?? ""}</td>
+                <td>
+                  {item.lineage?.toUpperCase() ?? ""}
+                  {item.kind !== null && (
+                    <small className="kind" data-kind={item.kind}>
+                      {t(kindLabel(item.kind).key, { gene: kindLabel(item.kind).gene ?? "" })}
+                    </small>
+                  )}
+                </td>
                 <td>
                   <span className="stage">{t(`stage_${item.stage}`)}</span>
                   {item.publishedAt === null && <span className="tag tag--private">{t("unpublishedTag")}</span>}
@@ -209,6 +216,11 @@ export function MySamplesPage() {
                     </Link>
                   ))}
                   {item.stage === "placed" && <small className="placed-note">{t("placedNote")}</small>}
+                  {item.targets.length > 0 && (
+                    <small className="targets">
+                      {t("targetsNote", { titles: item.targets.map((target) => target.title).join(", ") })}
+                    </small>
+                  )}
                   {item.droppedFrom.map((where) => (
                     <small key={`dropped-${where.dataset}`} className="dropped" data-reason={where.reason}>
                       {t(droppedReasonKey(where.reason), { title: where.title })}

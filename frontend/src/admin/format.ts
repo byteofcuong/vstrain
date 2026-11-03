@@ -50,6 +50,7 @@ export function intervalLabel(hours: number | null): { key: MessageKey; values?:
 const JOB_KINDS: ReadonlyMap<string, MessageKey> = new Map([
   ["align_pending", "jobKind_align_pending"],
   ["build_dataset", "jobKind_build_dataset"],
+  ["gene_coverage", "jobKind_gene_coverage"],
   ["ingest_genbank", "jobKind_ingest_genbank"],
   ["ingest_sample", "jobKind_ingest_sample"],
   ["place_pending", "jobKind_place_pending"],

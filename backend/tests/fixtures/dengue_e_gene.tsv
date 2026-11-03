@@ -1,0 +1,7 @@
+role	accession	strain	date	region	country	division	location	host	serotype_genbank	is_lab_host	E_coverage
+e	OP090342	53DX-702A	2022-06-07	Asia	Vietnam			Homo sapiens	denv1		1.0
+e	PP434971	HCBD2534	2019-08-XX	Asia	Vietnam			Homo sapiens	denv2		1.0
+e	MH594462	0245.2018	2018-01-24	Asia	Vietnam			Homo sapiens	denv3		1.0
+e	OP503410	22DX-3-0591	2014-02-24	Asia	Vietnam			Homo sapiens	denv4		1.0
+e_partial	PP564728	23GZ19325_D1E_A	2023-09-21	Asia	China			Homo sapiens	denv1		0.788
+genome_without_e	PV344257	DENV1_06469TH	2015-11-12	Asia	Thailand			Homo sapiens	denv1		0.84

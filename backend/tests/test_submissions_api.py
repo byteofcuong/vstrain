@@ -6,7 +6,7 @@ import unicodedata
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import object_session
 
 from app.accounts import passwords
@@ -196,11 +196,22 @@ def test_a_sample_just_submitted_is_not_public_yet(client, lab):
     assert client.get("/api/samples").json()["total"] == 0
 
 
+def test_a_sequence_of_one_thousand_nucleotides_is_taken_in_for_the_check(session, client, lab):
+    # Phase 54: ngưỡng nộp là `min_length` nhỏ nhất của các cây (gen E: 1.000), không còn 10.000.
+    response = submit(client, fasta=">mau\n" + "ACGT" * 250)
+
+    assert response.status_code == 201, response.json()
+    assert counts(session) == (1, 1, 1)
+
+
 @pytest.mark.parametrize(
     ("changes", "expected"),
     [
         ({"fasta": "đây không phải FASTA"}, ("fasta", "NOT_FASTA")),
         ({"fasta": ">mau\n" + "ACGT" * 100}, ("fasta", "SEQUENCE_TOO_SHORT")),
+        # Từ Phase 54 chuỗi từ 1.000 nt được nhận (cây gen E của workflow); 999 thì không.
+        ({"fasta": ">mau\n" + "ACG" * 333}, ("fasta", "SEQUENCE_TOO_SHORT")),
+        ({"fasta": ">mau\n" + "ACGT" * 249 + "ACGN"}, ("fasta", "TOO_FEW_KNOWN_BASES")),
         ({"fasta": ">mau\n" + "ACGT" * 3000}, ("fasta", "SEQUENCE_TOO_LONG")),
         ({"fasta": ">mau\n" + GENOME[:5000] + "!" + GENOME[5000:]}, ("fasta", "INVALID_CHARACTERS")),
         ({"fasta": f">mot\n{GENOME}\n>hai\n{GENOME}\n"}, ("fasta", "MULTIPLE_SEQUENCES")),
@@ -977,39 +988,128 @@ def test_a_tool_that_breaks_on_every_sample_fails_the_job_after_trying_them_all(
     assert session.scalar(select(func.count()).select_from(SamplePlacement)) == 0
 
 
-def test_a_sample_is_placed_only_on_the_genome_tree_of_its_serotype(
-    session, client, lab, data_dir, tmp_path, monkeypatch
-):
-    # Mẫu được gióng theo reference genome: toạ độ không khớp cây gen E, và cây gộp bốn serotype không phải của nó.
-    genome = make_dataset(session)
-    others = [make_dataset(session, "dengue-denv2", "denv2")]
-    for slug, serotype, gene in [("dengue-denv1-e", "denv1", "E"), ("dengue-all", "all", "genome")]:
+def gene_trees(session, data_dir) -> None:
+    """Mọi kiểu cây mà một mẫu DENV1 có thể gặp, mỗi cây có một build đã publish."""
+    datasets = [make_dataset(session), make_dataset(session, "dengue-denv2", "denv2")]
+    for slug, serotype, gene in [
+        ("dengue-denv1-e", "denv1", "E"),
+        ("dengue-denv2-e", "denv2", "E"),
+        ("dengue-all", "all", "genome"),
+        ("dengue-all-e", "all", "E"),
+    ]:
+        min_length = 5000 if gene == "genome" else 1000
         dataset = DatasetDef(
-            slug=slug, title=slug, pathogen="dengue", serotype=serotype, gene=gene, min_length=1000, max_samples=2000
+            slug=slug,
+            title=slug,
+            pathogen="dengue",
+            serotype=serotype,
+            gene=gene,
+            min_length=min_length,
+            max_samples=2000,
         )
         session.add(dataset)
-        others.append(dataset)
+        datasets.append(dataset)
     session.flush()
-    for dataset in [genome, *others]:
+    for dataset in datasets:
         published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
-    sample = submitted(session, client)
+
+
+def accepted_kind(session, client, fasta: str, coverage: str | None) -> Sample:
+    """Mẫu nộp đã qua kiểm tra (serotype DENV1), với độ phủ gen E như job kiểm tra đã ghi."""
+    sample = submitted(session, client) if fasta is None else submitted_fasta(session, client, fasta)
     aligned(session, sample)
+    if coverage is not None:
+        sample.meta = {**(sample.meta or {}), "E_coverage": coverage}
+    session.flush()
+    return sample
+
+
+def submitted_fasta(session, client, fasta: str) -> Sample:
+    internal_id = submit(client, fasta=fasta).json()["internalId"]
+    return session.scalars(select(Sample).where(Sample.internal_id == internal_id)).one()
+
+
+E_ONLY = ">e\n" + "ACGT" * 371 + "A\n"  # 1.485 A, C, G, T: một gen E, không đủ một genome
+ALMOST_GENOME = ">g\n" + "ACGT" * 1249 + "ACG\n"  # 4.999
+
+
+@pytest.mark.parametrize(
+    ("fasta", "coverage", "trees", "targets"),
+    [
+        # Genome phủ đủ gen E: cây genome và cây gen E cùng serotype; không cây `all` nào nhận tip tạm.
+        (
+            None,
+            "1.0",
+            ["dengue-denv1", "dengue-denv1-e"],
+            ["dengue-all", "dengue-all-e", "dengue-denv1", "dengue-denv1-e"],
+        ),
+        # Genome khuyết gen E: chỉ cây genome.
+        (None, "0.84", ["dengue-denv1"], ["dengue-all", "dengue-denv1"]),
+        (None, "0.899", ["dengue-denv1"], ["dengue-all", "dengue-denv1"]),
+        (
+            None,
+            "0.9",
+            ["dengue-denv1", "dengue-denv1-e"],
+            ["dengue-all", "dengue-all-e", "dengue-denv1", "dengue-denv1-e"],
+        ),
+        # Chỉ gen E: chỉ cây gen E, kể cả khi chuỗi chỉ thiếu một vị trí để là genome.
+        (E_ONLY, "1.0", ["dengue-denv1-e"], ["dengue-all-e", "dengue-denv1-e"]),
+        (ALMOST_GENOME, "0.95", ["dengue-denv1-e"], ["dengue-all-e", "dengue-denv1-e"]),
+        # Thiếu độ phủ (chưa tính bù): không lên cây gen E.
+        (E_ONLY, None, [], []),
+    ],
+    ids=["genome", "genome-without-e", "coverage-0.899", "coverage-0.9", "e-only", "4999-nt", "no-coverage"],
+)
+def test_a_sample_is_placed_on_the_trees_of_its_serotype_that_its_kind_fits(
+    session, client, lab, data_dir, tmp_path, monkeypatch, fasta, coverage, trees, targets
+):
+    # Phase 54: genome lên cây genome và cây gen E; chuỗi chỉ có gen E chỉ lên cây gen E; cây gộp bốn serotype không có
+    # reference chung nên không nhận tip tạm; serotype khác không bao giờ.
+    gene_trees(session, data_dir)
+    sample = accepted_kind(session, client, fasta, coverage)
     tried: list[str] = []
     fake_placing(monkeypatch, lambda dataset, sample: tried.append(dataset.slug) and False)
 
     placed = placement.place_sample(placing(session, tmp_path / "1", "place_pending", {"dataset": "x"}), sample.id)
 
-    assert (placed.placed, placed.full, tried) == (["dengue-denv1"], [], ["dengue-denv1"])
-    for slug in ("dengue-denv1-e", "dengue-all"):
-        context = placing(session, tmp_path / slug, "place_pending", {"dataset": slug})
-        assert placement.place_pending(context) == {
-            "dataset": slug,
-            "build_id": None,
-            "placed": 0,
-            "unplaced": 0,
-            "skipped": 0,
-        }
-    assert tried == ["dengue-denv1"]
+    assert (placed.placed, placed.full, tried) == (trees, [], trees)
+    described = service.describe(session, [sample.id])[0]
+    assert [target["dataset"] for target in described["targets"]] == targets
+    # Job gắn lại sau một lần dựng cây chọn đúng những mẫu đó, ở mọi cây.
+    session.execute(delete(SamplePlacement))
+    for slug in ("dengue-denv1", "dengue-denv1-e", "dengue-denv2-e", "dengue-all", "dengue-all-e"):
+        result = placement.place_pending(placing(session, tmp_path / slug, "place_pending", {"dataset": slug}))
+        assert result["placed"] == (1 if slug in trees else 0), slug
+        assert (result["build_id"] is None) == slug.startswith("dengue-all"), slug
+
+
+def test_the_api_tells_the_kind_of_a_sample_and_the_trees_it_will_join(session, client, lab, data_dir):
+    gene_trees(session, data_dir)
+    e_only = accepted_kind(session, client, E_ONLY, "1.0")
+    genome = accepted_kind(session, client, None, "1.0")
+    waiting = submitted(session, client)
+
+    items = {item["internalId"]: item for item in client.get("/api/submissions").json()["items"]}
+
+    assert (
+        items[e_only.internal_id]["kind"],
+        items[genome.internal_id]["kind"],
+        items[waiting.internal_id]["kind"],
+    ) == (
+        "E",
+        "genome",
+        None,
+    )
+    assert items[e_only.internal_id]["targets"] == [
+        {"dataset": "dengue-all-e", "title": "dengue-all-e"},
+        {"dataset": "dengue-denv1-e", "title": "dengue-denv1-e"},
+    ]
+    assert items[waiting.internal_id]["targets"] == []
+    # Mẫu bị ẩn vẫn có loại, nhưng không còn cây nào để vào.
+    e_only.status = "hidden"
+    session.flush()
+    hidden = client.get(f"/api/submissions/{e_only.internal_id}").json()
+    assert (hidden["kind"], hidden["targets"]) == ("E", [])
 
 
 def test_a_tree_that_cannot_take_a_new_sample_does_not_stop_the_other_trees(

@@ -11,6 +11,7 @@ from app.jobs.steps import JobContext
 from app.models import Sample, SampleAlignment, SampleSequence
 from app.pathogens import Lineage, get_pathogen
 from app.samples.importer import import_genbank, read_fasta
+from app.submissions.kinds import genome_min_length
 from tests.support import add_sample
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -108,12 +109,13 @@ def test_a_sequence_that_cannot_be_aligned_is_failed_without_stopping_the_batch(
 
 
 @pytest.mark.tools
-def test_a_partial_genome_is_aligned_but_has_too_few_valid_nucleotides_for_a_build(session, context):
+def test_a_partial_genome_is_aligned_but_has_too_few_valid_nucleotides_for_a_genome(session, context):
     align_batch(context, DENV1, ids(session, "MT804526"))
 
     partial = alignment(session, "MT804526")
     assert partial.status == "aligned"
-    assert 1_000 < partial.valid_nt < DENV1.min_valid_nt
+    # Ngưỡng genome là `min_length` của cây genome (Phase 54: `min_valid_nt` đã bỏ).
+    assert 1_000 < partial.valid_nt < genome_min_length(get_pathogen("dengue"))
 
 
 @pytest.mark.tools

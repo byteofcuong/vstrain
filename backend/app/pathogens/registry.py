@@ -16,13 +16,12 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
-from app.pathogens.lineage import Lineage
+from app.pathogens.lineage import GENOME, GeneReference, Lineage
 
 PATHOGENS_DIR = Path(__file__).parent
 # Gốc repo: `backend/app/pathogens` → gốc. Trong container là `/srv` (`/srv/backend`, `/srv/vendor`).
 REPO_ROOT = PATHOGENS_DIR.parents[2]
 CONFIG_NAME = "pathogen.toml"
-GENOME = "genome"
 
 _OUTPUT_FIELDS = {"serotype", "gene"}
 # Kiểu workflow: cách dựng overlay, đích và đầu vào cho nó (`app/build/workflow.py`).
@@ -133,8 +132,18 @@ class _Selection(_Strict):
     always_include: list[Title] = []  # tên mẫu luôn vào cây (gốc của workflow ncov)
 
 
+NextcladeArg = Annotated[str, StringConstraints(pattern=r"^--[a-z0-9-]+=[^\s]+$")]
+
+
+class _GeneAlignment(_Strict):
+    # Tham số Nextclade khi gắn mẫu lên cây của một gen, theo rule cắt gen của workflow (Phase 54).
+    nextclade_args: list[NextcladeArg]
+
+
 class _Alignment(_Strict):
-    nextclade_args: list[Annotated[str, StringConstraints(pattern=r"^--[a-z0-9-]+=[^\s]+$")]]
+    nextclade_args: list[NextcladeArg]
+    # Mỗi gen khác genome của workflow; reference của gen nằm ở `<lineage>/<gen>/` (Phase 54).
+    genes: dict[Name, _GeneAlignment] = {}
 
 
 class _Lineage(_Strict):
@@ -143,7 +152,6 @@ class _Lineage(_Strict):
     reference_fasta: str
     reference_genbank: str
     annotation: str
-    min_valid_nt: int = Field(gt=0)
     max_divergence: float = Field(gt=0, lt=1)
 
 
@@ -179,6 +187,13 @@ class _Pathogen(_Strict):
                 raise ValueError(f"workflow.{name}: must use {{gene}} when the workflow has several genes")
         if self.lineages and self.alignment is None:
             raise ValueError("alignment: required when lineages are listed")
+        if self.alignment is not None:
+            wanted = genes - {GENOME}
+            if set(self.alignment.genes) != wanted:
+                raise ValueError(
+                    f"alignment.genes: must list exactly the workflow genes other than {GENOME}: "
+                    f"{', '.join(sorted(wanted)) or 'none'}"
+                )
         keys = [lineage.key for lineage in self.lineages]
         for key in keys:
             if key not in serotypes:
@@ -310,7 +325,6 @@ _TREE_IRRELEVANT = (
     ("datasets", "[]", "title_vi"),
     ("datasets", "[]", "title_en"),
     ("lineages", "[]", "title"),
-    ("lineages", "[]", "min_valid_nt"),
     ("lineages", "[]", "max_divergence"),
     ("alignment",),
 )
@@ -352,6 +366,23 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             f"workflow.root: {raw.workflow.root!r} must be the vendored folder holding workflow.path"
         )
     arguments = tuple(raw.alignment.nextclade_args) if raw.alignment else ()
+    gene_arguments = {
+        gene: tuple(item.nextclade_args) for gene, item in (raw.alignment.genes if raw.alignment else {}).items()
+    }
+
+    def gene_references(key: str) -> dict[str, GeneReference]:
+        # Quy ước: reference của gen G cho lineage K ở `K/G/` (sinh bằng `scripts/gene_reference.py`).
+        return {
+            gene: GeneReference(
+                gene=gene,
+                reference_fasta=_file(directory, f"{key}/{gene}/reference.fasta", f"lineages.{key}.{gene}"),
+                reference_genbank=_file(directory, f"{key}/{gene}/reference.gb", f"lineages.{key}.{gene}"),
+                annotation=_file(directory, f"{key}/{gene}/annotation.gff3", f"lineages.{key}.{gene}"),
+                nextclade_alignment_args=args,
+            )
+            for gene, args in gene_arguments.items()
+        }
+
     lineages = {
         item.key: Lineage(
             pathogen=raw.id,
@@ -360,9 +391,9 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             reference_fasta=_file(directory, item.reference_fasta, f"lineages.{item.key}.reference_fasta"),
             reference_genbank=_file(directory, item.reference_genbank, f"lineages.{item.key}.reference_genbank"),
             annotation=_file(directory, item.annotation, f"lineages.{item.key}.annotation"),
-            min_valid_nt=item.min_valid_nt,
             max_divergence=item.max_divergence,
             nextclade_alignment_args=arguments,
+            genes=gene_references(item.key),
         )
         for item in raw.lineages
     }

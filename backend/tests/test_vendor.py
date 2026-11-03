@@ -1,10 +1,13 @@
 import re
 import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
 from app.pathogens import get_pathogen
 from app.pathogens.vendor import verify_vendored
+from app.submissions.kinds import genome_min_length, submission_min_length
 
 DENGUE = get_pathogen("dengue")
 VENDORED = DENGUE.workflow.path.parent
@@ -112,3 +115,50 @@ def test_the_reference_of_submitted_samples_is_the_reference_of_the_workflow(key
 
     vendored = DENGUE.workflow.path / "defaults" / key / "reference.gb"
     assert lineage.reference_genbank.read_bytes() == vendored.read_bytes()
+
+
+# --- Ngưỡng và reference của mẫu nộp theo đúng workflow (Phase 54) ---
+
+
+def test_the_length_thresholds_are_the_filter_min_length_of_the_workflow():
+    yaml = pytest.importorskip("yaml")  # có trong image worker
+    config = yaml.safe_load((DENGUE.workflow.path / "defaults" / "config_dengue.yaml").read_text(encoding="utf-8"))
+    min_length = config["filter"]["min_length"]
+
+    assert {(dataset.gene, dataset.min_length) for dataset in DENGUE.datasets} == set(min_length.items())
+    assert (submission_min_length(DENGUE), genome_min_length(DENGUE)) == (min_length["E"], min_length["genome"])
+    assert (submission_min_length(DENGUE), genome_min_length(DENGUE)) == (1000, 5000)
+
+
+def test_the_e_gene_placement_arguments_are_those_of_the_rule_that_cuts_the_e_gene():
+    rules = (DENGUE.workflow.path / "rules" / "prepare_sequences_E.smk").read_text(encoding="utf-8")
+    rule = rules[rules.index("rule align_and_extract_E:") :]
+    seed_cover = re.search(r"--min-seed-cover (\S+)", rule).group(1)
+    min_length = re.search(r"min_length = (\d+)", rule).group(1)
+    assert "--min-length {params.min_length}" in rule
+
+    for lineage in DENGUE.lineages.values():
+        assert lineage.reference("E").nextclade_alignment_args == (
+            f"--min-seed-cover={seed_cover}",
+            f"--min-length={min_length}",
+        )
+
+
+def _bio_python() -> str:
+    """Python của image `nextstrain/base` (có Biopython): trình thông dịch chạy `augur`."""
+    augur = shutil.which("augur")
+    if augur is None:
+        pytest.skip("augur is only in the worker image")
+    with open(augur, encoding="utf-8") as handle:
+        return handle.readline().removeprefix("#!").strip()
+
+
+@pytest.mark.tools
+def test_the_committed_e_gene_references_are_what_the_script_of_the_workflow_writes(tmp_path):
+    script = Path(__file__).parents[1] / "scripts" / "gene_reference.py"
+    subprocess.run([_bio_python(), str(script), "--out", str(tmp_path)], check=True, capture_output=True)
+
+    for key, lineage in DENGUE.lineages.items():
+        gene = lineage.reference("E")
+        for committed in (gene.reference_fasta, gene.reference_genbank, gene.annotation):
+            assert (tmp_path / key / "E" / committed.name).read_bytes() == committed.read_bytes(), committed
