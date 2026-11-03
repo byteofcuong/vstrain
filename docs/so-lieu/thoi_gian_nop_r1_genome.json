@@ -1,0 +1,304 @@
+{
+  "measuredAt": "2026-11-19T12:04:41.750Z",
+  "origin": "http://127.0.0.1:8080",
+  "dataset": "dengue-denv1",
+  "kind": "genome",
+  "runs": [
+    {
+      "source": "S0009294",
+      "internalId": "S0858786",
+      "placed": true,
+      "msToAccepted": 339,
+      "msToVisible": 3461,
+      "polls": 26,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/V",
+      "privateMutations": 61,
+      "parentNode": "NODE_0000273",
+      "branchNode": "S0011103",
+      "job": {
+        "worker": "057401c56144:1",
+        "waitedSeconds": 0.384676,
+        "ranSeconds": 3.505156
+      },
+      "steps": {
+        "nextclade-version": 0.211,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.602,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0044899",
+      "internalId": "S0858787",
+      "placed": true,
+      "msToAccepted": 30,
+      "msToVisible": 4221,
+      "polls": 35,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/I",
+      "privateMutations": 29,
+      "parentNode": "NODE_0000608",
+      "branchNode": "S0029609",
+      "job": {
+        "worker": "052f65602781:1",
+        "waitedSeconds": 0.048965,
+        "ranSeconds": null
+      },
+      "steps": {
+        "nextclade-version": 0.21,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.602,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0011034",
+      "internalId": "S0858788",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 2025,
+      "polls": 17,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/V",
+      "privateMutations": 120,
+      "parentNode": "NODE_0000286",
+      "branchNode": "S0053724",
+      "job": {
+        "worker": "052f65602781:1",
+        "waitedSeconds": 0.07871,
+        "ranSeconds": 2.4259
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.202,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.202,
+        "place-dengue-denv1": 0.601,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0019549",
+      "internalId": "S0858789",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 2534,
+      "polls": 21,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/I",
+      "privateMutations": 0,
+      "parentNode": "NODE_0001864",
+      "branchNode": null,
+      "job": {
+        "worker": "057401c56144:1",
+        "waitedSeconds": 0.537091,
+        "ranSeconds": 2.436064
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.601,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0591805",
+      "internalId": "S0858790",
+      "placed": true,
+      "msToAccepted": 23,
+      "msToVisible": 2669,
+      "polls": 22,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/V",
+      "privateMutations": 114,
+      "parentNode": "NODE_0000286",
+      "branchNode": "S0053724",
+      "job": {
+        "worker": "052f65602781:1",
+        "waitedSeconds": 0.787277,
+        "ranSeconds": null
+      },
+      "steps": {
+        "nextclade-version": 0.202,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.203,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.602,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0009164",
+      "internalId": "S0858791",
+      "placed": true,
+      "msToAccepted": 22,
+      "msToVisible": 2517,
+      "polls": 21,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/V",
+      "privateMutations": 37,
+      "parentNode": "NODE_0000273",
+      "branchNode": "S0011103",
+      "job": {
+        "worker": "057401c56144:1",
+        "waitedSeconds": 0.598196,
+        "ranSeconds": null
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.202,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.602,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0026734",
+      "internalId": "S0858792",
+      "placed": true,
+      "msToAccepted": 22,
+      "msToVisible": 2895,
+      "polls": 24,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/I",
+      "privateMutations": 0,
+      "parentNode": "NODE_0001877",
+      "branchNode": null,
+      "job": {
+        "worker": "052f65602781:1",
+        "waitedSeconds": 0.911892,
+        "ranSeconds": 2.424737
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.202,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.601,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0028643",
+      "internalId": "S0858793",
+      "placed": true,
+      "msToAccepted": 25,
+      "msToVisible": 2279,
+      "polls": 19,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/V",
+      "privateMutations": 174,
+      "parentNode": "NODE_0000208",
+      "branchNode": "S0023719",
+      "job": {
+        "worker": "057401c56144:1",
+        "waitedSeconds": 0.554602,
+        "ranSeconds": 2.19928
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.202,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0002299",
+      "internalId": "S0858794",
+      "placed": true,
+      "msToAccepted": 23,
+      "msToVisible": 1760,
+      "polls": 15,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/III",
+      "privateMutations": 34,
+      "parentNode": "NODE_0000015",
+      "branchNode": "S0002330",
+      "job": {
+        "worker": "052f65602781:1",
+        "waitedSeconds": 0.097856,
+        "ranSeconds": null
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.401,
+        "place-dengue-denv1-e": null
+      }
+    },
+    {
+      "source": "S0018660",
+      "internalId": "S0858795",
+      "placed": true,
+      "msToAccepted": 24,
+      "msToVisible": 2016,
+      "polls": 17,
+      "stage": "placed",
+      "kind": "genome",
+      "clade": "DENV1/V",
+      "privateMutations": 121,
+      "parentNode": "NODE_0000286",
+      "branchNode": "S0053724",
+      "job": {
+        "worker": "052f65602781:1",
+        "waitedSeconds": 0.016256,
+        "ranSeconds": 2.441969
+      },
+      "steps": {
+        "nextclade-version": 0.201,
+        "align-denv1": 0.201,
+        "align-denv2": 0.201,
+        "align-denv3": 0.201,
+        "align-denv4": 0.201,
+        "place-dengue-denv1": 0.601,
+        "place-dengue-denv1-e": null
+      }
+    }
+  ],
+  "build": {
+    "id": 252,
+    "tips": 1727
+  },
+  "summary": {
+    "runs": 10,
+    "placed": 10,
+    "msToVisible": {
+      "min": 1760,
+      "median": 2534,
+      "max": 4221
+    },
+    "thresholdMs": 30000,
+    "pass": true
+  },
+  "leftBehind": "0\t0\t0\t0"
+}

@@ -176,4 +176,6 @@ Năm phát hiện mức thấp. Mỗi phát hiện đã kiểm lại trong mã v
   Biopython; venv `/opt/vstrain` không có). Test ở bộ worker so từng byte với file đã commit.
 - Ở 390 px, bảng "Mẫu của tôi" phải cuộn ngang mới thấy cột tình trạng (có từ P38, không do phase này); sửa ở P59
   cùng phân trang và ô tìm.
-- Nghiệm thu ở R1 còn chờ: chuỗi gen E thật thành tip chính thức của cây gen E; tiêu chí 1b cho gen E.
+- Nghiệm thu ở R1 (2026-11-19, `docs/KET-QUA.md`, mục "Dựng lại 12 cây sau Phase 52–54"): đạt. Một chuỗi gen E
+  thật nộp qua giao diện thành tip chính thức của `dengue-denv1-e`, hàng xóm gần nhất trùng với lúc gắn tạm (4/4);
+  tiêu chí 1b cho cây gen E DENV1 20/20 (trần 20/20); tiêu chí 1 cho chuỗi gen E trung vị 1,93 giây.

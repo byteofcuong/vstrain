@@ -135,7 +135,7 @@ Reviewer hai pha. Pha 1 chỉ nhận yêu cầu, viết 25 điều cần kiểm.
 |---|---|---|
 | 1 | `SPEC-build-workflow.md`, `SPEC-submission.md` và một script chụp ảnh còn nói về `meta.dropped_from` | Sửa |
 | 2 | Lý do `filtered` gần như không xảy ra với dengue, vì `--include` giữ mẫu nộp qua bộ lọc | Ghi ở "Điều cần biết" |
-| 3 | Mọi cây dựng lại một lần sau commit B | Ghi ở M12; dựng ở R1 |
+| 3 | Mọi cây dựng lại một lần sau commit B | Ghi ở M12; dựng ở R1 (2026-11-19: 12 job thành công, `docs/KET-QUA.md`) |
 | 4 | Thiếu `aligned.fasta` thì mọi mẫu thiếu là `unknown` | Đúng đặc tả; ghi ở "Điều cần biết" |
 
 Không phát hiện nào là lỗi của mã, nên không có test mới.

@@ -151,6 +151,52 @@ Mỗi nhịp animation nay tính và vẽ lại các biểu đồ tròn: khoản
 
 Phase 48 và 49 thêm các chức năng Auspice còn thiếu (`specs/SPEC-viewer-auspice-nho.md`, `SPEC-viewer-auspice-lon.md`). Lọc DENV1 theo clade DENV1/III (21 tip) rồi bật "Tập trung vào mẫu đang hiện" thì 21 tip đó trải từ 8 px lên 627 px theo chiều dọc ở khung 1.280 × 800 (`do-dac/results/P49-auspice-lon/anh/ket-qua.json`).
 
+## Dựng lại 12 cây sau Phase 52–54 (2026-11-19)
+
+Phase 52 đổi cách tính hash cấu hình và bỏ hai cột metadata, nên cả 12 hash đầu vào đổi; lịch dựng cây được tắt từ
+Phase 52 tới khi Phase 54 xong, để 12 cây dựng lại một lần. Sau đó đo lại tiêu chí 1 và 1b, lần đầu cho cả cây gen E.
+
+**Dựng lại.** Bật lại lịch: 11 job được xếp ngay (cây SARS-CoV-2 có chu kỳ 168 giờ nên xếp tay). Cả 12 job thành công,
+mỗi dataset một build hiện hành mới, tổng khoảng 2 giờ 5 phút trên một worker:
+
+| Dataset | Thời gian | Mẫu | Dataset | Thời gian | Mẫu |
+|---|---:|---:|---|---:|---:|
+| `dengue-all` | 11:42 | 1.999 | `dengue-all-e` | 5:47 | 1.684 |
+| `dengue-denv1` | 13:17 | 1.727 | `dengue-denv1-e` | 8:16 | 1.987 |
+| `dengue-denv2` | 14:47 | 1.960 | `dengue-denv2-e` | 7:17 | 1.983 |
+| `dengue-denv3` | 13:41 | 1.981 | `dengue-denv3-e` | 7:18 | 1.980 |
+| `dengue-denv4` | 9:09 | 1.615 | `dengue-denv4-e` | 6:16 | 1.991 |
+| `measles-n450` | 5:57 | 1.817 | `sars-cov-2-vietnam` | 21:55 | 2.932 |
+
+**Tiêu chí 1** (cách đo ở mục dưới; nay đọc `placements?scope=mine` vì mẫu nộp mặc định chưa công bố, 10 lần mỗi loại):
+
+| Chuỗi nộp | Cây | Trung vị | Nhanh nhất – chậm nhất |
+|---|---|---|---|
+| Genome DENV1 | `dengue-denv1`, 1.727 tip | 2,53 giây | 1,76 – 4,22 |
+| Chỉ gen E, DENV1 (1.000–4.999 nt) | `dengue-denv1-e`, 1.987 tip | 1,93 giây | 1,78 – 2,29 |
+
+- Cả 20 mẫu được gắn tạm; mỗi chuỗi gen E được nhận là loại "E" và chỉ gắn lên cây gen E.
+- Genome nay được gắn lên cả cây genome và cây gen E (Phase 54); số đo là lúc tip hiện trên cây genome, khi lần gắn thứ
+  hai còn đang chạy.
+
+**Tiêu chí 1b** (cùng cách đo, cây dựng bằng workflow như job dựng cây):
+
+| Cây | Mẫu bỏ ra | Gắn đúng | Việt Nam | Bối cảnh | Trần (hai cây đầy đủ) |
+|---|---:|---:|---:|---:|---:|
+| `dengue-denv1` | 100 | 96 (96%) | 81/84 | 15/16 | 98/99 |
+| `dengue-denv1-e` | 20 | 20 (100%) | 19/19 | 1/1 | 20/20 |
+
+- Một lần gắn lên cây gen E mất 0,38 giây (trung vị), chậm nhất 0,64.
+- Cây gen E: 20 mẫu là cỡ mẫu nhỏ, đủ để thấy gắn tạm theo reference gen E rơi đúng chỗ, chưa đủ để nói về tỉ lệ sai.
+
+**Chuỗi gen E đã nộp thành tip chính thức** (trên stack e2e, `dengue-denv1-e` của fixture): một chuỗi gen E thật
+1.485 nt nộp qua giao diện và công bố ngay, được nhận là gen E (`E_coverage` 1,0), gắn tạm, rồi lần dựng cây kế tiếp đưa
+nó vào cây. Tập mẫu gần nhất trong cây chính thức trùng hẳn với lúc gắn tạm (4/4 mẫu); không có lý do nào bị ghi ở
+`submission_outcome`. Bản ghi GenBank gốc (cùng chuỗi) được loại khỏi tập hàng xóm ở cả hai cây.
+
+- Số liệu: `thoi_gian_nop_r1_genome.json`, `thoi_gian_nop_r1_gen_e.json`, `gan_tam_r1_denv1.json`,
+  `gan_tam_r1_denv1_e.json`, `tip_gen_e_r1.json`.
+
 ## Điều ứng dụng không làm tốt hơn
 
 Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer mở cây lớn chậm hơn (0,78 so với 0,47 giây ở 35 nghìn tip; các mục trên).

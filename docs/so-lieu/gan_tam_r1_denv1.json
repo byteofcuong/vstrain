@@ -1,0 +1,1064 @@
+{
+  "measuredAt": "2026-11-19T11:26:50+00:00",
+  "source": "dengue-denv1",
+  "membersNotInTree": 0,
+  "fullBuild": {
+    "id": 252,
+    "tips": 1727,
+    "inputsHash": "4ff2988903a9917a1fbc9800e49ef23a5a77d6b47230f2271296e535e24bf467"
+  },
+  "heldOut": 100,
+  "heldOutFromVietnam": 84,
+  "randomSeed": 1,
+  "reducedBuild": {
+    "inputs": 1627,
+    "tips": 1615,
+    "seconds": 593.6,
+    "droppedByWorkflow": 12
+  },
+  "placement": {
+    "placed": 100,
+    "notPlaced": [],
+    "secondsPerSampleMedian": 0.61,
+    "secondsPerSampleMax": 1.06,
+    "vsFullRebuild": {
+      "compared": 100,
+      "matched": 96,
+      "percent": 96.0
+    },
+    "vsFullRebuildVietnamOnly": {
+      "compared": 84,
+      "matched": 81,
+      "percent": 96.4
+    },
+    "vsFullRebuildContextOnly": {
+      "compared": 16,
+      "matched": 15,
+      "percent": 93.8
+    }
+  },
+  "ceiling": {
+    "secondFullBuild": {
+      "inputs": 1727,
+      "tips": 1713,
+      "seconds": 638.8
+    },
+    "fullVsFullAgain": {
+      "compared": 99,
+      "matched": 98,
+      "percent": 99.0
+    },
+    "placedVsFullAgain": {
+      "compared": 99,
+      "matched": 93,
+      "percent": 93.9
+    }
+  },
+  "samples": [
+    {
+      "sample": "S0008362",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 2,
+      "distancePlaced": 0.001032979133674887,
+      "distanceFull": 0.000961500000000004
+    },
+    {
+      "sample": "S0051014",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003745532370749913,
+      "distanceFull": 0.00037539999999999796
+    },
+    {
+      "sample": "S0053826",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 2,
+      "distancePlaced": 0.00018630647414998036,
+      "distanceFull": 0.00028050000000000297
+    },
+    {
+      "sample": "S0053743",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 4,
+      "nearestInFull": 4,
+      "distancePlaced": 0.0009325726595249134,
+      "distanceFull": 0.0009493000000000071
+    },
+    {
+      "sample": "S0005068",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 1,
+      "distancePlaced": 9.340000000000737e-05,
+      "distanceFull": 9.349999999999636e-05
+    },
+    {
+      "sample": "S0014906",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0010516129482999528,
+      "distanceFull": 0.0007723000000000035
+    },
+    {
+      "sample": "S0008328",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 2,
+      "distancePlaced": 0.0008413661853749477,
+      "distanceFull": 0.0008659000000000028
+    },
+    {
+      "sample": "S0049714",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0004709402887750347,
+      "distanceFull": 0.0004960000000000034
+    },
+    {
+      "sample": "S0053737",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 9.85467629250128e-05,
+      "distanceFull": 9.630000000000055e-05
+    },
+    {
+      "sample": "S0037681",
+      "country": "Japan",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.002059079133674903,
+      "distanceFull": 0.00208549999999999
+    },
+    {
+      "sample": "S0045838",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0,
+      "distanceFull": 0.0
+    },
+    {
+      "sample": "S0051894",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.003544284163949696,
+      "distanceFull": 0.0035659999999999997
+    },
+    {
+      "sample": "S0017457",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 5,
+      "nearestInFull": 5,
+      "distancePlaced": 0.0001865532370749906,
+      "distanceFull": 0.00018939999999999235
+    },
+    {
+      "sample": "S0053795",
+      "country": "Vietnam",
+      "matchesFull": false,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 1,
+      "nearestInFull": 2,
+      "distancePlaced": 0.0004677129482999545,
+      "distanceFull": 0.0008577999999999988
+    },
+    {
+      "sample": "S0014813",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0024710741034000908,
+      "distanceFull": 0.0020425999999999986
+    },
+    {
+      "sample": "S0008279",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003733064741499731,
+      "distanceFull": 0.00038710000000000133
+    },
+    {
+      "sample": "S0048009",
+      "country": "French Polynesia",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.003650838844899855,
+      "distanceFull": 0.0036589000000000066
+    },
+    {
+      "sample": "S0003518",
+      "country": "Myanmar",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.003906743176525389,
+      "distanceFull": 0.003894800000000004
+    },
+    {
+      "sample": "S0054863",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0008412064741499803,
+      "distanceFull": 0.0008538999999999977
+    },
+    {
+      "sample": "S0022602",
+      "country": "Thailand",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.010635087051700035,
+      "distanceFull": 0.01071480000000001
+    },
+    {
+      "sample": "S0026747",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 9.315323707498324e-05,
+      "distanceFull": 9.789999999999799e-05
+    },
+    {
+      "sample": "S0051745",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 3,
+      "nearestInFull": 3,
+      "distancePlaced": 0.00102666618537494,
+      "distanceFull": 0.0013123000000000024
+    },
+    {
+      "sample": "S0053740",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0001004935258500303,
+      "distanceFull": 0.0
+    },
+    {
+      "sample": "S0053750",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00032290144387517317,
+      "distanceFull": 0.0002873000000000042
+    },
+    {
+      "sample": "S0000232",
+      "country": "Thailand",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.004772350349324647,
+      "distanceFull": 0.0046034999999999965
+    },
+    {
+      "sample": "S0052756",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0006524194224499236,
+      "distanceFull": 0.001407600000000002
+    },
+    {
+      "sample": "S0035328",
+      "country": "Indonesia",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00840047480204937,
+      "distanceFull": 0.008248200000000004
+    },
+    {
+      "sample": "S0014929",
+      "country": "Vietnam",
+      "matchesFull": false,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.005444863297624593,
+      "distanceFull": 0.005762399999999994
+    },
+    {
+      "sample": "S0053115",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0006538064741499761,
+      "distanceFull": 0.0006555999999999992
+    },
+    {
+      "sample": "S0053825",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00018855323707498567,
+      "distanceFull": 0.00019169999999999604
+    },
+    {
+      "sample": "S0014852",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0002798064741499767,
+      "distanceFull": 0.00028579999999998884
+    },
+    {
+      "sample": "S0051334",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 2,
+      "distancePlaced": 0.00018719999999999848,
+      "distanceFull": 0.00018730000000000135
+    },
+    {
+      "sample": "S0008296",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.002612684163949698,
+      "distanceFull": 0.002660799999999991
+    },
+    {
+      "sample": "S0017290",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 5,
+      "nearestInFull": 5,
+      "distancePlaced": 9.340000000000737e-05,
+      "distanceFull": 9.339999999999349e-05
+    },
+    {
+      "sample": "S0005001",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0008457661853749493,
+      "distanceFull": 0.0008646999999999821
+    },
+    {
+      "sample": "S0003105",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 2,
+      "distancePlaced": 9.315323707498324e-05,
+      "distanceFull": 0.0
+    },
+    {
+      "sample": "S0003384",
+      "country": "Réunion",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0007228431765253784,
+      "distanceFull": 0.0006706999999999963
+    },
+    {
+      "sample": "S0051887",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0009764870517000451,
+      "distanceFull": 0.0009556999999999968
+    },
+    {
+      "sample": "S0050769",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00027970647414997385,
+      "distanceFull": 0.0002812000000000092
+    },
+    {
+      "sample": "S0001610",
+      "country": "India",
+      "matchesFull": false,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.003923390638099683,
+      "distanceFull": 0.00371210000000001
+    },
+    {
+      "sample": "S0017961",
+      "country": "Paraguay",
+      "matchesFull": true,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.015852292081974848,
+      "distanceFull": 0.0170239
+    },
+    {
+      "sample": "S0052733",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0008432935258500251,
+      "distanceFull": 0.0011276000000000064
+    },
+    {
+      "sample": "S0014827",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0005665129482999576,
+      "distanceFull": 0.0005871000000000209
+    },
+    {
+      "sample": "S0026689",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 1,
+      "nearestInFull": 2,
+      "distancePlaced": 9.315323707498324e-05,
+      "distanceFull": 9.349999999999636e-05
+    },
+    {
+      "sample": "S0053125",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.001317014392175124,
+      "distanceFull": 0.0011719000000000035
+    },
+    {
+      "sample": "S0003523",
+      "country": "Cambodia",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.003588471215649744,
+      "distanceFull": 0.0037132
+    },
+    {
+      "sample": "S0050504",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00112399352585002,
+      "distanceFull": 0.0010299000000000003
+    },
+    {
+      "sample": "S0014838",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 2,
+      "distancePlaced": 0.0002846676292500988,
+      "distanceFull": 0.00028350000000000597
+    },
+    {
+      "sample": "S0029135",
+      "country": "Cambodia",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0034563050302747964,
+      "distanceFull": 0.003383099999999986
+    },
+    {
+      "sample": "S0049715",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0004670532370749936,
+      "distanceFull": 0.0017816000000000012
+    },
+    {
+      "sample": "S0050794",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0001883467629250138,
+      "distanceFull": 0.00018780000000000185
+    },
+    {
+      "sample": "S0014861",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00046825971122496646,
+      "distanceFull": 0.0005318000000000128
+    },
+    {
+      "sample": "S0017359",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00037535971122497347,
+      "distanceFull": 0.00038159999999998195
+    },
+    {
+      "sample": "S0014856",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0007490999999999956,
+      "distanceFull": 0.000752699999999995
+    },
+    {
+      "sample": "S0052676",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0008389258965999027,
+      "distanceFull": 0.0007497000000000059
+    },
+    {
+      "sample": "S0014832",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 2,
+      "distancePlaced": 0.001120679133674904,
+      "distanceFull": 0.0011521000000000031
+    },
+    {
+      "sample": "S0037753",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00018868705170003996,
+      "distanceFull": 0.00019139999999999435
+    },
+    {
+      "sample": "S0014977",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003738597112249581,
+      "distanceFull": 0.0003783999999999871
+    },
+    {
+      "sample": "S0003104",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 9.739999999999749e-05,
+      "distanceFull": 0.0
+    },
+    {
+      "sample": "S0026674",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00018630647414998036,
+      "distanceFull": 0.00019130000000000535
+    },
+    {
+      "sample": "S0057214",
+      "country": "Thailand",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.004214879133674895,
+      "distanceFull": 0.0042159000000000085
+    },
+    {
+      "sample": "S0050948",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 5,
+      "nearestInFull": 5,
+      "distancePlaced": 0.0028002985561248264,
+      "distanceFull": 0.0028096999999999983
+    },
+    {
+      "sample": "S0051853",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0002820467629250159,
+      "distanceFull": 0.00028149999999999703
+    },
+    {
+      "sample": "S0008291",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0023094726595249207,
+      "distanceFull": 0.0023515000000000064
+    },
+    {
+      "sample": "S0014764",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00037605971122496584,
+      "distanceFull": 0.00041530000000000733
+    },
+    {
+      "sample": "S0051814",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.002623872659524913,
+      "distanceFull": 0.002536500000000004
+    },
+    {
+      "sample": "S0053120",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003738064741499736,
+      "distanceFull": 0.00037550000000000083
+    },
+    {
+      "sample": "S0014991",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.002352106474149983,
+      "distanceFull": 0.0023725999999999886
+    },
+    {
+      "sample": "S0008334",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0026104712156497373,
+      "distanceFull": 0.0027244999999999978
+    },
+    {
+      "sample": "S0053168",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.001213479133674901,
+      "distanceFull": 0.0012201999999999907
+    },
+    {
+      "sample": "S0017328",
+      "country": "Vietnam",
+      "matchesFull": false,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 2,
+      "nearestInFull": 3,
+      "distancePlaced": 0.0018665388448998593,
+      "distanceFull": 0.0010608000000000006
+    },
+    {
+      "sample": "S0052787",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003757467629250111,
+      "distanceFull": 0.00037550000000000083
+    },
+    {
+      "sample": "S0049727",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.000468212948299955,
+      "distanceFull": 0.00048259999999999276
+    },
+    {
+      "sample": "S0050184",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00018695323707498823,
+      "distanceFull": 0.00018760000000000998
+    },
+    {
+      "sample": "S0053972",
+      "country": "Cambodia",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.005906732370749887,
+      "distanceFull": 0.0064023
+    },
+    {
+      "sample": "S0052659",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0009329258965999065,
+      "distanceFull": 0.000939399999999993
+    },
+    {
+      "sample": "S0014772",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.000611701443875172,
+      "distanceFull": 0.0005774000000000057
+    },
+    {
+      "sample": "S0016213",
+      "country": "Cambodia",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0002850143921751258,
+      "distanceFull": 0.0002848999999999907
+    },
+    {
+      "sample": "S0014965",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0005709402887750376,
+      "distanceFull": 0.0005724000000000007
+    },
+    {
+      "sample": "S0051268",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003726129482999538,
+      "distanceFull": 0.00037559999999999677
+    },
+    {
+      "sample": "S0049723",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 1.5935258500243688e-06,
+      "distanceFull": 0.0
+    },
+    {
+      "sample": "S0050030",
+      "country": "Singapore",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.002988398556124823,
+      "distanceFull": 0.0024331999999999895
+    },
+    {
+      "sample": "S0022685",
+      "country": "Thailand",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0022372115044247756,
+      "distanceFull": 0.0023289999999999977
+    },
+    {
+      "sample": "S0051330",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0006527194224499253,
+      "distanceFull": 0.0006572999999999996
+    },
+    {
+      "sample": "S0005009",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.000787340288775043,
+      "distanceFull": 0.0007804999999999895
+    },
+    {
+      "sample": "S0045855",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0018709597112249662,
+      "distanceFull": 0.0019098000000000032
+    },
+    {
+      "sample": "S0014881",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0005708597112249608,
+      "distanceFull": 0.0005760999999999822
+    },
+    {
+      "sample": "S0053170",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0014068064741499728,
+      "distanceFull": 0.0014090000000000075
+    },
+    {
+      "sample": "S0053816",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0007486726595249196,
+      "distanceFull": 0.0005716000000000054
+    },
+    {
+      "sample": "S0026615",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003046402887750266,
+      "distanceFull": 0.0002934999999999882
+    },
+    {
+      "sample": "S0026668",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": false,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00018630647414998036,
+      "distanceFull": 0.00018690000000000373
+    },
+    {
+      "sample": "S0052647",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0006526194224499293,
+      "distanceFull": 0.0006569000000000019
+    },
+    {
+      "sample": "S0014738",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.00046611294829995015,
+      "distanceFull": 0.00048489999999999644
+    },
+    {
+      "sample": "S0017413",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003732064741499702,
+      "distanceFull": 0.00037880000000001246
+    },
+    {
+      "sample": "S0050785",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.001987361155100134,
+      "distanceFull": 0.001973499999999989
+    },
+    {
+      "sample": "S0052770",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 3,
+      "nearestInFull": 3,
+      "distancePlaced": 0.00037410000000000915,
+      "distanceFull": 0.00037410000000000915
+    },
+    {
+      "sample": "S0053767",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.0003244482068001861,
+      "distanceFull": 0.00028719999999998747
+    },
+    {
+      "sample": "S0052669",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 2,
+      "nearestInFull": 2,
+      "distancePlaced": 0.0005589194224499272,
+      "distanceFull": 0.0005616000000000024
+    },
+    {
+      "sample": "S0053158",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 0.002053192081974853,
+      "distanceFull": 0.002063100000000005
+    },
+    {
+      "sample": "S0017439",
+      "country": "Vietnam",
+      "matchesFull": true,
+      "matchesFullAgain": true,
+      "nearestInPlaced": 1,
+      "nearestInFull": 1,
+      "distancePlaced": 9.315323707498324e-05,
+      "distanceFull": 0.0
+    }
+  ],
+  "leftOver": {
+    "datasets": 0,
+    "jobs": 0,
+    "treeFolder": false
+  }
+}

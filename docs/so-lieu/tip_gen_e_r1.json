@@ -1,0 +1,49 @@
+{
+  "submitted": "S0000304",
+  "twin": "S0000149",
+  "dataset": "dengue-denv1-e",
+  "sample": {
+    "status": "accepted",
+    "published": true,
+    "meta": {
+      "E_coverage": "1.0"
+    }
+  },
+  "before": {
+    "build": 3,
+    "twinInTree": true
+  },
+  "provisional": {
+    "placed": true,
+    "nearest": [
+      "S0000134",
+      "S0000136",
+      "S0000143",
+      "S0000145"
+    ],
+    "distance": 0.005392303367003366
+  },
+  "buildJob": 9,
+  "buildJobStatus": "succeeded",
+  "after": {
+    "build": 5,
+    "tips": 149,
+    "submittedIsTip": true,
+    "twinInTree": true,
+    "nearest": [
+      "S0000134",
+      "S0000136",
+      "S0000143",
+      "S0000145"
+    ],
+    "distance": 0.005404399999999997,
+    "nearestShared": [
+      "S0000134",
+      "S0000136",
+      "S0000143",
+      "S0000145"
+    ],
+    "nearestMatches": true,
+    "outcome": []
+  }
+}
