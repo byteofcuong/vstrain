@@ -22,7 +22,7 @@ Hệ thống này nhận mẫu liên tục và build theo lịch, nên một vi�
 - Build không có bước gióng hàng. Bước `prepare` đọc các chuỗi đã gióng của những mẫu được chọn và viết thành file alignment; chỗ không có dữ liệu được đổi thành `N`, như `augur align --fill-gaps`.
 - Mẫu được gióng lại khi chuỗi thô của nó đổi (so hash) hoặc khi người vận hành yêu cầu sau khi đổi cấu hình.
 - Nextclade vẫn gióng được genome của serotype khác, nên có thêm ngưỡng phân kỳ: khác reference quá 25% số vị trí thì coi là không gióng được.
-- Genome cần ít nhất 10.000 nucleotide hợp lệ sau khi gióng mới được vào build.
+- Genome cần ít nhất 10.000 nucleotide hợp lệ sau khi gióng mới được vào build. (Thay ở Phase 24 cho bản ghi GenBank và ở Phase 54 cho mẫu nộp: ngưỡng là `filter.min_length` của workflow, genome 5.000, gen E 1.000; `specs/SPEC-gen-e.md`.)
 
 ## Alternatives Considered
 

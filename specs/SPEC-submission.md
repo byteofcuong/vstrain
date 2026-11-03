@@ -27,7 +27,7 @@ Vấn đề đã đo: với Nextstrain, thêm một mẫu là dựng lại toàn
 
 ### Kiểm tra lúc nộp (`app/submissions/validate.py`)
 
-- File: tối đa 2 MB, đúng một bản ghi FASTA, chỉ mã nucleotide của IUPAC (không nhận dấu gạch: chuỗi nộp là chuỗi thô), U đổi thành T, dài từ 10.000 tới 11.808 nucleotide, và có ít nhất 10.000 vị trí là A, C, G hoặc T. Hai mốc độ dài lấy từ cấu hình các lineage dengue.
+- File: tối đa 2 MB, đúng một bản ghi FASTA, chỉ mã nucleotide của IUPAC (không nhận dấu gạch: chuỗi nộp là chuỗi thô), U đổi thành T, dài từ 1.000 tới 11.808 nucleotide, và có ít nhất 1.000 vị trí là A, C, G hoặc T. Mốc dưới là `min_length` nhỏ nhất của các cây (cây gen E), mốc trên lấy từ reference dài nhất của các lineage dengue. (Trước Phase 54 mốc dưới là 10.000: `specs/SPEC-gen-e.md`.)
 - Tên mẫu là tên hiển thị: giữ nguyên chữ người nộp gõ, sau khi chuẩn hoá NFC và bỏ khoảng trắng hai đầu (tên gõ ở dạng tổ hợp được lưu khác byte nhưng hiển thị y hệt), 1 tới 300 ký tự trên một dòng, không ký tự điều khiển hay ký tự định dạng vô hình. Nó không bao giờ tới công cụ (ADR-003): công cụ chỉ thấy mã nội bộ.
 - Ngày lấy mẫu: `YYYY`, `YYYY-MM` hoặc `YYYY-MM-DD`, không ở tương lai (tính theo giờ Việt Nam), lưu thành một khoảng ngày không vượt quá hôm nay.
 - Tỉnh là mã đơn vị cấp tỉnh, và phải tồn tại vào một lúc nào đó trong khoảng ngày lấy mẫu: bộ 63 tới 2025-06-30, bộ 34 từ 2025-07-01, cả hai khi chỉ biết năm 2025.
@@ -53,7 +53,7 @@ Tình trạng của một mẫu đã nộp (`stage`): `processing`, `failed` (jo
 ### Worker
 
 - `ingest_sample` chạy lại được: mẫu đã có kết luận không bị kiểm tra lần hai, mẫu đã là tip chính thức không bị gắn tạm.
-- Lý do từ chối: `NOT_THIS_PATHOGEN` (không reference nào đủ gần; ngưỡng 25% vị trí khác reference) và `TOO_FEW_VALID_SITES` (sau khi gióng còn dưới 10.000 vị trí đọc được).
+- Lý do từ chối: `NOT_THIS_PATHOGEN` (không reference nào đủ gần; ngưỡng 25% vị trí khác reference) và `TOO_FEW_VALID_SITES` (sau khi gióng còn dưới 10.000 vị trí đọc được). Từ Phase 54 mã thứ hai thay bằng `NOT_GENOME_OR_E` (không đủ 5.000 A, C, G, T và gen E phủ dưới 90%).
 - Bản triển khai có worker thứ hai (service `ingest`) chỉ nhận `ingest_sample`, để một mẫu nộp trong lúc worker chung đang dựng cây không phải chờ.
 - Một lần gắn bị lỗi (công cụ hỏng, cây không đọc được) không chặn các lần gắn sau nó: `place_pending` thử hết mọi mẫu, `ingest_sample` thử hết mọi dataset, rồi job mới kết thúc là hỏng, kèm danh sách mẫu hoặc dataset hỏng và lý do. Job hỏng không tự chạy lại.
 - Lùi migration 0009 bị từ chối khi còn mẫu chưa công khai (`received`, `rejected`, `hidden`): schema cũ không có cột `status`, nên các mẫu đó sẽ hiện ra ở API công khai.
