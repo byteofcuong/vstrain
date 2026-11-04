@@ -135,13 +135,26 @@ class _Selection(_Strict):
 NextcladeArg = Annotated[str, StringConstraints(pattern=r"^--[a-z0-9-]+=[^\s]+$")]
 
 
+class _QcRule(_Strict):
+    enabled: bool
+
+
+# Quy tắc QC của Nextclade (khối `qc` của pathogen.json). Chỉ khai quy tắc không cần tham số; quy tắc thiếu là tắt.
+QcRuleName = Literal["frameShifts", "stopCodons"]
+
+
 class _GeneAlignment(_Strict):
     # Tham số Nextclade khi gắn mẫu lên cây của một gen, theo rule cắt gen của workflow (Phase 54).
     nextclade_args: list[NextcladeArg]
+    uncertain_branch_substitutions: int | None = Field(default=None, gt=0)
 
 
 class _Alignment(_Strict):
     nextclade_args: list[NextcladeArg]
+    # Cành gắn từ mức này (số thay thế, cây genome) thì tip tạm là "vị trí không chắc" (Phase 55).
+    uncertain_branch_substitutions: int | None = Field(default=None, gt=0)
+    # QC của dataset Nextclade, dùng khi gắn tạm lên mọi cây của mầm bệnh (Phase 55).
+    qc: dict[QcRuleName, _QcRule] | None = None
     # Mỗi gen khác genome của workflow; reference của gen nằm ở `<lineage>/<gen>/` (Phase 54).
     genes: dict[Name, _GeneAlignment] = {}
 
@@ -366,9 +379,13 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             f"workflow.root: {raw.workflow.root!r} must be the vendored folder holding workflow.path"
         )
     arguments = tuple(raw.alignment.nextclade_args) if raw.alignment else ()
-    gene_arguments = {
-        gene: tuple(item.nextclade_args) for gene, item in (raw.alignment.genes if raw.alignment else {}).items()
-    }
+    gene_alignments = raw.alignment.genes if raw.alignment else {}
+    qc_json = (
+        json.dumps({name: rule.model_dump() for name, rule in raw.alignment.qc.items()}, sort_keys=True)
+        if raw.alignment and raw.alignment.qc is not None
+        else None
+    )
+    genome_threshold = raw.alignment.uncertain_branch_substitutions if raw.alignment else None
 
     def gene_references(key: str) -> dict[str, GeneReference]:
         # Quy ước: reference của gen G cho lineage K ở `K/G/` (sinh bằng `scripts/gene_reference.py`).
@@ -378,9 +395,11 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
                 reference_fasta=_file(directory, f"{key}/{gene}/reference.fasta", f"lineages.{key}.{gene}"),
                 reference_genbank=_file(directory, f"{key}/{gene}/reference.gb", f"lineages.{key}.{gene}"),
                 annotation=_file(directory, f"{key}/{gene}/annotation.gff3", f"lineages.{key}.{gene}"),
-                nextclade_alignment_args=args,
+                nextclade_alignment_args=tuple(item.nextclade_args),
+                qc_json=qc_json,
+                uncertain_branch_substitutions=item.uncertain_branch_substitutions,
             )
-            for gene, args in gene_arguments.items()
+            for gene, item in gene_alignments.items()
         }
 
     lineages = {
@@ -394,6 +413,8 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             max_divergence=item.max_divergence,
             nextclade_alignment_args=arguments,
             genes=gene_references(item.key),
+            qc_json=qc_json,
+            uncertain_branch_substitutions=genome_threshold,
         )
         for item in raw.lineages
     }

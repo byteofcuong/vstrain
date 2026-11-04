@@ -1797,6 +1797,28 @@ div.notice {
   color: var(--warn);
 }
 
+/* Tip tạm có vị trí không chắc (Phase 55). */
+.sample__uncertain {
+  color: var(--warn);
+}
+
+/* Một cây trong "Mẫu của tôi": link tới cây, kèm nhãn "vị trí không chắc" nếu có; mỗi cây một dòng như trước. */
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+:is(.submissions, .records) .where a {
+  margin-top: 0;
+}
+
+.where .uncertain {
+  color: var(--warn);
+}
+
 .provisional__summary {
   display: flex;
   align-items: center;

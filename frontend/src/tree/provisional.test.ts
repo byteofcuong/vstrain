@@ -39,6 +39,9 @@ function tip(changes: Partial<ProvisionalTip> = {}): ProvisionalTip {
     attachDiv: 0.025,
     div: 0.03,
     privateMutations: 4,
+    qcStatus: null,
+    branchSubstitutions: 0,
+    uncertain: false,
     clade: "DENV1/I",
     // Như API trả: giá trị mẫu sẽ mang trong các cột của build; vật chủ người nộp gõ không vào cột `host`.
     attributes: { unit: "vn63:ha-noi", vn_region: "vnr:red-river", country: "Vietnam", host: null, clade: "DENV1/I" },

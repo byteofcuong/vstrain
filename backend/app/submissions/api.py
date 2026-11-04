@@ -35,6 +35,7 @@ from app.samples.queries import lock_for_visibility_change, public_or
 from app.samples.visibility import WrongState, change_visibility
 from app.submissions import service
 from app.submissions.attributes import provisional_attributes
+from app.submissions.confidence import confidence
 from app.submissions.validate import (
     MAX_BATCH,
     MAX_FASTA_CHARS,
@@ -114,6 +115,9 @@ class DroppedFrom(DatasetRef):
 class PlacedOn(DatasetRef):
     clade: str | None
     private_mutations: int
+    qc_status: str | None  # QC của Nextclade; rỗng: gắn trước khi có QC (Phase 55)
+    branch_substitutions: int
+    uncertain: bool  # "vị trí không chắc"
 
 
 class SubmissionOut(ApiModel):
@@ -194,6 +198,9 @@ class ProvisionalTip(ApiModel):
     div: float
     private_mutations: int
     clade: str | None
+    qc_status: str | None  # QC của Nextclade; rỗng: gắn trước khi có QC (Phase 55)
+    branch_substitutions: int  # số thay thế từ điểm gắn tới mẫu
+    uncertain: bool  # "vị trí không chắc": cành gắn từ ngưỡng của cây, hay QC không tốt
     placed_at: dt.datetime
     # Giá trị mẫu sẽ mang trong các cột của bản publish khi đã là tip chính thức (`attributes.py`): khoá là tên cột như
     # trong manifest, `None` là "thiếu"; cột không có khoá là cột mà hệ thống không biết giá trị.
@@ -501,11 +508,15 @@ def list_placements(
             div=placement.div,
             private_mutations=placement.private_mutations,
             clade=placement.clade,
+            qc_status=sure.qc_status,
+            branch_substitutions=sure.branch_substitutions,
+            uncertain=sure.uncertain,
             placed_at=placement.placed_at,
             attributes=attributes.get(sample.id, {}),
             published=sample.published_at is not None,
         )
         for sample, placement, (parent, branch) in page
+        for sure in [confidence(dataset.pathogen, dataset.serotype, dataset.gene, placement)]
     ]
     return PlacementList(build_id=build_id, items=items, total=len(drawable), limit=limit, offset=offset)
 

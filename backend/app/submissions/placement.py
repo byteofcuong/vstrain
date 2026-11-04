@@ -149,6 +149,14 @@ def place_on_build(
         handle.write(f">{sample.internal_id}\n{sample.sequence}\n")
     base = load_json(tree_path.read_bytes())  # cây có thể sâu hơn giới hạn của `json.loads` (Phase 53)
     reference = tree_reference(base, gene, folder)
+    # QC của dataset Nextclade (Phase 55). File chỉ có khối `qc`: tham số gióng vẫn là `nextclade_alignment_args`.
+    qc_arguments = []
+    if gene.qc_json is not None:
+        pathogen_json = folder / "pathogen.json"
+        pathogen_json.write_text(
+            json.dumps({"schemaVersion": _PATHOGEN_JSON_SCHEMA, "qc": json.loads(gene.qc_json)}), encoding="utf-8"
+        )
+        qc_arguments = [f"--input-pathogen-json={pathogen_json}"]
     context.run_tool(
         name,
         [
@@ -158,6 +166,7 @@ def place_on_build(
             f"--input-annotation={gene.annotation}",
             f"--input-tree={tree_path}",
             *gene.nextclade_alignment_args,
+            *qc_arguments,
             f"--output-ndjson={folder / 'placed.ndjson'}",
             f"--output-tree={folder / 'placed.json'}",
             f"--jobs={settings.tool_threads}",
@@ -181,6 +190,8 @@ def place_on_build(
         "div": placed.div,
         "private_mutations": int(record["privateNucMutations"]["totalPrivateSubstitutions"]),
         "clade": record.get("clade"),
+        # Giá trị ngoài ba trạng thái của Nextclade bị ràng buộc `qc_status_known` của bảng từ chối.
+        "qc_status": (record.get("qc") or {}).get("overallStatus") if gene.qc_json is not None else None,
     }
     statement = insert(SamplePlacement).values(sample_id=sample.id, build_id=build.id, **values)
     replaced = {**values, "placed_at": statement.excluded.placed_at}
@@ -191,6 +202,9 @@ def place_on_build(
     )
     context.session.flush()
     return placed
+
+
+_PATHOGEN_JSON_SCHEMA = "3.0.0"  # `schemaVersion` của pathogen.json trong dataset Nextclade dengue
 
 
 def _current_builds(context: JobContext, lineage: Lineage, slug: str | None = None) -> list[Any]:

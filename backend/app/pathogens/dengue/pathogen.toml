@@ -53,11 +53,22 @@ nextclade_args = [
     "--min-seed-cover=0.1",
     "--min-length=1000",
 ]
+# Tip tạm có cành gắn (div - attach_div, quy ra số thay thế) từ mức này là "vị trí không chắc": phép đo phân tầng
+# trên cây DENV1 (specs/SPEC-tin-cay-tip-tam.md) cho thấy mẫu gắn đúng ít đi rõ từ đây.
+uncertain_branch_substitutions = 60
+
+[alignment.qc]
+# QC của dataset Nextclade dengue (nextclade/datasets/denvN/pathogen.json của nextstrain/dengue): chỉ hai quy tắc này
+# được bật, cả bốn serotype. Không có khối này thì Nextclade báo "good" cho mọi chuỗi.
+frameShifts = { enabled = true }
+stopCodons = { enabled = true }
 
 [alignment.genes.E]
 # Gắn mẫu lên cây gen E: tham số của rule `align_and_extract_E` (rules/prepare_sequences_E.smk của workflow). Reference
 # của gen ở `denvN/E/`, sinh bằng `scripts/gene_reference.py` (NGUON.md).
 nextclade_args = ["--min-seed-cover=0.01", "--min-length=1000"]
+# Ngưỡng của cây gen E: 60 quy theo độ dài (1.485 nt thay vì khoảng 10.700), khớp phép đo riêng trên cây gen E DENV1.
+uncertain_branch_substitutions = 8
 
 [[lineages]]
 key = "denv1"

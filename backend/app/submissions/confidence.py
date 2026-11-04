@@ -1,0 +1,31 @@
+"""Chỉ báo tin cậy của một tip tạm (Phase 55): QC của Nextclade, cành gắn, và nhãn "vị trí không chắc".
+
+Tách khỏi `placement.py` vì đường đọc công khai dùng nó: module này không đọc mẫu nào (`test_public_reads.py`).
+"""
+
+from dataclasses import dataclass
+
+from app.models import SamplePlacement
+from app.pathogens import get_lineage
+
+
+@dataclass(frozen=True)
+class Confidence:
+    """Tip tạm đáng tin tới đâu (Phase 55): QC của Nextclade, cành gắn, và nhãn "vị trí không chắc"."""
+
+    qc_status: str | None
+    branch_substitutions: int  # số thay thế ước lượng từ điểm gắn tới mẫu: (div - attach_div) x độ dài reference
+    uncertain: bool
+
+
+def confidence(pathogen: str, serotype: str, gene: str, placement: SamplePlacement) -> Confidence:
+    """Chỉ báo tin cậy của một lần gắn lên cây (`pathogen`, `serotype`, `gene`).
+
+    "Vị trí không chắc" khi cành gắn từ ngưỡng của cây đó (`uncertain_branch_substitutions`), hay khi QC không tốt.
+    Ngưỡng chọn bằng phép đo 1b phân tầng (`specs/SPEC-tin-cay-tip-tam.md`).
+    """
+    reference = get_lineage(pathogen, serotype).reference(gene)
+    branch = round(max(0.0, placement.div - placement.attach_div) * reference.reference_length)
+    threshold = reference.uncertain_branch_substitutions
+    uncertain = (threshold is not None and branch >= threshold) or placement.qc_status in ("mediocre", "bad")
+    return Confidence(placement.qc_status, branch, uncertain)

@@ -4,6 +4,7 @@ import { publishSample, setSampleHidden } from "../api";
 import { unitName, useProvinces } from "../data/provinces";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
+import { qcKey } from "../tree/confidence";
 import type { ProvisionalTip } from "../tree/provisional";
 
 interface Props {
@@ -60,6 +61,8 @@ export function ProvisionalPanel({ tip, onClose, onHidden, onPublished }: Props)
     [t("host"), tip.host],
     [t("genotype"), tip.clade],
     [t("privateMutations"), t("privateMutationsValue", { count: tip.privateMutations })],
+    [t("branchSubstitutions"), t("branchSubstitutionsValue", { count: tip.branchSubstitutions })],
+    [t("qcStatus"), t(qcKey(tip.qcStatus))],
     [t("internalId"), tip.internalId],
   ];
 
@@ -76,6 +79,11 @@ export function ProvisionalPanel({ tip, onClose, onHidden, onPublished }: Props)
         </button>
       </header>
       <p className="hint">{t("provisionalPanelNote")}</p>
+      {tip.uncertain && (
+        <p className="sample__uncertain" role="note">
+          {t("uncertainNote")}
+        </p>
+      )}
       {!tip.published && (
         <p className="sample__private">
           {t("unpublishedNote")}{" "}

@@ -33,6 +33,9 @@ function provisionalTip(): ProvisionalTip {
     attachDiv: 0,
     div: 0,
     privateMutations: 0,
+    qcStatus: null,
+    branchSubstitutions: 0,
+    uncertain: false,
     clade: null,
   };
 }

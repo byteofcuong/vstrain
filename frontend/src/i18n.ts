@@ -893,6 +893,21 @@ const MESSAGES = {
   declaredDate: { vi: "Ngày lấy mẫu (người nộp khai)", en: "Collection date (as declared)" },
   genotype: { vi: "Genotype", en: "Genotype" },
   privateMutations: { vi: "Đột biến riêng", en: "Private mutations" },
+  branchSubstitutions: { vi: "Cành gắn", en: "Attaching branch" },
+  branchSubstitutionsValue: {
+    vi: "khoảng {count} thay thế từ điểm gắn tới mẫu",
+    en: "about {count} substitutions from the attachment point to the sample",
+  },
+  qcStatus: { vi: "QC của Nextclade", en: "Nextclade QC" },
+  qc_good: { vi: "Tốt", en: "Good" },
+  qc_mediocre: { vi: "Tạm được (lệch khung đọc hay codon dừng sớm)", en: "Mediocre (frame shift or early stop codon)" },
+  qc_bad: { vi: "Kém (lệch khung đọc hay codon dừng sớm)", en: "Bad (frame shifts or early stop codons)" },
+  qc_none: { vi: "Chưa có (gắn trước khi có QC)", en: "Not available (placed before QC)" },
+  uncertainTag: { vi: "vị trí không chắc", en: "uncertain position" },
+  uncertainNote: {
+    vi: "Vị trí không chắc: mẫu cách xa mọi mẫu đã có trên cây (với mẫu như vậy, chỗ gắn tạm khác chỗ trong cây dựng lại khoảng một lần trong năm, theo phép đo trên cây DENV1), hoặc chuỗi lệch khung đọc hay có codon dừng sớm. Đừng kết luận về nguồn gốc của mẫu khi nó chưa có trong một cây dựng lại.",
+    en: "Uncertain position: the sample is far from every sample already on the tree (for such samples the provisional position differs from the one in the rebuilt tree about one time in five, as measured on the DENV1 tree), or its sequence has a frame shift or an early stop codon. Draw no conclusion about its origin until a rebuilt tree includes it.",
+  },
   privateMutationsValue: {
     vi: "{count} thay thế nucleotide so với chỗ gắn",
     en: "{count} nucleotide substitutions from where it attaches",

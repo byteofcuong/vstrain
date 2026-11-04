@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session
 
 from app.accounts import passwords
@@ -34,11 +35,15 @@ from app.models import (
     Submission,
     SubmissionOutcome,
 )
+from app.pathogens import get_lineage
 from app.pathogens.registry import PATHOGENS
 from app.submissions import placement, service
 from app.submissions.ingest import ingest_sample
 from app.submissions.validate import MAX_FASTA_CHARS
 from tests.support import add_sample, make_build
+
+# Ngưỡng "vị trí không chắc" của cây gen E dengue (Phase 55, pathogen.toml).
+E_THRESHOLD = 8
 
 PASSWORD = "mật khẩu đủ dài"
 BROWSER = {"X-Requested-With": "vstrain"}
@@ -854,7 +859,16 @@ def test_an_accepted_sample_moves_from_waiting_to_provisional_tip_to_the_tree(se
     body = client.get(f"/api/submissions/{sample.internal_id}").json()
     assert body["stage"] == "placed"
     assert body["placements"] == [
-        {"dataset": "dengue-denv1", "title": "Dengue denv1", "clade": "DENV1/I", "privateMutations": 3}
+        {
+            "dataset": "dengue-denv1",
+            "title": "Dengue denv1",
+            "clade": "DENV1/I",
+            "privateMutations": 3,
+            # Phase 55: `place` treo mẫu trên cành 0,01 thay thế mỗi vị trí (107 trên 10.735 nt), quá ngưỡng 60.
+            "qcStatus": None,
+            "branchSubstitutions": 107,
+            "uncertain": True,
+        }
     ]
     assert body["inDatasets"] == []
 
@@ -1174,6 +1188,10 @@ def test_the_provisional_tips_of_a_dataset_are_public_and_carry_what_the_viewer_
         "div": 0.004,
         "privateMutations": 3,
         "clade": "DENV1/I",
+        # Phase 55: 0,004 thay thế mỗi vị trí trên 10.735 nt; gắn trước khi có QC.
+        "qcStatus": None,
+        "branchSubstitutions": 43,
+        "uncertain": False,
         "published": True,
     }
 
@@ -2441,3 +2459,60 @@ def test_a_record_stored_without_saying_whether_it_is_published_is_public(sessio
 
     assert record.published_at is not None
     assert client.get(f"/api/samples/{record.internal_id}").status_code == 200
+
+
+# --- Chỉ báo tin cậy của tip tạm (Phase 55) ---
+
+
+@pytest.mark.parametrize(
+    ("gene", "branch", "qc_status", "uncertain"),
+    [
+        ("genome", 59, "good", False),
+        ("genome", 60, "good", True),  # ngưỡng của cây genome: 60 thay thế
+        ("genome", 0, "mediocre", True),
+        ("genome", 0, "bad", True),
+        ("genome", 59, None, False),  # gắn trước khi có QC
+        ("E", E_THRESHOLD - 1, "good", False),
+        ("E", E_THRESHOLD, "good", True),  # cây gen E có ngưỡng riêng, trên 1.485 nt
+    ],
+)
+def test_a_provisional_tip_says_how_long_its_branch_is_and_whether_its_place_is_uncertain(
+    session, client, lab, data_dir, gene, branch, qc_status, uncertain
+):
+    dataset = make_dataset(session) if gene == "genome" else e_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = submitted(session, client)
+    aligned(session, sample)
+    length = get_lineage("dengue", "denv1").reference(gene).reference_length
+    place(session, sample, build, attach_div=0.01, div=0.01 + branch / length, qc_status=qc_status)
+
+    (tip,) = client.get(f"/api/datasets/{dataset.slug}/placements").json()["items"]
+    (placed_on,) = client.get(f"/api/submissions/{sample.internal_id}").json()["placements"]
+
+    for one in (tip, placed_on):
+        assert (one["qcStatus"], one["branchSubstitutions"], one["uncertain"]) == (qc_status, branch, uncertain)
+
+
+def e_dataset(session) -> DatasetDef:
+    dataset = DatasetDef(
+        slug="dengue-denv1-e",
+        title="Dengue denv1 gen E",
+        pathogen="dengue",
+        serotype="denv1",
+        gene="E",
+        min_length=1000,
+        max_samples=2000,
+    )
+    session.add(dataset)
+    session.flush()
+    return dataset
+
+
+def test_a_placement_with_a_qc_status_nextclade_does_not_use_is_refused_by_the_database(session, client, lab, data_dir):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session)])
+    sample = submitted(session, client)
+    aligned(session, sample)
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            place(session, sample, build, qc_status="excellent")

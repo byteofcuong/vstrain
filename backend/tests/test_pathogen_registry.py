@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -5,6 +6,9 @@ import pytest
 
 from app.pathogens import get_lineage, get_pathogen
 from app.pathogens.registry import PATHOGENS_DIR, PathogenConfigError, load_all, load_pathogen
+
+# Ngưỡng "vị trí không chắc" của cây gen E dengue (Phase 55, pathogen.toml).
+E_THRESHOLD = 8
 
 DENGUE_DIR = PATHOGENS_DIR / "dengue"
 
@@ -81,6 +85,20 @@ def test_each_dengue_lineage_has_an_e_gene_reference_where_the_convention_says()
         assert genome.reference_length == lineage.reference_length
         with pytest.raises(KeyError):
             lineage.reference("NS1")
+
+
+def test_every_dengue_tree_places_with_the_qc_of_the_nextclade_dataset_and_has_its_own_threshold():
+    # Phase 55: dataset Nextclade dengue (nextclade/datasets/denvN/pathogen.json) chỉ bật hai quy tắc này.
+    for lineage in get_pathogen("dengue").lineages.values():
+        for gene in ("genome", "E"):
+            assert json.loads(lineage.reference(gene).qc_json) == {
+                "frameShifts": {"enabled": True},
+                "stopCodons": {"enabled": True},
+            }
+        assert lineage.reference("genome").uncertain_branch_substitutions == 60
+        assert lineage.reference("E").uncertain_branch_substitutions == E_THRESHOLD
+    # Mầm bệnh không gắn tạm thì không có QC.
+    assert get_pathogen("measles").lineages == {}
 
 
 def test_the_e_gene_reference_is_the_e_cds_of_the_genome_reference():
@@ -411,6 +429,11 @@ BROKEN = [
     ('annotation = "denv1/genome_annotation.gff3"', 'annotation = "denv1"', "annotation"),
     ("max_divergence = 0.25\n", "max_divergence = 0.25\nmin_valid_nt = 10000\n", "min_valid_nt"),
     ("[alignment.genes.E]", "[alignment.genes.NS1]", "alignment.genes"),
+    ("frameShifts = { enabled = true }", "frameShift = { enabled = true }", "qc"),
+    ("stopCodons = { enabled = true }", 'stopCodons = { enabled = "yes" }', "qc"),
+    ("stopCodons = { enabled = true }", "stopCodons = { enabled = true, ignoredStopCodons = [] }", "qc"),
+    ("uncertain_branch_substitutions = 60", "uncertain_branch_substitutions = 0", "uncertain_branch_substitutions"),
+    ("uncertain_branch_substitutions = 60", "uncertain_branch_substitutions = 6.5", "uncertain_branch_substitutions"),
     ('nextclade_args = ["--min-seed-cover=0.01"', 'nextclade_args = ["--min-seed-cover 0.01"', "nextclade_args"),
     ("max_divergence = 0.25", "max_divergence = 1.5", "max_divergence"),
     ("max_divergence = 0.25", "max_divergence = 0", "max_divergence"),

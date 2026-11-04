@@ -4,6 +4,7 @@ import json
 import random
 import threading
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from sqlalchemy import delete, func, select
 
 from app.accounts import passwords
 from app.accounts import service as accounts
+from app.build.align import raw_sequences
 from app.build.selection import select_samples
 from app.config import settings
 from app.geo.seed import seed_geo
@@ -30,10 +32,11 @@ from app.models import (
     SamplePlacement,
     Submission,
 )
+from app.pathogens import get_lineage
 from app.samples.importer import import_genbank, read_fasta
 from app.submissions import service
 from app.submissions.ingest import GENE_COVERAGE_JOB, ingest_sample, queue_gene_coverage
-from app.submissions.placement import node_names, place_pending
+from app.submissions.placement import node_names, place_on_build, place_pending
 from tests.support import add_sample
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -457,6 +460,39 @@ def test_a_sequence_of_only_the_e_gene_becomes_a_provisional_tip_of_the_e_tree_o
         assert 0 <= placed.private_mutations < 60, placed.private_mutations
     tips = client.get("/api/datasets/dengue-denv1-e/placements").json()["items"]
     assert sorted(tip["internalId"] for tip in tips) == sorted([e_only.internal_id, whole_sample.internal_id])
+
+    # Phase 55, C1: gắn với QC của dataset Nextclade; chuỗi thật không lệch khung là "good".
+    for sample in (e_only, whole_sample):
+        assert session.scalars(select(SamplePlacement).filter_by(sample_id=sample.id)).one().qc_status == "good"
+    # Bỏ một nucleotide gần cuối gen E: lệch khung đọc, QC không tốt, tip là "vị trí không chắc". (Bỏ ở giữa gen thì
+    # nửa bản dịch hỏng, độ phủ dưới 0,9, và mẫu bị từ chối ngay khi nhận.)
+    clean = E_GENE_SEQUENCES[e_row["accession"]]
+    shifted, result = check(session, lab, tmp_path / "shift", clean[:1430] + clean[1431:])
+    assert (result["kind"], result["placed_on"]) == ("E", ["dengue-denv1-e"]), result
+    assert session.scalars(select(SamplePlacement).filter_by(sample_id=shifted.id)).one().qc_status in (
+        "mediocre",
+        "bad",
+    )
+    tip = next(
+        one
+        for one in client.get("/api/datasets/dengue-denv1-e/placements").json()["items"]
+        if one["internalId"] == shifted.internal_id
+    )
+    assert tip["uncertain"] is True
+    # C2: QC không đổi chỗ gắn. Gắn lại mẫu gen E không truyền QC: cùng chỗ, chỉ trạng thái QC để trống.
+    where = ("parent_node", "branch_node", "attach_div", "div", "private_mutations", "clade")
+    row = session.scalars(select(SamplePlacement).filter_by(sample_id=e_only.id)).one()
+    with_qc = {name: getattr(row, name) for name in where}
+    lineage = get_lineage("dengue", "denv1")
+    without_qc = replace(lineage, genes={"E": replace(lineage.genes["E"], qc_json=None)})
+    queue.enqueue(session, "measure_place", {}, priority=100)
+    context = claimed(session, tmp_path / "no-qc")
+    place_on_build(context, without_qc, e_tree, build, raw_sequences(session, [e_only.id])[0], name="no-qc")
+    session.expire_all()
+    row = session.scalars(select(SamplePlacement).filter_by(sample_id=e_only.id)).one()
+    assert {name: getattr(row, name) for name in where} == with_qc
+    assert row.qc_status is None
+    assert queue.finish(session, context.job, {})
 
     # Job tính bù (mẫu nộp trước Phase 54 không có độ phủ): bỏ độ phủ và chỗ gắn, rồi chạy job.
     for sample in (e_only, whole_sample):

@@ -405,6 +405,7 @@ class SamplePlacement(Base):
     """
 
     __tablename__ = "sample_placement"
+    __table_args__ = (CheckConstraint("qc_status IN ('good', 'mediocre', 'bad')", name="qc_status_known"),)
 
     sample_id: Mapped[int] = mapped_column(ForeignKey("sample.id", ondelete="CASCADE"), primary_key=True)
     build_id: Mapped[int] = mapped_column(ForeignKey("build.id", ondelete="CASCADE"), primary_key=True, index=True)
@@ -414,6 +415,8 @@ class SamplePlacement(Base):
     div: Mapped[float] = mapped_column(Float)  # độ phân kỳ của mẫu
     private_mutations: Mapped[int] = mapped_column(Integer)  # số thay thế nucleotide riêng của mẫu so với chỗ gắn
     clade: Mapped[str | None] = mapped_column(String(60))
+    # QC của Nextclade theo cấu hình của dataset (Phase 55); rỗng: gắn trước khi có QC, hay mầm bệnh không có QC.
+    qc_status: Mapped[str | None] = mapped_column(String(20))
     placed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

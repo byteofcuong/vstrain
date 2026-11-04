@@ -70,6 +70,8 @@ def test_a_sample_is_placed_on_a_tree_deeper_than_the_standard_parser_follows(se
         # Nextclade thật treo mẫu vào cây và ghi hai file; ở đây ghi đúng hai file đó.
         folder = context.work_dir / name
         record = {"seqName": sample.internal_id, "clade": "DENV1/I", "privateNucMutations": {}}
+        # Có cấu hình QC (Phase 55) thì Nextclade luôn ghi `qc`.
+        record["qc"] = {"overallStatus": "good", "overallScore": 0.0}
         record["privateNucMutations"]["totalPrivateSubstitutions"] = 3
         (folder / "placed.ndjson").write_text(json.dumps(record) + "\n", encoding="utf-8")
         (folder / "placed.json").write_text(chain_text(DEPTH, sample.internal_id), encoding="utf-8")

@@ -43,6 +43,9 @@ function layerFor(frame: ReturnType<typeof scene>): ProvisionalLayer {
       attachDiv: 0,
       div: 0,
       privateMutations: 0,
+      qcStatus: null,
+      branchSubstitutions: 0,
+      uncertain: false,
       clade: null,
     },
   ]);

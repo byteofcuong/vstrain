@@ -35,6 +35,12 @@ export interface ProvisionalTip {
   div: number;
   privateMutations: number;
   clade: string | null;
+  /** QC của Nextclade (`good`, `mediocre`, `bad`); `null` khi gắn trước khi có QC (Phase 55). */
+  qcStatus: string | null;
+  /** Số thay thế ước lượng từ điểm gắn tới mẫu. */
+  branchSubstitutions: number;
+  /** "Vị trí không chắc": cành gắn từ ngưỡng của cây, hay QC không tốt (backend tính). */
+  uncertain: boolean;
   /** Sai khi mẫu chưa công bố: chỉ người nộp và admin nhận được nó (Phase 38). */
   published: boolean;
 }

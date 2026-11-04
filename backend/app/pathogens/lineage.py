@@ -21,6 +21,10 @@ class GeneReference:
     reference_genbank: Path
     annotation: Path
     nextclade_alignment_args: tuple[str, ...]
+    # Khối `qc` của pathogen.json cho Nextclade (JSON), hay rỗng: không truyền QC (Phase 55).
+    qc_json: str | None = None
+    # Cành gắn (số thay thế) từ mức này thì tip tạm là "vị trí không chắc"; rỗng: không xét cành (Phase 55).
+    uncertain_branch_substitutions: int | None = None
 
     @cached_property
     def reference_length(self) -> int:
@@ -45,6 +49,8 @@ class Lineage:
     nextclade_alignment_args: tuple[str, ...]
     # Reference của từng gen khác genome (`<lineage>/<gen>/`), sinh bằng script của workflow (Phase 54).
     genes: dict[str, GeneReference] = field(default_factory=dict)
+    qc_json: str | None = None  # như `GeneReference.qc_json`, cho cây genome
+    uncertain_branch_substitutions: int | None = None  # như ở `GeneReference`, cho cây genome
 
     @cached_property
     def reference_length(self) -> int:
@@ -54,6 +60,12 @@ class Lineage:
         """Reference để gắn lên cây của `gene`; `KeyError` nếu lineage không có reference cho gen đó."""
         if gene == GENOME:
             return GeneReference(
-                GENOME, self.reference_fasta, self.reference_genbank, self.annotation, self.nextclade_alignment_args
+                GENOME,
+                self.reference_fasta,
+                self.reference_genbank,
+                self.annotation,
+                self.nextclade_alignment_args,
+                self.qc_json,
+                self.uncertain_branch_substitutions,
             )
         return self.genes[gene]

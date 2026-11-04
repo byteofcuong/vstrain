@@ -208,12 +208,14 @@ export function MySamplesPage() {
                   {item.publishedAt === null && <span className="tag tag--private">{t("unpublishedTag")}</span>}
                   {item.stage === "rejected" && <small>{t(rejectionMessage(item.rejectCode))}</small>}
                   {[...item.placements, ...item.inDatasets].map((where) => (
-                    <Link
-                      key={where.dataset}
-                      to={`${paths.get(where.dataset) ?? `/#/d/${where.dataset}`}/t/${item.internalId}`}
-                    >
-                      {t("viewOnTree", { title: where.title })}
-                    </Link>
+                    <span key={where.dataset} className="where">
+                      <Link to={`${paths.get(where.dataset) ?? `/#/d/${where.dataset}`}/t/${item.internalId}`}>
+                        {t("viewOnTree", { title: where.title })}
+                      </Link>
+                      {"uncertain" in where && where.uncertain === true && (
+                        <small className="uncertain">{t("uncertainTag")}</small>
+                      )}
+                    </span>
                   ))}
                   {item.stage === "placed" && <small className="placed-note">{t("placedNote")}</small>}
                   {item.targets.length > 0 && (

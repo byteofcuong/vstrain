@@ -1,3 +1,4 @@
+import type { Confidence } from "./tree/confidence";
 import type { IdenticalSample } from "./submit/form";
 import type { ProvisionalTip } from "./tree/provisional";
 
@@ -222,7 +223,7 @@ export interface Submission {
   /** Dataset mà build hiện hành đã có mẫu này như một tip chính thức. */
   inDatasets: { dataset: string; title: string }[];
   /** Dataset mà mẫu đang là tip tạm trên cây của build hiện hành. */
-  placements: { dataset: string; title: string; clade: string | null; privateMutations: number }[];
+  placements: ({ dataset: string; title: string; clade: string | null; privateMutations: number } & Confidence)[];
   /** Dataset mà lần dựng gần nhất không có mẫu này, và vì sao (`submission_outcome` của backend). */
   droppedFrom: DroppedFrom[];
 }

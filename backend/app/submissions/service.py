@@ -10,7 +10,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from sqlalchemy import false, func, null, select
@@ -41,6 +41,7 @@ from app.models import (
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
 from app.samples.queries import public_or
+from app.submissions.confidence import confidence
 from app.submissions.kinds import fits, kind_of, submission_min_length
 from app.submissions.validate import (
     CleanSubmission,
@@ -642,7 +643,12 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
     ).all()
 
     # Chỉ build hiện hành mới có nghĩa với người xem: chỗ đặt trên một build cũ không còn được vẽ.
-    current = select(Build.id, DatasetDef.slug, DatasetDef.title).join(DatasetDef).where(Build.is_current).subquery()
+    current = (
+        select(Build.id, DatasetDef.slug, DatasetDef.title, DatasetDef.pathogen, DatasetDef.serotype, DatasetDef.gene)
+        .join(DatasetDef)
+        .where(Build.is_current)
+        .subquery()
+    )
     member_of: dict[int, list[dict[str, str]]] = defaultdict(list)
     for sample_id, slug, title in session.execute(
         select(BuildSample.sample_id, current.c.slug, current.c.title)
@@ -652,8 +658,8 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
     ):
         member_of[sample_id].append({"dataset": slug, "title": title})
     placed_on: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    for placement, slug, title in session.execute(
-        select(SamplePlacement, current.c.slug, current.c.title)
+    for placement, slug, title, pathogen_id, serotype, gene in session.execute(
+        select(SamplePlacement, current.c.slug, current.c.title, current.c.pathogen, current.c.serotype, current.c.gene)
         .join(current, current.c.id == SamplePlacement.build_id)
         .where(SamplePlacement.sample_id.in_(sample_ids))
         .order_by(current.c.slug)
@@ -664,6 +670,7 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
                 "title": title,
                 "clade": placement.clade,
                 "private_mutations": placement.private_mutations,
+                **asdict(confidence(pathogen_id, serotype, gene, placement)),
             }
         )
 

@@ -10,7 +10,7 @@ Các file trong thư mục này được chép từ repo `nextstrain/dengue`, co
 | `denvN/E/reference.fasta`, `denvN/E/reference.gb` | sinh bằng `phylogenetic/scripts/newreference.py --gene E` trên `phylogenetic/defaults/denvN/reference.gb` | Như rule `generate_E_reference_files` của workflow; chạy lại bằng `backend/scripts/gene_reference.py` (Python của image worker, có Biopython). Test ở bộ worker so từng byte |
 | `denvN/E/annotation.gff3` | sinh từ CDS của `denvN/E/reference.gb` | Một gen E từ 1 tới hết reference gen E (DENV1, 2, 4: 1.485 nt; DENV3: 1.479) |
 
-Genotype (`augur clades`) do workflow chép ở `vendor/nextstrain-dengue/` tự gán bằng file của nó, từ Phase 24. Tham số gióng mẫu nộp của Nextclade (`[alignment]` trong `pathogen.toml`) lấy từ `nextclade/datasets/denvN/pathogen.json` trong cùng repo.
+Genotype (`augur clades`) do workflow chép ở `vendor/nextstrain-dengue/` tự gán bằng file của nó, từ Phase 24. Tham số gióng mẫu nộp của Nextclade (`[alignment]` trong `pathogen.toml`) lấy từ `nextclade/datasets/denvN/pathogen.json` trong cùng repo. Khối `[alignment.qc]` (Phase 55) cũng lấy từ đó: cả bốn serotype chỉ bật `frameShifts` và `stopCodons`; các quy tắc còn lại tắt (tham số của chúng khác nhau ở DENV3 nhưng không dùng tới), nên không khai.
 
 ## Điều cần biết
 

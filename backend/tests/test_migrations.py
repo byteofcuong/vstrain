@@ -347,6 +347,28 @@ def test_models_match_the_migrated_schema(engine):
     assert differences == []
 
 
+def test_the_models_declare_every_check_constraint_of_the_migrated_schema(engine):
+    # `compare_metadata` không so ràng buộc check: một ràng buộc chỉ có ở migration (hay chỉ ở model) lọt qua test trên.
+    # Phase 55 (`sample_placement.qc_status`).
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT c.relname, k.conname FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid "
+                "WHERE k.contype = 'c' AND c.relnamespace = 'public'::regnamespace AND c.relname <> 'alembic_version'"
+            )
+        ).all()
+    migrated = {(table, name) for table, name in rows}
+    declared = {
+        (table.name, constraint.name)
+        for table in Base.metadata.tables.values()
+        for constraint in table.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+
+    assert migrated == declared
+    assert ("sample_placement", "ck_sample_placement_qc_status_known") in declared
+
+
 def test_the_notes_of_trees_that_left_a_submitted_sample_out_move_to_their_own_table_and_back():
     # M6 (Phase 52): `meta.dropped_from` (danh sách slug) thành bảng `submission_outcome`, lý do `unknown`, gắn với
     # build hiện hành của dataset; downgrade dựng lại danh sách. Slug của dataset đã bị xoá thì không còn gì để nói.

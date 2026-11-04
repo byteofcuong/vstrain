@@ -178,6 +178,10 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
 
   // Genome phủ đủ gen E nên là tip tạm của cả cây genome và cây gen E (Phase 54).
   await expect(row.locator(".kind")).toHaveText("Genome");
+  // Mỗi cây một dòng, dưới nhãn "chưa công bố" (P55: link nay có thể kèm nhãn "vị trí không chắc").
+  const tagBox = await row.locator(".tag--private").boundingBox();
+  const linkBox = await row.getByRole("link", { name: /Xem trên cây Dengue virus 1:/ }).boundingBox();
+  expect(linkBox!.y).toBeGreaterThanOrEqual(tagBox!.y + tagBox!.height - 1);
   expect(mine.items[0].placements.map((where: { dataset: string }) => where.dataset).sort()).toEqual([
     "dengue-denv1",
     "dengue-denv1-e",
@@ -195,6 +199,13 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   // Người nộp không phải admin: không có nút ẩn.
   await expect(panel.getByRole("button", { name: "Ẩn mẫu này" })).toHaveCount(0);
   await expect(panel).toContainText("Chưa công bố: chỉ người nộp và quản trị viên thấy mẫu này.");
+  // Phase 55: chỉ báo tin cậy. Genome thật không lệch khung: QC tốt; nhãn theo đúng điều API nói.
+  const onGenome = mine.items[0].placements.find((where: { dataset: string }) => where.dataset === "dengue-denv1");
+  await expect(panel.locator("div", { hasText: "QC của Nextclade" }).locator("dd")).toHaveText("Tốt");
+  await expect(panel.locator("div", { hasText: "Cành gắn" }).locator("dd")).toHaveText(
+    `khoảng ${onGenome.branchSubstitutions} thay thế từ điểm gắn tới mẫu`,
+  );
+  await expect(panel.getByRole("note")).toHaveCount(onGenome.uncertain ? 1 : 0);
 });
 
 test("an unpublished sample is on the tree for its lab and for an administrator only, until the lab publishes it", async ({
