@@ -261,6 +261,8 @@ Ba lỗ hổng vận hành tới commit `003702a`: database và các bản dựn
 - Bảng `worker_presence` (migration `0013`): một dòng cho mỗi **vai** của worker — `all` cho worker nhận mọi loại job, hoặc danh sách loại job đã sắp xếp, nối bằng dấu phẩy, cho worker có `--only` (ví dụ `ingest_sample`) — kèm tên tiến trình gần nhất và `seen_at` (giờ của database).
 - Worker cập nhật dòng của vai mình khi khởi động, trong vòng lặp nhiều nhất mỗi 30 giây, và ở mỗi nhịp báo của job đang chạy (15 giây). Một worker kẹt trong một công cụ chạy lâu vì thế vẫn được thấy là còn sống, đúng như job của nó.
 - Worker chung xoá dòng của vai im lặng quá 7 ngày, cùng nhịp với các việc dọn khác: một vai không còn được triển khai thôi bị tính sau 7 ngày.
+> Từ Phase 56 (`specs/SPEC-bao-hong.md`): `/api/health` trả 503 khi `degraded`; worker nhanh ở làn nhanh có vai `fast` (`VS_EXPECTED_WORKERS` mặc định `all;fast`); healthcheck của `api` gọi `/api/health/live`. Phần dưới đây mô tả lúc làm Phase 22.
+
 - `GET /api/health` (công khai, không lộ tên tiến trình):
 
   ```json

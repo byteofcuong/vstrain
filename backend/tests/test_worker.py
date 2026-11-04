@@ -570,15 +570,22 @@ def test_a_failure_to_report_does_not_stop_the_worker(session, tmp_path, monkeyp
     assert job.status == "succeeded"
 
 
-@pytest.mark.parametrize(("argv", "role"), [([], "all"), (["--only", "ingest_sample"], "ingest_sample")])
-def test_main_gives_each_worker_the_role_of_the_kinds_it_takes(monkeypatch, argv, role):
+@pytest.mark.parametrize(
+    ("argv", "role", "kinds"),
+    [
+        ([], "all", None),
+        (["--only", "ingest_sample"], "ingest_sample", {"ingest_sample"}),
+        (["--lane", "fast"], "fast", {"ingest_sample", "publish_build", "place_pending"}),
+    ],
+)
+def test_main_gives_each_worker_the_role_of_the_kinds_it_takes(monkeypatch, argv, role, kinds):
     from app.jobs import worker as worker_module
 
     seen = {}
 
     class FakeWorker:
         def __init__(self, *_args, **options):
-            seen.update(role=options["role"], presence_seconds=options["presence_seconds"])
+            seen.update(role=options["role"], presence_seconds=options["presence_seconds"], kinds=options["kinds"])
 
         name = "fake"
 
@@ -590,4 +597,90 @@ def test_main_gives_each_worker_the_role_of_the_kinds_it_takes(monkeypatch, argv
 
     worker_module.main(argv)
 
-    assert seen == {"role": role, "presence_seconds": 30}
+    assert seen == {"role": role, "presence_seconds": 30, "kinds": None if kinds is None else frozenset(kinds)}
+
+
+# --- Làn nhanh và đồng hồ nhảy (Phase 56) ---
+
+
+def test_the_fast_lane_takes_the_work_someone_is_waiting_for():
+    assert queue.FAST_LANE == frozenset({"ingest_sample", "publish_build", "place_pending"})
+
+
+def test_a_worker_is_given_a_lane_or_kinds_but_not_both(monkeypatch, capsys):
+    from app.jobs import worker as worker_module
+
+    monkeypatch.setattr(worker_module.signal, "signal", lambda *_args: None)
+    with pytest.raises(SystemExit):
+        worker_module.main(["--lane", "fast", "--only", "ingest_sample"])
+    with pytest.raises(SystemExit):
+        worker_module.main(["--lane", "slow"])
+
+
+def test_the_workers_expected_by_default_are_the_general_one_and_the_fast_lane(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.delenv("VS_EXPECTED_WORKERS", raising=False)
+    assert Settings().expected_workers == "all;fast"
+
+
+T0 = dt.datetime(2026, 11, 4, 10, 0, tzinfo=dt.UTC)
+
+
+def guard_after(steps: list[tuple[float, float]]) -> list[bool]:
+    """Câu trả lời của `SleepGuard` cho từng lần xét: (giây của database, giây đơn điệu) tính từ lần đầu."""
+    from app.jobs.worker import SleepGuard
+
+    ticks = iter(monotonic for _, monotonic in steps)
+    guard = SleepGuard(grace=dt.timedelta(seconds=90), monotonic=lambda: next(ticks))
+    return [guard.may_fail_stale(T0 + dt.timedelta(seconds=database)) for database, _ in steps]
+
+
+def test_without_a_jump_of_the_clock_abandoned_jobs_may_be_failed_at_every_look():
+    assert guard_after([(0, 0), (1, 1), (60, 60), (61.5, 61)]) == [True, True, True, True]
+
+
+def test_after_the_clock_jumps_no_job_is_failed_until_the_grace_has_passed():
+    # Máy ngủ ba giờ: giờ của database nhảy, đồng hồ đơn điệu thì không chạy trong lúc đó.
+    steps = [(0, 0), (3 * 3600, 1), (3 * 3600 + 60, 61), (3 * 3600 + 89, 90), (3 * 3600 + 90, 91)]
+    assert guard_after(steps) == [True, False, False, False, True]
+
+
+def test_a_small_drift_of_the_clock_is_not_a_jump():
+    assert guard_after([(0, 0), (31, 1.5)]) == [True, True]
+    assert guard_after([(0, 0), (32, 1)]) == [True, False]
+
+
+def test_a_job_still_alive_after_the_machine_slept_is_not_failed_but_an_abandoned_one_is_after_the_grace(
+    session, tmp_path
+):
+    job = queue.enqueue(session, "noop")
+    queue.claim(session, "sleeping-worker")
+    database = iter([T0, T0 + dt.timedelta(hours=3), T0 + dt.timedelta(hours=3, seconds=60)])
+    ticks = iter([0.0, 1.0, 61.0])
+    worker = make_worker(
+        session,
+        tmp_path,
+        {},
+        stale_after=dt.timedelta(seconds=90),
+        database_clock=lambda _session: next(database),
+        monotonic=lambda: next(ticks),
+    )
+
+    worker.run_one()  # lần xét đầu: mốc để so
+    # Máy ngủ: lúc thức dậy, nhịp cuối của job đã cũ ba giờ.
+    session.execute(text("UPDATE job SET heartbeat_at = now() - interval '3 hours'"))
+    session.commit()
+    worker.run_one()
+    session.expire_all()
+    assert job.status == "running"
+    worker.run_one()  # một phút sau: vẫn trong thời gian chờ
+    session.expire_all()
+    assert job.status == "running"
+
+    # Hết thời gian chờ mà nhịp vẫn không tới: job thật sự bị bỏ dở.
+    database = iter([T0 + dt.timedelta(hours=3, seconds=91)])
+    ticks = iter([92.0])
+    worker.run_one()
+    session.expire_all()
+    assert job.status == "failed"

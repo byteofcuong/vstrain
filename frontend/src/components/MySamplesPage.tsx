@@ -7,15 +7,12 @@ import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import { useSubmissions } from "../state/submissions";
 import { canCorrect, canPublish, droppedReasonKey, kindLabel, rejectionMessage } from "../submit/form";
+import { checkingIsSlow, nextRefresh } from "../submit/progress";
 import { Choice } from "./Choice";
 import { Link } from "./Link";
 
 type Scope = "mine" | "all";
 type Loaded = { state: "loading" } | { state: "ready"; items: Submission[] } | { state: "error" };
-
-/** Trong lúc còn mẫu đang được kiểm tra, danh sách tự tải lại theo nhịp này, nhiều nhất bấy nhiêu lần. */
-const REFRESH_MILLISECONDS = 1000;
-const REFRESH_LIMIT = 120;
 
 function when(iso: string, lang: "vi" | "en"): string {
   return new Intl.DateTimeFormat(lang === "vi" ? "vi-VN" : "en-GB", { dateStyle: "short", timeStyle: "short" }).format(
@@ -47,7 +44,11 @@ export function MySamplesPage() {
   const [actionFailed, setActionFailed] = useState(false);
   // Mẫu đang được công bố: mọi nút "Công bố" bị khoá cho tới khi xong.
   const [publishing, setPublishing] = useState<string | null>(null);
+  // Trong lúc còn mẫu đang được kiểm tra, danh sách tự tải lại: nhanh lúc đầu, chậm dần, rồi thôi và nói ra
+  // (`submit/progress.ts`, Phase 56).
   const refreshes = useRef(0);
+  const watchedSince = useRef(Date.now());
+  const [refreshStopped, setRefreshStopped] = useState(false);
   const loggedIn = Boolean(user);
 
   const load = useCallback(
@@ -68,6 +69,8 @@ export function MySamplesPage() {
     if (!loggedIn) return;
     const controller = new AbortController();
     refreshes.current = 0;
+    watchedSince.current = Date.now();
+    setRefreshStopped(false);
     setLoaded({ state: "loading" });
     void load(controller.signal);
     return () => controller.abort();
@@ -76,13 +79,26 @@ export function MySamplesPage() {
   // Việc kiểm tra một mẫu mất vài giây: tự tải lại cho tới khi không còn mẫu nào đang được kiểm tra.
   const checking = loaded.state === "ready" && loaded.items.some((item) => item.stage === "processing");
   useEffect(() => {
-    if (!checking || refreshes.current >= REFRESH_LIMIT) return;
+    if (!checking) return;
+    const delay = nextRefresh(refreshes.current, Date.now() - watchedSince.current);
+    if (delay === null) {
+      setRefreshStopped(true);
+      return;
+    }
     const timer = window.setTimeout(() => {
       refreshes.current += 1;
       void load();
-    }, REFRESH_MILLISECONDS);
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [checking, loaded, load]);
+
+  /** Tải lại ngay và bắt đầu tự tải lại từ đầu, sau khi trang đã thôi tự cập nhật. */
+  const refreshNow = () => {
+    refreshes.current = 0;
+    watchedSince.current = Date.now();
+    setRefreshStopped(false);
+    void load();
+  };
 
   useEffect(() => {
     useSubmissions.getState().setJustSubmitted(null);
@@ -163,6 +179,14 @@ export function MySamplesPage() {
         </p>
       )}
 
+      {checking && refreshStopped && (
+        <div className="notice" role="status">
+          <p>{t("refreshStopped")}</p>
+          <button type="button" onClick={refreshNow}>
+            {t("refreshNow")}
+          </button>
+        </div>
+      )}
       {loaded.state === "loading" && <p className="hint">{t("loading")}</p>}
       {loaded.state === "error" && (
         <div className="notice" role="alert">
@@ -207,6 +231,11 @@ export function MySamplesPage() {
                   <span className="stage">{t(`stage_${item.stage}`)}</span>
                   {item.publishedAt === null && <span className="tag tag--private">{t("unpublishedTag")}</span>}
                   {item.stage === "rejected" && <small>{t(rejectionMessage(item.rejectCode))}</small>}
+                  {checkingIsSlow(item, Date.now()) && (
+                    <small className="checking-slow" role="note">
+                      {t("checkingSlow")}
+                    </small>
+                  )}
                   {[...item.placements, ...item.inDatasets].map((where) => (
                     <span key={where.dataset} className="where">
                       <Link to={`${paths.get(where.dataset) ?? `/#/d/${where.dataset}`}/t/${item.internalId}`}>

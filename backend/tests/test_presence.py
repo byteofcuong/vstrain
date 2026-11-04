@@ -50,7 +50,7 @@ def test_roles_silent_for_longer_than_the_retention_are_removed_and_the_rest_kep
 
 def test_health_is_ok_when_every_role_was_seen_lately(client, session):
     presence.report(session, "all", "w1")
-    presence.report(session, "ingest_sample", "w2")
+    presence.report(session, "fast", "w2")
 
     response = client.get("/api/health")
 
@@ -58,28 +58,29 @@ def test_health_is_ok_when_every_role_was_seen_lately(client, session):
     body = response.json()
     assert body["status"] == "ok"
     assert body["db"] == "ok"
-    assert set(body["workers"]) == {"all", "ingest_sample"}
+    assert set(body["workers"]) == {"all", "fast"}
     assert all(worker["status"] == "ok" for worker in body["workers"].values())
     assert all(0 <= worker["lastSeenSeconds"] < 5 for worker in body["workers"].values())
     assert body["oldestQueuedSeconds"] is None
 
 
-def test_health_is_degraded_but_still_answers_200_when_one_role_is_silent(client, session):
+def test_health_is_degraded_and_answers_503_when_one_role_is_silent(client, session):
+    # Phase 56 (N2): công cụ theo dõi chỉ cần đọc mã HTTP.
     presence.report(session, "all", "w1")
-    seen_ago(session, "ingest_sample", 301)
+    seen_ago(session, "fast", 301)
 
     response = client.get("/api/health")
 
-    assert response.status_code == 200
+    assert response.status_code == 503
     body = response.json()
     assert body["status"] == "degraded"
     assert body["workers"]["all"]["status"] == "ok"
-    assert body["workers"]["ingest_sample"]["status"] == "silent"
-    assert body["workers"]["ingest_sample"]["lastSeenSeconds"] >= 301
+    assert body["workers"]["fast"]["status"] == "silent"
+    assert body["workers"]["fast"]["lastSeenSeconds"] >= 301
 
 
 def test_a_role_seen_just_inside_the_limit_is_still_ok(client, session):
-    presence.report(session, "ingest_sample", "w2")
+    presence.report(session, "fast", "w2")
     seen_ago(session, "all", 295)
 
     body = client.get("/api/health").json()
@@ -89,36 +90,40 @@ def test_a_role_seen_just_inside_the_limit_is_still_ok(client, session):
 
 
 def test_health_is_degraded_when_no_worker_has_ever_reported(client):
-    body = client.get("/api/health").json()
+    response = client.get("/api/health")
+    assert response.status_code == 503
+    body = response.json()
 
     assert body["status"] == "degraded"
     assert body["workers"] == {
         "all": {"status": "missing", "lastSeenSeconds": None},
-        "ingest_sample": {"status": "missing", "lastSeenSeconds": None},
+        "fast": {"status": "missing", "lastSeenSeconds": None},
     }
 
 
 def test_health_is_degraded_when_an_expected_worker_never_reported(client, session):
-    # Worker kiểm tra mẫu chết trước lần báo đầu tiên: không có dòng nào của nó, nhưng nó vẫn phải có mặt.
+    # Worker của làn nhanh chết trước lần báo đầu tiên: không có dòng nào của nó, nhưng nó vẫn phải có mặt.
     presence.report(session, "all", "w1")
 
-    body = client.get("/api/health").json()
+    response = client.get("/api/health")
+    assert response.status_code == 503
+    body = response.json()
 
     assert body["status"] == "degraded"
     assert body["workers"]["all"]["status"] == "ok"
-    assert body["workers"]["ingest_sample"] == {"status": "missing", "lastSeenSeconds": None}
+    assert body["workers"]["fast"] == {"status": "missing", "lastSeenSeconds": None}
 
 
 def test_a_forgotten_expected_worker_is_still_missed(client, session):
     # Worker im lặng một tuần thì dòng của nó bị dọn; nếu nó vẫn được chờ thì health không được quay về "ok".
     presence.report(session, "all", "w1")
-    seen_ago(session, "ingest_sample", 8 * 86400)
+    seen_ago(session, "fast", 8 * 86400)
     presence.purge_silent(session)
 
     body = client.get("/api/health").json()
 
     assert body["status"] == "degraded"
-    assert body["workers"]["ingest_sample"]["status"] == "missing"
+    assert body["workers"]["fast"]["status"] == "missing"
 
 
 def test_the_expected_workers_come_from_the_settings(client, session, monkeypatch):
@@ -145,9 +150,9 @@ def test_with_no_expected_workers_a_deployment_without_any_worker_is_still_degra
 
 def test_health_reports_the_age_of_the_oldest_queued_job(client, session):
     presence.report(session, "all", "w1")
-    presence.report(session, "ingest_sample", "w2")
+    presence.report(session, "fast", "w2")
     old = queue.enqueue(session, "build_dataset")
-    queue.enqueue(session, "ingest_sample")
+    queue.enqueue(session, "fast")
     running = queue.enqueue(session, "noop")
     session.execute(text("UPDATE job SET created_at = now() - interval '2 hours' WHERE id = :id"), {"id": running.id})
     running.status = "running"

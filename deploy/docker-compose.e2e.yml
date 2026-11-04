@@ -11,6 +11,7 @@ x-e2e-database: &e2e-database
   VS_EXPECTED_WORKERS: all          # stack này chỉ có một worker
   VS_BUILD_SCHEDULE: "off"          # cây của fixture đứng yên trong lúc test
   VS_INGEST_HOUR_UTC: ""            # không tải GenBank
+  VS_BACKUP_DIR: ""                 # stack này không sao lưu: băng cảnh báo không xét sao lưu
 
 services:
   db:
@@ -29,7 +30,9 @@ services:
 
   api:
     environment: *e2e-database
-    volumes:
+    volumes: !override
+      - ../backend:/srv/backend
+      - ../vendor:/srv/vendor:ro
       - ../data-e2e:/data
     ports: !override
       - "127.0.0.1:18000:8000"

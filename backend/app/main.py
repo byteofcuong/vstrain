@@ -121,12 +121,18 @@ async def guard_requests(request: Request, call_next: Callable[[Request], Awaita
     return response
 
 
+@app.get("/api/health/live")
+def live() -> dict[str, str]:
+    """Tiến trình API trả lời được: không đọc database, không nói gì về worker. Cho healthcheck của container."""
+    return {"status": "ok"}
+
+
 @app.get("/api/health")
 def health(response: Response, session: SessionDep) -> dict[str, Any]:
     """Báo API còn sống, có nối được cơ sở dữ liệu không, các worker còn sống không và hàng đợi chờ bao lâu.
 
-    Database trả lời thì luôn là 200, kể cả khi `degraded` vì worker: API vẫn phục vụ được. Công cụ theo dõi phải
-    đọc trường `status`.
+    200 khi `status` là `ok`, 503 khi `degraded` (database không trả lời, hay một worker được chờ vắng mặt): công cụ
+    theo dõi chỉ cần đọc mã HTTP (Phase 56). Healthcheck của container dùng `/api/health/live`.
     """
     try:
         session.execute(text("SELECT 1"))
@@ -134,6 +140,8 @@ def health(response: Response, session: SessionDep) -> dict[str, Any]:
     except SQLAlchemyError:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "degraded", "db": "down"}
+    if state["status"] != "ok":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {
         "status": state["status"],
         "db": "ok",

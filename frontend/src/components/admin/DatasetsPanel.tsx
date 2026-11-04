@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   ApiError,
+  CHECK_OUTCOMES,
   getScheduleHold,
+  holdSchedule,
   listDatasets,
+  releaseSchedule,
   requestBuild,
   setBuildInterval,
   type DatasetInfo,
-  type ScheduleHold,
+  type ScheduleOverview,
 } from "../../api";
 import { adminErrorMessage, intervalLabel, intervalOptions, when } from "../../admin/format";
 import type { MessageKey } from "../../i18n";
@@ -18,6 +21,12 @@ type Loaded = { state: "loading" } | { state: "ready"; items: DatasetInfo[] } | 
 type Notice = { tone: "good" | "bad"; key: MessageKey; values?: Record<string, string | number>; jobs?: boolean };
 
 const OFF = "off";
+const HOLD_MINUTES = [30, 60, 120];
+
+/** Tên của kết quả một lượt xét lịch; giá trị lạ (backend mới hơn) hiện nguyên văn. */
+function outcomeKey(outcome: string): MessageKey | null {
+  return (CHECK_OUTCOMES as readonly string[]).includes(outcome) ? (`check_${outcome}` as MessageKey) : null;
+}
 
 export function DatasetsPanel() {
   const t = useT();
@@ -25,7 +34,10 @@ export function DatasetsPanel() {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [notice, setNotice] = useState<Notice | null>(null);
   const [working, setWorking] = useState<string | null>(null);
-  const [hold, setHold] = useState<ScheduleHold | null>(null);
+  const [hold, setHold] = useState<ScheduleOverview | null>(null);
+  const [holdMinutes, setHoldMinutes] = useState(60);
+  const [holdReason, setHoldReason] = useState("");
+  const [holding, setHolding] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -38,11 +50,10 @@ export function DatasetsPanel() {
       setLoaded({ state: "error" });
     }
   }, []);
-  const heldUntil = hold?.heldUntil
-    ? new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
-        new Date(hold.heldUntil),
-      )
-    : null;
+  const clock = (iso: string) =>
+    new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  const heldUntil = hold?.heldUntil ? clock(hold.heldUntil) : null;
+  const checks = new Map((hold?.checks ?? []).map((check) => [check.dataset, check]));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,6 +73,31 @@ export function DatasetsPanel() {
       setNotice({ tone: "bad", key: error instanceof ApiError ? adminErrorMessage(error.code) : "actionFailed" });
     } finally {
       setWorking(null);
+    }
+  };
+
+  /** Tạm dừng hay gỡ tạm dừng lịch (Phase 56); trong lúc đó nút bị khoá để không bấm hai lần. */
+  const changeHold = async (release: boolean) => {
+    setNotice(null);
+    if (!release && !holdReason.trim()) {
+      setNotice({ tone: "bad", key: "holdNeedsReason" });
+      return;
+    }
+    setHolding(true);
+    try {
+      const result = release ? await releaseSchedule() : await holdSchedule(holdMinutes, holdReason.trim());
+      setNotice(
+        release || !result.heldUntil
+          ? { tone: "good", key: "scheduleReleased" }
+          : { tone: "good", key: "holdSaved", values: { time: clock(result.heldUntil) } },
+      );
+      if (!release) setHoldReason("");
+      await load();
+    } catch (error) {
+      console.error(error);
+      setNotice({ tone: "bad", key: error instanceof ApiError ? adminErrorMessage(error.code) : "actionFailed" });
+    } finally {
+      setHolding(false);
     }
   };
 
@@ -85,6 +121,48 @@ export function DatasetsPanel() {
         <p className="notice" role="note">
           {t("scheduleHeld", { time: heldUntil, reason: hold?.reason ?? "" })}
         </p>
+      )}
+      {hold && (
+        <form
+          className="hold"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void changeHold(false);
+          }}
+        >
+          <label>
+            {t("holdMinutes")}
+            <select
+              value={holdMinutes}
+              disabled={holding}
+              onChange={(event) => setHoldMinutes(Number(event.target.value))}
+            >
+              {HOLD_MINUTES.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {t("holdMinutesValue", { count: minutes })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("holdReason")}
+            <input
+              type="text"
+              value={holdReason}
+              maxLength={200}
+              disabled={holding}
+              onChange={(event) => setHoldReason(event.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={holding}>
+            {t("holdSchedule")}
+          </button>
+          {heldUntil && (
+            <button type="button" disabled={holding} onClick={() => void changeHold(true)}>
+              {t("releaseSchedule")}
+            </button>
+          )}
+        </form>
       )}
       {notice && (
         <p className={notice.tone === "good" ? "notice notice--good" : "notice"} role="status">
@@ -145,6 +223,17 @@ export function DatasetsPanel() {
                         );
                       })}
                     </select>
+                    <small className="check" data-check={checks.get(dataset.slug)?.outcome ?? "none"}>
+                      {(() => {
+                        const check = checks.get(dataset.slug);
+                        if (!check) return t("scheduleNotChecked");
+                        const key = outcomeKey(check.outcome);
+                        return t("scheduleCheckValue", {
+                          outcome: key ? t(key) : check.outcome,
+                          time: when(check.checkedAt, lang),
+                        });
+                      })()}
+                    </small>
                   </td>
                   <td className="records__actions">
                     <button

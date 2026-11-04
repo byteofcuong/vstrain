@@ -441,8 +441,42 @@ export interface ScheduleHold {
   reason: string | null;
 }
 
-export function getScheduleHold(signal?: AbortSignal): Promise<ScheduleHold> {
-  return get<ScheduleHold>("/api/admin/schedule", signal);
+/** Kết quả của lượt xét lịch build gần nhất cho một dataset (Phase 56). */
+export const CHECK_OUTCOMES = ["queued", "unchanged", "no_samples", "too_soon", "waiting", "not_buildable"] as const;
+
+export interface ScheduleCheck {
+  dataset: string;
+  checkedAt: string;
+  /** Một trong `CHECK_OUTCOMES`; backend mới hơn có thể gửi giá trị lạ. */
+  outcome: string;
+}
+
+export interface ScheduleOverview extends ScheduleHold {
+  checks: ScheduleCheck[];
+}
+
+export function getScheduleHold(signal?: AbortSignal): Promise<ScheduleOverview> {
+  return get<ScheduleOverview>("/api/admin/schedule", signal);
+}
+
+/** Tạm dừng lịch tự động `minutes` phút (1–120) với một lý do (Phase 56); thay lần tạm dừng đang có. */
+export function holdSchedule(minutes: number, reason: string): Promise<ScheduleHold> {
+  return send<ScheduleHold>("POST", "/api/admin/schedule/hold", { minutes, reason });
+}
+
+export function releaseSchedule(): Promise<ScheduleHold> {
+  return send<ScheduleHold>("DELETE", "/api/admin/schedule/hold");
+}
+
+/** Một cảnh báo của băng cảnh báo admin (Phase 56); câu chữ do giao diện viết theo `kind`. */
+export interface AdminAlert {
+  kind: string;
+  level: "error" | "warning" | "info";
+  values: Record<string, string | number | null>;
+}
+
+export async function listAlerts(signal?: AbortSignal): Promise<AdminAlert[]> {
+  return (await get<{ items: AdminAlert[] }>("/api/admin/alerts", signal)).items;
 }
 
 /** Xếp một lần dựng cây ngay; trả về mã job. */

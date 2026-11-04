@@ -747,6 +747,12 @@ const MESSAGES = {
   submitter: { vi: "Người nộp", en: "Submitted by" },
   stageLabel: { vi: "Tình trạng", en: "Status" },
   stage_processing: { vi: "Đang kiểm tra", en: "Being checked" },
+  checkingSlow: {
+    vi: "Lâu hơn thường lệ: việc kiểm tra mẫu thường chỉ mất vài giây. Mẫu vẫn được giữ; nếu vài phút nữa vẫn thế, hãy báo admin.",
+    en: "Taking longer than usual: checking a sample usually takes a few seconds. The sample is kept; if it is still like this in a few minutes, tell an administrator.",
+  },
+  refreshStopped: { vi: "Trang đã ngừng tự cập nhật.", en: "This page has stopped updating itself." },
+  refreshNow: { vi: "Tải lại", en: "Refresh" },
   stage_failed: {
     vi: "Việc kiểm tra bị lỗi; quản trị viên sẽ xem lại",
     en: "The check broke down; an administrator will look at it",
@@ -1104,6 +1110,75 @@ const MESSAGES = {
     vi: "Lịch tự động đang tạm dừng tới {time} ({reason}): không cây nào được dựng lại, không lần nạp nào chạy.",
     en: "The automatic schedule is held until {time} ({reason}): no tree is rebuilt and no ingest runs.",
   },
+  scheduleCheckValue: { vi: "Lần xét lịch: {outcome}, {time}", en: "Last check: {outcome}, {time}" },
+  scheduleNotChecked: { vi: "Lịch chưa xét lần nào", en: "Not checked yet" },
+  check_queued: { vi: "đã xếp việc dựng", en: "build queued" },
+  check_unchanged: { vi: "không đổi", en: "unchanged" },
+  check_no_samples: { vi: "không có mẫu", en: "no samples" },
+  check_too_soon: { vi: "chưa tới hạn", en: "not due yet" },
+  check_waiting: { vi: "đang có việc dựng", en: "a build is waiting" },
+  check_not_buildable: { vi: "không dựng được", en: "cannot be built" },
+  holdSchedule: { vi: "Tạm dừng lịch", en: "Hold the schedule" },
+  holdMinutes: { vi: "Tạm dừng trong", en: "Hold for" },
+  holdMinutesValue: { vi: "{count} phút", en: "{count} minutes" },
+  holdReason: { vi: "Lý do tạm dừng", en: "Reason for the hold" },
+  holdNeedsReason: { vi: "Cần ghi lý do tạm dừng.", en: "Give a reason for the hold." },
+  holdSaved: { vi: "Đã tạm dừng lịch tới {time}.", en: "The schedule is held until {time}." },
+  releaseSchedule: { vi: "Gỡ tạm dừng", en: "Release the hold" },
+  scheduleReleased: {
+    vi: "Đã gỡ tạm dừng: lịch chạy lại ở lượt xét kế tiếp (mỗi phút).",
+    en: "The hold is released: the schedule runs again at its next check (every minute).",
+  },
+
+  alertsLabel: { vi: "Cảnh báo hệ thống", en: "System alerts" },
+  alertsSeeSchedule: { vi: "Xem lịch", en: "See the schedule" },
+  alertsFailed: { vi: "Không tải được cảnh báo hệ thống.", en: "Could not load the system alerts." },
+  workerRole_all: { vi: "chung", en: "general" },
+  workerRole_fast: { vi: "làn nhanh", en: "fast-lane" },
+  queueLane_fast: {
+    vi: "làn nhanh (kiểm tra mẫu, công bố, gắn tạm)",
+    en: "the fast lane (checking samples, publishing, provisional placement)",
+  },
+  queueLane_other: {
+    vi: "worker chung (dựng cây, nạp dữ liệu)",
+    en: "the general worker (building trees, ingesting)",
+  },
+  backupPart_db: { vi: "database", en: "the database" },
+  backupPart_builds: { vi: "bản dựng", en: "the builds" },
+  alert_worker_silent: {
+    vi: "Worker {role} không báo gì đã {time}: các việc nó nhận đang không chạy.",
+    en: "The {role} worker has been silent for {time}: the jobs it takes are not running.",
+  },
+  alert_worker_missing: {
+    vi: "Worker {role} không có mặt: các việc nó nhận đang không chạy.",
+    en: "The {role} worker is not there: the jobs it takes are not running.",
+  },
+  alert_jobs_failed: {
+    vi: "{count} việc nền hỏng trong 24 giờ qua mà chưa được chạy lại (mới nhất: việc {id}).",
+    en: "{count} background jobs failed in the last 24 hours and were not run again (latest: job {id}).",
+  },
+  alert_queue_slow: {
+    vi: "Một việc ở {lane} đã chờ {time} (việc {id}).",
+    en: "A job of {lane} has waited {time} (job {id}).",
+  },
+  alert_ingest_failed: {
+    vi: "Lần nạp GenBank gần nhất của {pathogen} bị hỏng (việc {id}).",
+    en: "The last GenBank ingest of {pathogen} failed (job {id}).",
+  },
+  alert_ingest_stale: {
+    vi: "Dữ liệu GenBank của {pathogen} chưa được nạp lại từ {date}.",
+    en: "{pathogen} has not been ingested from GenBank since {date}.",
+  },
+  alert_ingest_never: {
+    vi: "{pathogen} chưa có lần nạp GenBank nào thành công.",
+    en: "{pathogen} has never been ingested from GenBank.",
+  },
+  alert_backup_stale: {
+    vi: "Bản sao lưu {part} mới nhất là của {date}: sao lưu đang không chạy.",
+    en: "The newest backup of {part} is from {date}: backups are not running.",
+  },
+  alert_backup_none: { vi: "Chưa có bản sao lưu {part} nào.", en: "There is no backup of {part} yet." },
+  alert_unknown: { vi: "Cảnh báo chưa biết: {kind}.", en: "Unknown alert: {kind}." },
   buildNow: { vi: "Dựng ngay", en: "Build now" },
   buildQueued: {
     vi: "Đã xếp việc dựng cây {id} cho {title}.",

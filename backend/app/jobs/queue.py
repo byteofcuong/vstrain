@@ -16,6 +16,9 @@ _ERROR_LIMIT = 4000
 # Độ ưu tiên của việc có người đang chờ kết quả (kiểm tra một mẫu vừa nộp, gắn mẫu vào cây mới): đứng trước
 # việc chạy theo lịch như dựng cây, vốn có độ ưu tiên 0.
 INTERACTIVE = 10
+# Làn nhanh (Phase 56): việc có người đang chờ và chạy trong vài giây. Worker `--lane fast` chỉ nhận chúng, để một lần
+# dựng cây dài trên worker chung không làm mẫu vừa nộp, lần công bố hay việc gắn lại tip tạm phải chờ theo.
+FAST_LANE = frozenset({"ingest_sample", "publish_build", "place_pending"})
 
 
 def enqueue(session: Session, kind: str, params: dict[str, Any] | None = None, *, priority: int = 0) -> Job:

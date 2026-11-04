@@ -1,0 +1,218 @@
+"""Băng cảnh báo của admin (Phase 56, `specs/SPEC-bao-hong.md`, B8)."""
+
+import datetime as dt
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from app.jobs import presence, schedule
+from app.models import Job
+from app.operations import alerts
+from app.pathogens import get_pathogen
+
+TODAY = dt.date(2026, 11, 4)
+
+
+def make_job(session, kind: str, status: str, *, age: str, finished: str | None = None, **fields) -> Job:
+    """Job tạo `age` trước (khoảng thời gian của PostgreSQL), kết thúc `finished` trước nếu có."""
+    job = Job(kind=kind, status=status, params=fields.pop("params", {}), **fields)
+    session.add(job)
+    session.flush()
+    session.execute(
+        text(
+            "UPDATE job SET created_at = now() - CAST(:age AS interval), "
+            "finished_at = CASE WHEN CAST(:finished AS text) IS NULL THEN NULL "
+            "ELSE now() - CAST(:finished AS interval) END WHERE id = :id"
+        ),
+        {"age": age, "finished": finished, "id": job.id},
+    )
+    session.expire(job)
+    return job
+
+
+def kinds(items: list[dict]) -> list[str]:
+    return [item["kind"] for item in items]
+
+
+def current(session, **options) -> list[dict]:
+    values = {"expected": ["all", "fast"], "ingest_hour": None, "backup_dir": None, "today": TODAY, "pathogens": {}}
+    return alerts.current(session, **(values | options))
+
+
+@pytest.fixture
+def workers_alive(session):
+    presence.report(session, "all", "w1")
+    presence.report(session, "fast", "w2")
+
+
+def test_nothing_is_said_when_everything_is_well(session, workers_alive):
+    assert current(session) == []
+
+
+def test_a_silent_and_a_missing_worker_are_errors(session):
+    presence.report(session, "all", "w1")
+    session.execute(text("UPDATE worker_presence SET seen_at = now() - interval '400 seconds' WHERE role = 'all'"))
+
+    items = current(session)
+
+    assert [(item["kind"], item["level"], item["values"]["role"]) for item in items] == [
+        ("worker_silent", "error", "all"),
+        ("worker_missing", "error", "fast"),
+    ]
+    assert items[0]["values"]["seconds"] >= 400
+
+
+def test_failed_jobs_of_the_last_day_that_were_not_run_again_are_counted(session, workers_alive):
+    make_job(session, "build_dataset", "failed", age="2 days", finished="30 hours")  # quá 24 giờ
+    retried = make_job(session, "build_dataset", "failed", age="3 hours", finished="2 hours")
+    make_job(session, "build_dataset", "succeeded", age="1 hour", finished="1 minute", retry_of=retried.id)
+    make_job(session, "build_dataset", "cancelled", age="1 hour", finished="1 minute")
+    first = make_job(session, "ingest_sample", "failed", age="5 hours", finished="5 hours")
+    latest = make_job(session, "publish_build", "failed", age="1 hour", finished="1 hour")
+
+    items = current(session)
+
+    assert items == [
+        {"kind": "jobs_failed", "level": "warning", "values": {"count": 2, "latestId": latest.id}},
+    ]
+    assert first.id < latest.id
+
+
+@pytest.mark.parametrize(
+    ("kind", "age", "lane"),
+    [
+        ("ingest_sample", "11 minutes", "fast"),
+        ("publish_build", "11 minutes", "fast"),
+        ("place_pending", "11 minutes", "fast"),
+        ("build_dataset", "13 hours", "other"),
+    ],
+)
+def test_work_that_waits_too_long_is_a_warning_with_its_lane(session, workers_alive, kind, age, lane):
+    waiting = make_job(session, kind, "queued", age=age)
+
+    (item,) = current(session)
+
+    assert (item["kind"], item["level"]) == ("queue_slow", "warning")
+    assert (item["values"]["lane"], item["values"]["jobId"]) == (lane, waiting.id)
+    assert item["values"]["seconds"] >= 600
+
+
+@pytest.mark.parametrize(("kind", "age"), [("ingest_sample", "9 minutes"), ("build_dataset", "11 hours")])
+def test_work_waiting_within_its_lane_s_limit_is_not_mentioned(session, workers_alive, kind, age):
+    make_job(session, kind, "queued", age=age)
+    make_job(session, "ingest_sample", "running", age="2 hours")  # đang chạy, không còn chờ
+
+    assert current(session) == []
+
+
+@pytest.fixture
+def dengue():
+    return {"dengue": get_pathogen("dengue")}
+
+
+def ingest(session, status: str, *, age: str, finished: str | None = None) -> Job:
+    return make_job(session, schedule.INGEST_JOB, status, age=age, finished=finished, params={"pathogen": "dengue"})
+
+
+def test_an_ingest_that_failed_last_is_a_warning(session, workers_alive, dengue):
+    ingest(session, "succeeded", age="26 hours", finished="25 hours")
+    failed = ingest(session, "failed", age="2 hours", finished="2 hours")
+
+    # Job nạp hỏng cũng là một job hỏng; cảnh báo riêng nói mầm bệnh nào.
+    assert current(session, ingest_hour=20, pathogens=dengue) == [
+        {"kind": "jobs_failed", "level": "warning", "values": {"count": 1, "latestId": failed.id}},
+        {"kind": "ingest_failed", "level": "warning", "values": {"pathogen": "dengue", "jobId": failed.id}},
+    ]
+
+
+def test_a_source_not_ingested_for_longer_than_its_interval_is_a_warning(session, workers_alive, dengue):
+    done = ingest(session, "succeeded", age="37 hours", finished="36 hours 1 minute")
+
+    (item,) = current(session, ingest_hour=20, pathogens=dengue)
+
+    assert (item["kind"], item["level"], item["values"]["pathogen"]) == ("ingest_stale", "warning", "dengue")
+    assert item["values"]["lastSucceededAt"] is not None
+    # Lần nạp gần nhất vẫn trong hạn (một ngày cộng 12 giờ): không nói gì.
+    session.execute(text("UPDATE job SET finished_at = now() - interval '35 hours' WHERE id = :id"), {"id": done.id})
+    assert current(session, ingest_hour=20, pathogens=dengue) == []
+
+
+def test_a_source_never_ingested_is_stale_and_nothing_is_said_when_the_ingest_is_off(session, workers_alive, dengue):
+    (item,) = current(session, ingest_hour=20, pathogens=dengue)
+    assert item == {
+        "kind": "ingest_stale",
+        "level": "warning",
+        "values": {"pathogen": "dengue", "lastSucceededAt": None},
+    }
+
+    assert current(session, ingest_hour=None, pathogens=dengue) == []
+
+
+def test_an_ingest_still_running_is_neither_failed_nor_counted_as_done(session, workers_alive, dengue):
+    ingest(session, "succeeded", age="20 hours", finished="20 hours")
+    ingest(session, "failed", age="10 hours", finished="10 hours")
+    ingest(session, "running", age="1 minute")
+
+    assert kinds(current(session, ingest_hour=20, pathogens=dengue)) == ["jobs_failed", "ingest_failed"]
+
+
+def backups(root: Path, *, dumps: list[str] = (), archives: list[str] = ()) -> Path:
+    (root / "db").mkdir(parents=True)
+    (root / "builds").mkdir()
+    for day in dumps:
+        (root / f"db/vietstrain-{day}.dump").write_bytes(b"x")
+    for day in archives:
+        (root / f"builds/builds-{day}.tar.gz").write_bytes(b"x")
+    return root
+
+
+@pytest.mark.parametrize("newest", ["20261104", "20261103"])
+def test_backups_of_today_or_yesterday_are_fine(session, workers_alive, tmp_path, newest):
+    root = backups(tmp_path, dumps=["20261101", newest], archives=[newest])
+
+    assert current(session, backup_dir=str(root)) == []
+
+
+def test_an_old_or_missing_backup_is_an_error_for_each_part(session, workers_alive, tmp_path):
+    # Tên lạ (bản tạm, bản đặt tên tay) không được tính là bản sao lưu.
+    root = backups(tmp_path, dumps=["20261102"], archives=[])
+    (root / "db/vietstrain-20261104.dump.abc.tmp").write_bytes(b"x")
+    (root / "db/vietstrain-truoc-p55-20261104.dump").write_bytes(b"x")
+
+    assert current(session, backup_dir=str(root)) == [
+        {"kind": "backup_stale", "level": "error", "values": {"part": "db", "newest": "2026-11-02"}},
+        {"kind": "backup_stale", "level": "error", "values": {"part": "builds", "newest": None}},
+    ]
+
+
+def test_a_backup_folder_that_is_not_there_is_an_error_and_no_folder_set_says_nothing(session, workers_alive, tmp_path):
+    assert kinds(current(session, backup_dir=str(tmp_path / "khong-co"))) == ["backup_stale", "backup_stale"]
+    assert current(session, backup_dir=None) == []
+
+
+def test_a_held_schedule_is_said_last_as_information(session, workers_alive):
+    now = dt.datetime.now(dt.UTC)
+    until = schedule.hold_schedule(session, now, 30, "bảo trì")
+    make_job(session, "publish_build", "failed", age="1 hour", finished="1 hour")
+
+    items = current(session)
+
+    assert kinds(items) == ["jobs_failed", "schedule_held"]
+    assert items[1] == {
+        "kind": "schedule_held",
+        "level": "info",
+        "values": {"until": until.isoformat(), "reason": "bảo trì"},
+    }
+
+
+def test_errors_come_before_warnings(session, tmp_path):
+    presence.report(session, "all", "w1")
+    make_job(session, "publish_build", "failed", age="1 hour", finished="1 hour")
+
+    assert [item["level"] for item in current(session, backup_dir=str(tmp_path))] == [
+        "error",
+        "error",
+        "error",
+        "warning",
+    ]

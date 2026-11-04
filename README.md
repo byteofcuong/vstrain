@@ -65,7 +65,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8000/api/health
 ```
 
-Service `init` tự chạy migration và nạp dữ liệu địa danh cùng 12 bộ dữ liệu: mười của dengue (cây genome và cây gen E cho từng serotype DENV1 tới DENV4 và cho cả bốn serotype gộp), cây N450 của sởi, và cây SARS-CoV-2 Việt Nam (danh sách ở `backend/app/pathogens/*/pathogen.toml`). Bộ dữ liệu dengue và sởi được xét lịch mỗi 24 giờ, SARS-CoV-2 mỗi tuần: cây chỉ được dựng lại khi đầu vào đã đổi. `/api/health` báo cả database lẫn các worker: `status` là `degraded` khi một worker im lặng quá 5 phút, hoặc khi một worker được chờ (`VS_EXPECTED_WORKERS`, mặc định hai worker của file compose) chưa từng báo. Khi đó mã HTTP vẫn là 200; công cụ theo dõi phải đọc trường `status`.
+Service `init` tự chạy migration và nạp dữ liệu địa danh cùng 12 bộ dữ liệu: mười của dengue (cây genome và cây gen E cho từng serotype DENV1 tới DENV4 và cho cả bốn serotype gộp), cây N450 của sởi, và cây SARS-CoV-2 Việt Nam (danh sách ở `backend/app/pathogens/*/pathogen.toml`). Bộ dữ liệu dengue và sởi được xét lịch mỗi 24 giờ, SARS-CoV-2 mỗi tuần: cây chỉ được dựng lại khi đầu vào đã đổi. `/api/health` báo cả database lẫn các worker: `status` là `degraded`, với mã HTTP 503, khi một worker im lặng quá 5 phút, hoặc khi một worker được chờ (`VS_EXPECTED_WORKERS`, mặc định `all;fast`, đúng hai worker của file compose) chưa từng báo. `/api/health/live` chỉ báo tiến trình API còn trả lời (healthcheck của container dùng nó). Trang admin hiện băng cảnh báo khi worker vắng, job hỏng, việc chờ lâu, lần nạp GenBank quá hạn hay hỏng, sao lưu cũ, hay lịch đang tạm dừng.
 
 **2. Build frontend** (nginx phát thư mục `frontend/dist`):
 

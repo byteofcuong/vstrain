@@ -30,7 +30,8 @@ async function waitForApi(timeoutSeconds = 120) {
   const deadline = Date.now() + timeoutSeconds * 1000;
   for (;;) {
     try {
-      const response = await fetch(`${API}/api/health`);
+      // Chỉ hỏi tiến trình API: `/api/health` trả 503 tới khi worker báo lần đầu (Phase 56).
+      const response = await fetch(`${API}/api/health/live`);
       if (response.ok) return;
     } catch {
       // API chưa nghe cổng.

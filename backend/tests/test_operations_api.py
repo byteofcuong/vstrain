@@ -16,7 +16,19 @@ from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue, schedule
 from app.jobs.steps import JobContext
-from app.models import AppUser, AuditLog, Build, DatasetDef, Job, JobStep, PlaceAlias, Sample, Submission
+from app.models import (
+    AppUser,
+    AuditLog,
+    Build,
+    DatasetDef,
+    Job,
+    JobStep,
+    PlaceAlias,
+    Sample,
+    ScheduleCheck,
+    ScheduleHold,
+    Submission,
+)
 from app.operations import jobs
 from tests.support import add_sample, make_build
 
@@ -95,6 +107,9 @@ ADMIN_ENDPOINTS = [
     ("POST", "/api/admin/places/aliases"),
     ("DELETE", "/api/admin/places/aliases/thuduc"),
     ("GET", "/api/admin/schedule"),
+    ("POST", "/api/admin/schedule/hold"),
+    ("DELETE", "/api/admin/schedule/hold"),
+    ("GET", "/api/admin/alerts"),
 ]
 
 
@@ -118,6 +133,7 @@ def test_the_operations_endpoints_are_for_administrators_only(session, client, m
     assert session.scalar(select(func.count()).select_from(Job)) == 1
     assert session.scalar(select(func.count()).select_from(PlaceAlias).where(PlaceAlias.source == "admin")) == 0
     assert session.get(DatasetDef, session.scalar(select(DatasetDef.id))).build_interval_hours is None
+    assert session.scalar(select(func.count()).select_from(ScheduleHold)) == 0
 
 
 @pytest.mark.parametrize(("method", "path"), [pair for pair in ADMIN_ENDPOINTS if pair[0] != "GET"])
@@ -431,7 +447,7 @@ def test_a_build_now_of_a_tree_the_current_build_path_cannot_make_is_refused_wit
 
 def test_an_administrator_sees_whether_the_schedule_is_held_and_until_when(session, client, admin):
     # Phase 46: lịch tạm dừng do e2e hay người vận hành đặt; hết hạn thì như không có.
-    assert client.get("/api/admin/schedule").json() == {"heldUntil": None, "reason": None}
+    assert client.get("/api/admin/schedule").json() == {"heldUntil": None, "reason": None, "checks": []}
 
     now = dt.datetime.now(dt.UTC)
     until = schedule.hold_schedule(session, now, 30, "e2e")
@@ -439,7 +455,89 @@ def test_an_administrator_sees_whether_the_schedule_is_held_and_until_when(sessi
     assert (dt.datetime.fromisoformat(held["heldUntil"]), held["reason"]) == (until, "e2e")
 
     schedule.hold_schedule(session, now - dt.timedelta(minutes=31), 30, "e2e")
-    assert client.get("/api/admin/schedule").json() == {"heldUntil": None, "reason": None}
+    assert client.get("/api/admin/schedule").json() == {"heldUntil": None, "reason": None, "checks": []}
+
+
+def test_an_administrator_sees_the_last_check_of_the_schedule_of_each_dataset(session, client, admin):
+    # Phase 56 (B5).
+    first = make_dataset(session)
+    make_dataset(session, "dengue-denv2", serotype="denv2", lineage="denv2")
+    checked = dt.datetime(2026, 11, 4, 10, 0, tzinfo=dt.UTC)
+    session.add(ScheduleCheck(dataset_id=first.id, checked_at=checked, computed_at=checked, outcome="unchanged"))
+    session.flush()
+
+    body = client.get("/api/admin/schedule").json()
+
+    assert body["checks"] == [{"dataset": "dengue-denv1", "checkedAt": "2026-11-04T10:00:00Z", "outcome": "unchanged"}]
+
+
+def test_an_administrator_holds_and_releases_the_schedule_from_the_page(session, client, admin):
+    # Phase 56 (G12): cùng hàm với CLI, nhật ký ghi admin đã làm.
+    before = dt.datetime.now(dt.UTC)
+    response = client.post("/api/admin/schedule/hold", json={"minutes": 60, "reason": "  bảo trì  "}, headers=BROWSER)
+
+    assert response.status_code == 200
+    body = response.json()
+    until = dt.datetime.fromisoformat(body["heldUntil"])
+    assert before + dt.timedelta(minutes=60) <= until <= dt.datetime.now(dt.UTC) + dt.timedelta(minutes=60)
+    assert body["reason"] == "bảo trì"
+    held = session.execute(select(AuditLog.actor_id, AuditLog.action)).all()[-1]
+    assert tuple(held) == (admin.id, "schedule_held")
+
+    # Đặt lại với lý do khác thì thay.
+    again = client.post("/api/admin/schedule/hold", json={"minutes": 30, "reason": "khác"}, headers=BROWSER).json()
+    assert again["reason"] == "khác"
+    assert session.scalar(select(func.count()).select_from(ScheduleHold)) == 1
+
+    released = client.delete("/api/admin/schedule/hold", headers=BROWSER)
+    assert (released.status_code, released.json()["heldUntil"]) == (200, None)
+    assert tuple(session.execute(select(AuditLog.actor_id, AuditLog.action)).all()[-1]) == (
+        admin.id,
+        "schedule_released",
+    )
+    # Gỡ khi không có gì: không lỗi, không ghi thêm.
+    count = session.scalar(select(func.count()).select_from(AuditLog))
+    assert client.delete("/api/admin/schedule/hold", headers=BROWSER).status_code == 200
+    assert session.scalar(select(func.count()).select_from(AuditLog)) == count
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"minutes": 0, "reason": "x"},
+        {"minutes": 121, "reason": "x"},
+        {"minutes": 30, "reason": "   "},
+        {"minutes": 30, "reason": "x" * 201},
+        {"minutes": "30", "reason": "x"},
+        {"minutes": True, "reason": "x"},
+        {"reason": "x"},
+        {"minutes": 30},
+    ],
+)
+def test_a_hold_that_makes_no_sense_is_refused_and_nothing_is_written(session, client, admin, body):
+    response = client.post("/api/admin/schedule/hold", json=body, headers=BROWSER)
+
+    assert (response.status_code, error_code(response)) == (422, "VALIDATION_ERROR")
+    assert session.scalar(select(func.count()).select_from(ScheduleHold)) == 0
+    assert "schedule_held" not in [action for action, _ in audit(session)]
+
+
+def test_an_administrator_reads_the_alerts(session, client, admin, monkeypatch):
+    # Phase 56 (B8): API chỉ gói `alerts.current` với cấu hình của bản triển khai.
+    monkeypatch.setattr(settings, "expected_workers", "all")
+    monkeypatch.setattr(settings, "backup_dir", None)
+    monkeypatch.setattr(settings, "ingest_hour_utc", None)
+    failed = queue.enqueue(session, "publish_build", {"build_id": 1})
+    session.execute(text("UPDATE job SET status = 'failed', finished_at = now() WHERE id = :id"), {"id": failed.id})
+
+    body = client.get("/api/admin/alerts").json()
+
+    assert body == {
+        "items": [
+            {"kind": "worker_missing", "level": "error", "values": {"role": "all"}},
+            {"kind": "jobs_failed", "level": "warning", "values": {"count": 1, "latestId": failed.id}},
+        ]
+    }
 
 
 # --- Địa danh ---

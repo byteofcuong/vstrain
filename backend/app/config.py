@@ -27,20 +27,24 @@ class Settings(BaseSettings):
     home_country: str = Field("Vietnam", min_length=1)
     # Vùng của nước nhà theo cách ghi của ingest Nextstrain (cột `region`): vùng của mẫu nộp trong file đầu vào.
     home_region: str = Field("Asia", min_length=1)
-    # Vai của các worker phải có mặt (`all`, hoặc các loại job của worker có `--only`, nối bằng dấu phẩy), cách nhau
-    # bởi dấu chấm phẩy. Vai được chờ mà chưa từng báo, hoặc đã bị quên, làm `/api/health` báo "degraded".
-    expected_workers: str = "all;ingest_sample"
+    # Vai của các worker phải có mặt (`all`, `fast` của làn nhanh, hoặc các loại job của worker có `--only`, nối bằng
+    # dấu phẩy), cách nhau bởi dấu chấm phẩy. Vai được chờ mà chưa từng báo, hoặc đã bị quên, làm `/api/health` báo
+    # "degraded" (503).
+    expected_workers: str = "all;fast"
     # Giờ (UTC) mà lịch xếp việc nạp GenBank hằng ngày; mặc định 20 giờ UTC là 3 giờ sáng ở Việt Nam. Rỗng thì tắt.
     ingest_hour_utc: int | None = Field(20, ge=0, le=23)
     # Worker chung có tự dựng lại cây tới hạn không (ADR-010). Stack của test đầu-cuối tắt nó (`off`), để cây của
     # fixture đứng yên trong lúc test (Phase 51); lệnh `schedule-hold` vẫn là cách tạm dừng khi vận hành.
     build_schedule: bool = True
     cookie_secure: bool = False  # cookie phiên chỉ đi qua HTTPS; bật khi triển khai sau HTTPS
+    # Thư mục mà service `backup` ghi bản sao lưu (`db/`, `builds/`), mount chỉ đọc vào `api`: băng cảnh báo của admin
+    # báo khi bản mới nhất cũ hơn hôm qua (Phase 56). Rỗng: không xét (stack không sao lưu, như stack e2e).
+    backup_dir: str | None = None
     # Trần của một lần tải FASTA của phần đang lọc: số mẫu (sau khi bỏ mã trùng) và tổng byte của các chuỗi.
     fasta_max_samples: int = Field(5000, ge=1)
     fasta_max_bytes: int = Field(64 * 1024 * 1024, ge=1)
 
-    @field_validator("ingest_hour_utc", mode="before")
+    @field_validator("ingest_hour_utc", "backup_dir", mode="before")
     @classmethod
     def _empty_is_off(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value

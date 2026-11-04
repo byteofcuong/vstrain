@@ -12,11 +12,22 @@ from app.accounts.api import AdminUser
 from app.accounts.service import record
 from app.apimodel import ApiModel
 from app.build.selection import NotBuildable
+from app.config import settings
 from app.db import SessionDep
-from app.errors import INVALID_PARAMETERS, ApiError
-from app.jobs.schedule import BuildAlreadyWaiting, request_build, schedule_hold
-from app.models import DatasetDef, Job, JobStatus, JobStep
-from app.operations import jobs, places
+from app.errors import INVALID_PARAMETERS, ApiError, invalid_parameter
+from app.jobs import presence
+from app.jobs.schedule import (
+    HOLD_MAX_MINUTES,
+    HOLD_REASON_CHARS,
+    BuildAlreadyWaiting,
+    hold_schedule,
+    release_schedule,
+    request_build,
+    schedule_hold,
+)
+from app.models import DatasetDef, Job, JobStatus, JobStep, ScheduleCheck
+from app.operations import alerts, jobs, places
+from app.pathogens.registry import PATHOGENS
 
 router = APIRouter(prefix="/api/admin", tags=["operations"])
 
@@ -290,16 +301,89 @@ def set_schedule(slug: str, body: ScheduleIn, admin: AdminUser, session: Session
     return ScheduleOut(slug=dataset.slug, build_interval_hours=dataset.build_interval_hours)
 
 
+class ScheduleCheckOut(ApiModel):
+    dataset: str
+    checked_at: dt.datetime
+    outcome: str
+
+
 class ScheduleHoldOut(ApiModel):
     held_until: dt.datetime | None
     reason: str | None
 
 
-@router.get("/schedule")
-def get_schedule_hold(_admin: AdminUser, session: SessionDep) -> ScheduleHoldOut:
-    """Lịch tự động có đang tạm dừng không (Phase 46); lần tạm dừng đã hết hạn coi như không có."""
+class ScheduleOverview(ScheduleHoldOut):
+    checks: list[ScheduleCheckOut]  # lượt xét lịch gần nhất của từng dataset (Phase 56)
+
+
+class HoldIn(ApiModel):
+    # Chỉ số nguyên thật, như `--minutes` của CLI; giới hạn kiểm ở `hold_schedule`, cùng một chỗ với CLI.
+    minutes: Annotated[int, Field(strict=True)]
+    reason: str
+
+
+def _hold_out(session) -> ScheduleHoldOut:
     hold = schedule_hold(session, dt.datetime.now(dt.UTC))
     return ScheduleHoldOut(held_until=hold.until if hold else None, reason=hold.reason if hold else None)
+
+
+@router.get("/schedule")
+def get_schedule_hold(_admin: AdminUser, session: SessionDep) -> ScheduleOverview:
+    """Lịch tự động có đang tạm dừng không (Phase 46; hết hạn coi như không có), và lượt xét gần nhất của từng
+    dataset (Phase 56)."""
+    checks = session.execute(
+        select(DatasetDef.slug, ScheduleCheck.checked_at, ScheduleCheck.outcome)
+        .join(ScheduleCheck, ScheduleCheck.dataset_id == DatasetDef.id)
+        .order_by(DatasetDef.slug)
+    ).all()
+    return ScheduleOverview(
+        **_hold_out(session).model_dump(),
+        checks=[ScheduleCheckOut(dataset=slug, checked_at=at, outcome=outcome) for slug, at, outcome in checks],
+    )
+
+
+@router.post("/schedule/hold")
+def hold_the_schedule(body: HoldIn, admin: AdminUser, session: SessionDep) -> ScheduleHoldOut:
+    """Tạm dừng lịch tự động (Phase 56, G12): cùng hàm, cùng giới hạn với lệnh `schedule-hold` của CLI."""
+    if not 1 <= body.minutes <= HOLD_MAX_MINUTES:
+        raise invalid_parameter("minutes", f"A hold lasts 1 to {HOLD_MAX_MINUTES} minutes")
+    if not 1 <= len(body.reason.strip()) <= HOLD_REASON_CHARS:
+        raise invalid_parameter("reason", f"A hold needs a reason of 1 to {HOLD_REASON_CHARS} characters")
+    hold_schedule(session, dt.datetime.now(dt.UTC), body.minutes, body.reason, actor=admin.id)
+    session.commit()
+    return _hold_out(session)
+
+
+@router.delete("/schedule/hold")
+def release_the_schedule(admin: AdminUser, session: SessionDep) -> ScheduleHoldOut:
+    """Gỡ tạm dừng, dù lý do là gì; không có gì để gỡ thì không làm gì."""
+    release_schedule(session, actor=admin.id)
+    session.commit()
+    return _hold_out(session)
+
+
+class Alert(ApiModel):
+    kind: str
+    level: Literal["error", "warning", "info"]
+    values: dict[str, Any]  # khoá đã ở dạng camelCase
+
+
+class AlertList(ApiModel):
+    items: list[Alert]
+
+
+@router.get("/alerts")
+def get_alerts(_admin: AdminUser, session: SessionDep) -> AlertList:
+    """Băng cảnh báo của trang admin (Phase 56): worker vắng, job hỏng, việc chờ lâu, lần nạp, sao lưu, lịch."""
+    found = alerts.current(
+        session,
+        expected=presence.expected_roles(settings.expected_workers),
+        ingest_hour=settings.ingest_hour_utc,
+        backup_dir=settings.backup_dir,
+        today=dt.datetime.now(dt.UTC).date(),
+        pathogens=PATHOGENS,
+    )
+    return AlertList(items=[Alert(**alert) for alert in found])
 
 
 @router.post("/datasets/{slug}/builds", status_code=202)

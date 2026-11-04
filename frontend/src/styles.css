@@ -1819,6 +1819,12 @@ div.notice {
   color: var(--warn);
 }
 
+/* Mẫu được kiểm tra lâu hơn thường lệ (Phase 56); mạnh hơn màu chữ phụ của `small` trong bảng. */
+.submissions small.checking-slow {
+  display: block;
+  color: var(--warn);
+}
+
 .provisional__summary {
   display: flex;
   align-items: center;
@@ -2022,6 +2028,75 @@ div.notice {
   border-bottom-color: var(--accent);
   color: var(--ink);
   font-weight: 650;
+}
+
+/* Ô tạm dừng lịch ở trang lịch dựng cây (Phase 56). */
+.hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+.hold label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.hold input[type="text"] {
+  width: min(22rem, 100%);
+}
+
+.hold :is(select, input[type="text"]) {
+  box-sizing: border-box;
+  height: 2.25rem;
+}
+
+.hold label:has(input[type="text"]) {
+  flex: 1 1 14rem;
+}
+
+/* Băng cảnh báo của trang admin (Phase 56): mỗi cảnh báo một dòng, mức nặng nhất trước. */
+.alerts {
+  margin: -0.75rem 0 1.5rem;
+}
+
+.alerts ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alerts__item {
+  padding: 0.45rem 0.7rem;
+  border-left: 4px solid var(--ink-faint);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.alerts__item--error {
+  border-left-color: var(--warn);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.alerts__item--warning {
+  border-left-color: var(--warn);
+}
+
+.alerts__item a {
+  font-weight: 400;
+}
+
+.alerts__failed {
+  color: var(--warn);
 }
 
 .page > .queue {

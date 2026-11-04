@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.accounts.service import record
 from app.build.selection import buildable, inputs_hash, require_buildable, select_samples
 from app.jobs import queue
-from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, ScheduleHold
+from app.models import Build, BuildSample, CheckOutcome, DatasetDef, Job, JobStatus, ScheduleCheck, ScheduleHold
 from app.pathogens.registry import PATHOGENS
 
 log = logging.getLogger(__name__)
@@ -72,6 +72,7 @@ def hold_schedule(
     *,
     keep_other: bool = False,
     lock_timeout_ms: int = HOLD_LOCK_TIMEOUT_MS,
+    actor: int | None = None,
 ) -> dt.datetime:
     """Tạm dừng lịch `minutes` phút kể từ `now` (thay lần tạm dừng đang có); trả về lúc hết hạn. Chỉ flush.
 
@@ -94,13 +95,17 @@ def hold_schedule(
             index_elements=[ScheduleHold.id], set_={"until": until, "reason": reason, "created_at": func.now()}
         )
     )
-    record(session, None, "schedule_held", "schedule", minutes=minutes, reason=reason, until=until.isoformat())
+    record(session, actor, "schedule_held", "schedule", minutes=minutes, reason=reason, until=until.isoformat())
     session.flush()
     return until
 
 
 def release_schedule(
-    session: Session, *, reason: str | None = None, lock_timeout_ms: int = HOLD_LOCK_TIMEOUT_MS
+    session: Session,
+    *,
+    reason: str | None = None,
+    lock_timeout_ms: int = HOLD_LOCK_TIMEOUT_MS,
+    actor: int | None = None,
 ) -> bool:
     """Gỡ tạm dừng; có `reason` thì chỉ gỡ khi lý do đúng bằng nó. Trả về có gỡ gì không. Chỉ flush."""
     _lock_exclusively(session, lock_timeout_ms)
@@ -109,7 +114,7 @@ def release_schedule(
         removal = removal.where(ScheduleHold.reason == reason.strip())
     removed = session.execute(removal.returning(ScheduleHold.reason)).scalars().all()
     if removed:
-        record(session, None, "schedule_released", "schedule", reason=removed[0])
+        record(session, actor, "schedule_released", "schedule", reason=removed[0])
     session.flush()
     return bool(removed)
 
@@ -128,38 +133,85 @@ def _has_waiting_build(session: Session, slug: str) -> bool:
     return session.scalar(waiting) is not None
 
 
-def _is_due(session: Session, dataset: DatasetDef, now: dt.datetime) -> bool:
+# Dataset vừa được thấy là không đổi (hay không có mẫu) thì lịch không tính lại tập mẫu trong khoảng này (Phase 56):
+# tính lại mỗi phút tốn máy mà giữ khoá các dòng `dataset_def`, trong khi lịch dựng lại vốn tính bằng ngày.
+RECHECK_AFTER = dt.timedelta(minutes=60)
+_SETTLED = (CheckOutcome.UNCHANGED.value, CheckOutcome.NO_SAMPLES.value)
+
+
+def _check(
+    session: Session, dataset: DatasetDef, now: dt.datetime, last: ScheduleCheck | None
+) -> tuple[str, str | None, bool]:
+    """Xét một dataset: (kết quả, hash của đầu vào nếu đã tính, có vừa tính tập mẫu không).
+
+    Kết quả "due" nghĩa là phải xếp job; bên gọi ghi nó là `queued` sau khi xếp.
+    """
+    if not buildable(dataset):
+        return CheckOutcome.NOT_BUILDABLE.value, None, False
     if _has_waiting_build(session, dataset.slug):
-        return False
+        return CheckOutcome.WAITING.value, None, False
     # Lần thử gần nhất tính theo cả job lẫn build: job hỏng trước khi chọn mẫu không để lại dòng build nào.
     last_job = session.scalar(select(func.max(Job.created_at)).where(*_of_dataset(dataset.slug)))
     last_build = session.scalar(select(func.max(Build.created_at)).where(Build.dataset_id == dataset.id))
     attempts = [moment for moment in (last_job, last_build) if moment is not None]
     if attempts and max(attempts) > now - dt.timedelta(hours=dataset.build_interval_hours):
-        return False
+        return CheckOutcome.TOO_SOON.value, None, False
+    if (
+        last is not None
+        and last.outcome in _SETTLED
+        and last.computed_at is not None
+        and last.computed_at > now - RECHECK_AFTER
+    ):
+        return last.outcome, last.inputs_hash, False
 
     choices = select_samples(session, dataset)
     if not choices:
-        return False
+        return CheckOutcome.NO_SAMPLES.value, None, True
     # So với cây đang được phát, không phải với lần thử gần nhất: một lần build hỏng được thử lại ở chu kỳ sau.
     current = session.scalar(select(Build.inputs_hash).where(Build.dataset_id == dataset.id, Build.is_current))
-    return current != inputs_hash(session, dataset, choices)
+    digest = inputs_hash(session, dataset, choices)
+    return ("due" if current != digest else CheckOutcome.UNCHANGED.value), digest, True
+
+
+def _record_check(
+    session: Session,
+    dataset: DatasetDef,
+    now: dt.datetime,
+    outcome: str,
+    digest: str | None,
+    computed: bool,
+    last: ScheduleCheck | None,
+) -> None:
+    if last is None:
+        last = ScheduleCheck(dataset_id=dataset.id)
+        session.add(last)
+    last.checked_at = now
+    last.outcome = outcome
+    if computed:
+        last.computed_at = now
+    last.inputs_hash = digest
 
 
 def enqueue_due_builds(session: Session, now: dt.datetime) -> list[int]:
     """Xếp một job dựng cây cho mỗi dataset có lịch đã tới hạn; trả về mã các job vừa xếp. Chỉ flush.
 
-    Không xếp gì khi lịch đang tạm dừng.
+    Mỗi dataset có lịch được ghi lại kết quả của lượt xét (`schedule_check`). Không xếp và không ghi gì khi lịch đang
+    tạm dừng.
     """
     if not _schedule_open(session, now):
         return []
     queued = []
     for dataset in _locked(session, DatasetDef.build_interval_hours.is_not(None)):
+        last = session.get(ScheduleCheck, dataset.id, populate_existing=True)
         # Dataset mà workflow không có đích (mầm bệnh không có cấu hình, gen lạ) bị bỏ qua; dataset khác vẫn được xét.
-        if buildable(dataset) and _is_due(session, dataset, now):
+        outcome, digest, computed = _check(session, dataset, now, last)
+        if outcome == "due":
             job = queue.enqueue(session, BUILD_JOB, {"dataset": dataset.slug})
             log.info("Scheduled build of %s as job %s", dataset.slug, job.id)
             queued.append(job.id)
+            outcome = CheckOutcome.QUEUED.value
+        _record_check(session, dataset, now, outcome, digest, computed, last)
+    session.flush()
     return queued
 
 
@@ -231,14 +283,18 @@ def _ingest_due(session: Session, pathogen: str, mark: dt.datetime) -> bool:
 def enqueue_due_ingests(session: Session, now: dt.datetime, hour: int | None) -> list[int]:
     """Xếp job nạp nguồn cho mỗi mầm bệnh, mỗi `interval_days` ngày (UTC) một lần sau giờ `hour`; `None` là tắt.
 
-    Chỉ flush. Không xếp gì khi lịch đang tạm dừng; lần nạp bị hoãn chạy ở lượt xét đầu tiên sau đó.
+    Mốc là lần gần nhất giờ `hour` đã tới (hôm nay, hay hôm qua nếu chưa tới giờ): máy tắt lúc tới giờ thì lượt xét
+    đầu tiên sau khi bật lại xếp lần nạp đã lỡ (Phase 56, B5). Chỉ flush. Không xếp gì khi lịch đang tạm dừng; lần nạp
+    bị hoãn chạy ở lượt xét đầu tiên sau đó.
     """
     now = now.astimezone(dt.UTC)
-    if hour is None or now.hour < hour:
+    if hour is None:
         return []
     if not _schedule_open(session, now):
         return []
     mark = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if now.hour < hour:
+        mark -= dt.timedelta(days=1)
     session.execute(select(func.pg_advisory_xact_lock(_INGEST_LOCK)))
     queued = []
     for pathogen in sorted(PATHOGENS):

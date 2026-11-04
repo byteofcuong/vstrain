@@ -18,7 +18,7 @@ from app.build.selection import Choice, NotBuildable, inputs_hash, select_sample
 from app.config import Settings
 from app.jobs import queue, schedule, worker
 from app.jobs.schedule import INGEST_JOB, BuildAlreadyWaiting, enqueue_due_builds, enqueue_due_ingests, request_build
-from app.models import Build, DatasetDef, Job, SampleAlignment, SampleSequence
+from app.models import Build, DatasetDef, Job, SampleAlignment, SampleSequence, ScheduleCheck
 from app.pathogens import get_pathogen, registry
 from tests.test_build_selection import add_genome, add_submitted, make_dataset
 
@@ -195,7 +195,9 @@ def test_a_scheduled_dataset_that_was_never_built_gets_a_build_once_it_has_sampl
     assert enqueue_due_builds(session, NOW) == []
 
     add_genome(session, "Vietnam", 2019)
-    queued = enqueue_due_builds(session, NOW)
+    # Dataset vừa được thấy không có mẫu thì một giờ sau lịch mới xét lại (Phase 56).
+    assert enqueue_due_builds(session, NOW + schedule.RECHECK_AFTER - dt.timedelta(seconds=1)) == []
+    queued = enqueue_due_builds(session, NOW + schedule.RECHECK_AFTER)
 
     (job,) = build_jobs(session)
     assert queued == [job.id]
@@ -282,11 +284,14 @@ def test_nothing_is_queued_while_the_tree_would_be_built_from_the_same_samples(s
     build = past_build(session, dataset, started=hours_ago(240), inputs=current_hash(session, dataset))
 
     assert enqueue_due_builds(session, NOW) == []
+    checks_made = []
 
     def due_after(change) -> bool:
         change()
         session.flush()
-        queued = enqueue_due_builds(session, NOW)
+        # Mỗi lần xét cách lần trước một giờ: dataset vừa được thấy không đổi thì không bị tính lại sớm hơn (Phase 56).
+        checks_made.append(None)
+        queued = enqueue_due_builds(session, NOW + len(checks_made) * schedule.RECHECK_AFTER)
         # Coi như lần build đó đã xong từ lâu với đúng đầu vào mới, để xét thay đổi kế tiếp.
         for job in build_jobs(session):
             job.status, job.created_at = "succeeded", hours_ago(240)
@@ -476,11 +481,15 @@ def dengue_only(monkeypatch):
 
 
 def test_the_daily_ingest_is_queued_once_a_day_after_its_hour(session, dengue_only):
+    yesterday = past_ingest(session, at(20, 0, day=12), "succeeded")
     assert enqueue_due_ingests(session, at(19, 59), 20) == []
 
     queued = enqueue_due_ingests(session, at(20, 0), 20)
 
-    assert [(job.id, job.params) for job in ingest_jobs(session)] == [(queued[0], {"pathogen": "dengue"})]
+    assert [(job.id, job.params) for job in ingest_jobs(session)] == [
+        (yesterday.id, {"pathogen": "dengue"}),
+        (queued[0], {"pathogen": "dengue"}),
+    ]
     # Lượt xét kế tiếp, cùng ngày: không xếp thêm.
     assert enqueue_due_ingests(session, at(20, 1), 20) == []
 
@@ -606,3 +615,145 @@ def test_a_weekly_source_is_ingested_once_a_week(session):
     # Nguồn của SARS-CoV-2 nạp mỗi bảy ngày: ngày 14–19 không, ngày 20 thì có.
     assert [queued_for_covid(day) for day in range(14, 20)] == [False] * 6
     assert queued_for_covid(20) is True
+
+
+# --- Nạp bù (Phase 56, B6) ---
+
+
+def test_an_ingest_missed_while_the_machine_was_off_is_caught_up_before_the_next_hour(session, dengue_only):
+    # Máy tắt từ 19 giờ ngày 12 tới 10 giờ ngày 13 (UTC): lượt xét đầu tiên xếp lần nạp đã lỡ của ngày 12.
+    past_ingest(session, at(20, 5, day=11), "succeeded")
+
+    queued = enqueue_due_ingests(session, at(10, 0), 20)
+
+    assert len(queued) == 1
+    caught_up = session.get(Job, queued[0])
+    caught_up.status, caught_up.created_at = "succeeded", at(10, 0)
+    session.flush()
+    # Không xếp lại trước giờ nạp; tới giờ thì là lần của hôm nay.
+    assert enqueue_due_ingests(session, at(19, 59), 20) == []
+    assert len(enqueue_due_ingests(session, at(20, 0), 20)) == 1
+
+
+def test_an_ingest_of_yesterday_evening_stands_until_today_s_hour(session, dengue_only):
+    past_ingest(session, at(20, 1, day=12), "failed")
+
+    assert enqueue_due_ingests(session, at(0, 30), 20) == []
+    assert enqueue_due_ingests(session, at(19, 59), 20) == []
+
+
+def test_a_weekly_source_missed_is_caught_up_once(session):
+    weekly = Job(kind=INGEST_JOB, params={"pathogen": "sars-cov-2"}, status="succeeded", created_at=at(20, 0, day=5))
+    session.add(weekly)
+    session.flush()
+
+    def covid_jobs() -> int:
+        return sum(job.params == {"pathogen": "sars-cov-2"} for job in ingest_jobs(session))
+
+    # Mốc của ngày 12 lúc 20 giờ, lùi sáu ngày: lần nạp ngày 5 đã quá bảy ngày.
+    enqueue_due_ingests(session, at(10, 0), 20)
+    assert covid_jobs() == 2
+    enqueue_due_ingests(session, at(20, 0), 20)
+    assert covid_jobs() == 2
+
+
+# --- Lưu lượt xét lịch (Phase 56, B5) ---
+
+
+def checks(session) -> dict[str, tuple[str, str | None]]:
+    rows = session.execute(
+        select(DatasetDef.slug, ScheduleCheck.outcome, ScheduleCheck.inputs_hash).join(
+            ScheduleCheck, ScheduleCheck.dataset_id == DatasetDef.id
+        )
+    )
+    return {slug: (outcome, digest) for slug, outcome, digest in rows}
+
+
+@pytest.fixture
+def counted(monkeypatch):
+    """Đếm số lần lịch tính lại tập mẫu."""
+    calls = []
+    real = schedule.select_samples
+
+    def counting(session, dataset):
+        calls.append(dataset.slug)
+        return real(session, dataset)
+
+    monkeypatch.setattr(schedule, "select_samples", counting)
+    return calls
+
+
+def test_every_pass_records_what_it_found_for_each_scheduled_dataset(session, counted):
+    queued = scheduled(session, slug="dengue-denv1")
+    unchanged = scheduled(session, slug="dengue-denv2", serotype="denv2", lineage="denv2")
+    empty = scheduled(session, slug="dengue-denv3", serotype="denv3", lineage="denv3")
+    soon = scheduled(session, slug="dengue-denv4", serotype="denv4", lineage="denv4")
+    waiting = scheduled(session, slug="dengue-all", serotype="all", lineage=None)
+    scheduled(session, None, slug="dengue-denv1-e", gene="E", lineage=None)  # không có lịch: không có dòng
+    add_genome(session, "Vietnam", 2019)
+    add_genome(session, "Vietnam", 2019, serotype="denv2")
+    past_build(session, unchanged, started=hours_ago(30), inputs=current_hash(session, unchanged))
+    past_build(session, soon, started=hours_ago(1), inputs="x" * 64)
+    queue.enqueue(session, "build_dataset", {"dataset": waiting.slug})
+
+    enqueue_due_builds(session, NOW)
+
+    found = checks(session)
+    assert {slug: outcome for slug, (outcome, _) in found.items()} == {
+        queued.slug: "queued",
+        unchanged.slug: "unchanged",
+        empty.slug: "no_samples",
+        soon.slug: "too_soon",
+        waiting.slug: "waiting",
+    }
+    assert found[queued.slug][1] == current_hash(session, queued)
+    assert found[unchanged.slug][1] == current_hash(session, unchanged)
+    assert found[empty.slug][1] is None
+
+
+def test_a_dataset_found_unchanged_is_not_worked_out_again_for_an_hour(session, counted):
+    dataset = scheduled(session)
+    add_genome(session, "Vietnam", 2019)
+    past_build(session, dataset, started=hours_ago(30), inputs=current_hash(session, dataset))
+    counted.clear()
+
+    enqueue_due_builds(session, NOW)
+    enqueue_due_builds(session, NOW + dt.timedelta(minutes=59))
+    assert counted == [dataset.slug]
+    seen = session.scalar(select(ScheduleCheck.checked_at))
+    assert seen == NOW + dt.timedelta(minutes=59)
+
+    # Sau một giờ thì tính lại, và thấy mẫu mới.
+    add_genome(session, "Vietnam", 2020)
+    queued = enqueue_due_builds(session, NOW + dt.timedelta(minutes=60))
+    assert counted == [dataset.slug, dataset.slug]
+    assert len(queued) == 1
+    assert checks(session)[dataset.slug][0] == "queued"
+
+
+def test_a_dataset_without_samples_is_also_left_alone_for_an_hour(session, counted):
+    dataset = scheduled(session)
+
+    enqueue_due_builds(session, NOW)
+    enqueue_due_builds(session, NOW + dt.timedelta(minutes=30))
+
+    assert counted == [dataset.slug]
+    assert checks(session)[dataset.slug] == ("no_samples", None)
+
+
+def test_a_dataset_the_workflow_cannot_build_is_recorded_as_such(session):
+    dataset = scheduled(session, slug="zika-all", pathogen="zika", serotype="all", lineage=None)
+
+    enqueue_due_builds(session, NOW)
+
+    assert checks(session)[dataset.slug] == ("not_buildable", None)
+
+
+def test_a_held_schedule_records_nothing(session):
+    dataset = scheduled(session)
+    add_genome(session, "Vietnam", 2019)
+    schedule.hold_schedule(session, NOW, 30, "bảo trì")
+
+    assert enqueue_due_builds(session, NOW) == []
+    assert checks(session) == {}
+    assert dataset.id is not None

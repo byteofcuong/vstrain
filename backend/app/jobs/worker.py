@@ -1,7 +1,8 @@
 """Worker: lấy job từ hàng đợi và chạy handler tương ứng. Chạy bằng `python -m app.jobs.worker`.
 
-Thêm `--only <loại job>...` để worker chỉ nhận vài loại job. Bản triển khai chạy hai worker: một cái nhận mọi
-loại, một cái chỉ nhận việc kiểm tra mẫu vừa nộp, để người nộp không phải chờ một lần dựng cây đang chạy.
+Thêm `--lane fast` để worker chỉ nhận việc của làn nhanh (`queue.FAST_LANE`), hoặc `--only <loại job>...` để chỉ nhận
+vài loại job. Bản triển khai chạy hai worker: một cái nhận mọi loại, một cái ở làn nhanh, để người nộp không phải chờ
+một lần dựng cây đang chạy (Phase 56).
 """
 
 import argparse
@@ -17,6 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.accounts import service as accounts
@@ -31,6 +33,47 @@ log = logging.getLogger(__name__)
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 # Việc định kỳ nhận một session; worker commit sau khi nó chạy xong.
 Chore = Callable[[Session], object]
+# Giờ của database lúc worker xét job bỏ dở.
+DatabaseClock = Callable[[Session], dt.datetime]
+
+FAST_LANE_ROLE = "fast"
+# Giờ của database trôi nhanh hơn đồng hồ đơn điệu của tiến trình quá chừng này giữa hai lần xét: đồng hồ đã nhảy.
+CLOCK_JUMP = dt.timedelta(seconds=30)
+
+
+def database_now(session: Session) -> dt.datetime:
+    return session.scalar(select(func.now()))
+
+
+class SleepGuard:
+    """Giữ worker không đánh hỏng job còn sống ngay sau khi máy thức dậy (Phase 56, B9).
+
+    Khi máy (hay máy ảo của Docker) ngủ, mọi tiến trình đứng yên và `time.monotonic()` không chạy, còn giờ của database
+    nhảy tới trước khi máy thức. Lúc đó nhịp cuối của mọi job đều cũ, kể cả job mà luồng báo nhịp sắp báo lại. Thấy giờ
+    database trôi nhanh hơn đồng hồ đơn điệu quá `CLOCK_JUMP`, worker chờ thêm `grace` rồi mới xét job bỏ dở.
+    """
+
+    def __init__(
+        self, grace: dt.timedelta, *, jump: dt.timedelta = CLOCK_JUMP, monotonic: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.grace = grace
+        self.jump = jump
+        self._monotonic = monotonic
+        self._last: tuple[dt.datetime, float] | None = None
+        self._quiet_until: dt.datetime | None = None
+
+    def may_fail_stale(self, now: dt.datetime) -> bool:
+        """Lần xét lúc `now` (giờ database) có được đánh hỏng job bỏ dở không."""
+        ticks = self._monotonic()
+        if self._last is not None:
+            database_seconds = (now - self._last[0]).total_seconds()
+            if database_seconds - (ticks - self._last[1]) > self.jump.total_seconds():
+                self._quiet_until = now + self.grace
+                log.warning(
+                    "The clock jumped (the machine slept?); not failing silent jobs until %s", self._quiet_until
+                )
+        self._last = (now, ticks)
+        return self._quiet_until is None or now >= self._quiet_until
 
 
 class Worker:
@@ -51,6 +94,8 @@ class Worker:
         housekeeping: Chore | None = None,
         role: str | None = None,
         presence_seconds: float = 30,
+        database_clock: DatabaseClock = database_now,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.session_factory = session_factory
         self.handlers = handlers
@@ -66,6 +111,8 @@ class Worker:
         self.housekeeping = housekeeping  # dọn dữ liệu quá hạn; chạy lúc rảnh, cùng nhịp với dọn thư mục làm việc
         self.role = role  # vai ghi vào `worker_presence`; `None`: không báo (test)
         self.presence_seconds = presence_seconds
+        self.database_clock = database_clock
+        self.sleep_guard = SleepGuard(stale_after, monotonic=monotonic)
         self._next_cleanup = 0.0
         self._next_schedule = 0.0
         self._next_presence = 0.0
@@ -73,8 +120,10 @@ class Worker:
     def run_one(self) -> bool:
         """Lấy và chạy một job; trả `False` khi hàng đợi trống."""
         with self.session_factory() as session:
-            # Job mà worker trước bỏ dở (container bị dừng giữa chừng) không bao giờ tự kết thúc.
-            queue.fail_stale(session, self.stale_after)
+            # Job mà worker trước bỏ dở (container bị dừng giữa chừng) không bao giờ tự kết thúc. Ngay sau khi máy thức
+            # dậy thì chờ: nhịp của job còn sống chưa kịp báo lại.
+            if self.sleep_guard.may_fail_stale(self.database_clock(session)):
+                queue.fail_stale(session, self.stale_after)
             job = queue.claim(session, self.name, self.kinds)
             if job is None:
                 return False
@@ -271,10 +320,12 @@ def main(argv: list[str] | None = None) -> None:
     from app.jobs.handlers import HANDLERS
 
     parser = argparse.ArgumentParser(prog="python -m app.jobs.worker", description="Worker chạy job nền")
-    parser.add_argument("--only", nargs="+", metavar="KIND", help="chỉ nhận các loại job này")
+    chosen = parser.add_mutually_exclusive_group()
+    chosen.add_argument("--only", nargs="+", metavar="KIND", help="chỉ nhận các loại job này")
+    chosen.add_argument("--lane", choices=[FAST_LANE_ROLE], help="chỉ nhận việc của làn nhanh")
     arguments = parser.parse_args(argv)
     try:
-        kinds = selected_kinds(arguments.only, HANDLERS)
+        kinds = queue.FAST_LANE if arguments.lane else selected_kinds(arguments.only, HANDLERS)
     except ValueError as error:
         parser.error(str(error))
 
@@ -291,7 +342,7 @@ def main(argv: list[str] | None = None) -> None:
         work_root=Path(settings.work_dir),
         work_retention=dt.timedelta(days=settings.work_retention_days),
         kinds=kinds,
-        role=presence.role_of(kinds),
+        role=FAST_LANE_ROLE if arguments.lane else presence.role_of(kinds),
         presence_seconds=30,
         schedule=scheduler(general, ingest_hour=settings.ingest_hour_utc, builds=settings.build_schedule),
         housekeeping=_housekeeping(

@@ -11,6 +11,7 @@ x-backend: &backend
     VS_DATABASE_URL: postgresql+psycopg://vietstrain:vietstrain@db:5432/vietstrain
     VS_DATA_DIR: /data
     VS_WORK_DIR: /work
+    VS_BACKUP_DIR: /backups          # chỉ `api` mount thư mục này (băng cảnh báo của admin, Phase 56)
   volumes:
     - ../backend:/srv/backend      # mã nguồn mount thẳng để sửa không cần build lại image
     - ../vendor:/srv/vendor:ro     # workflow của Nextstrain đã chép vào repo (vendor/*/VENDORED.md)
@@ -46,13 +47,18 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
+    volumes:
+      - ../backend:/srv/backend
+      - ../vendor:/srv/vendor:ro
+      - ../data:/data
+      - ../backups:/backups:ro       # chỉ đọc ngày của bản sao lưu mới nhất
     ports:
       - "127.0.0.1:8000:8000"
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    # Image không có curl; Python có sẵn. Chỉ đòi mã 200: worker chết làm `/api/health` báo "degraded" nhưng API
-    # vẫn phục vụ được, nên container API không bị coi là hỏng vì worker.
+    # Image không có curl; Python có sẵn. `/api/health/live` chỉ hỏi tiến trình API: `/api/health` trả 503 khi một
+    # worker chết (Phase 56), mà khi đó API vẫn phục vụ được, nên container API không bị coi là hỏng vì worker.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=3)"]
       interval: 30s
       timeout: 5s
       start_period: 20s
@@ -76,11 +82,11 @@ services:
     command: ["python", "-m", "app.jobs.worker"]
     restart: on-failure            # worker tự bắt lỗi trong vòng lặp; đây là lớp dự phòng nếu tiến trình vẫn chết
 
-  # Worker thứ hai, chỉ nhận việc kiểm tra mẫu vừa nộp (vài giây mỗi mẫu). Không có nó, một mẫu nộp trong lúc
-  # `worker` đang dựng cây phải chờ tới khi cây dựng xong, tức hàng chục phút.
+  # Worker thứ hai, ở làn nhanh (Phase 56): kiểm tra mẫu vừa nộp, publish lại một build, gắn lại tip tạm (vài giây
+  # mỗi việc). Không có nó, các việc này chờ tới khi `worker` dựng xong cây đang dựng, tức hàng chục phút.
   ingest:
     <<: *worker
-    command: ["python", "-m", "app.jobs.worker", "--only", "ingest_sample"]
+    command: ["python", "-m", "app.jobs.worker", "--lane", "fast"]
 
   # Sao lưu mỗi ngày một bản: database (`pg_dump -Fc`) và thư mục bản dựng, vào `backups/` ở gốc repo; giữ
   # VS_BACKUP_KEEP_DAYS ngày. Khôi phục và diễn tập: README, mục "Sao lưu và khôi phục".

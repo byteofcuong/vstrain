@@ -2,6 +2,7 @@ import type { MessageKey } from "../../i18n";
 import type { AdminSection } from "../../route";
 import { useAuth } from "../../state/auth";
 import { useT } from "../../state/store";
+import { AlertBanner } from "./AlertBanner";
 import { DatasetsPanel } from "./DatasetsPanel";
 import { JobsPanel } from "./JobsPanel";
 import { PlacesPanel } from "./PlacesPanel";
@@ -53,6 +54,7 @@ export function AdminPage({ section }: { section: AdminSection }) {
           </Link>
         ))}
       </nav>
+      <AlertBanner />
       {section === "jobs" && <JobsPanel />}
       {section === "datasets" && <DatasetsPanel />}
       {section === "places" && <PlacesPanel />}

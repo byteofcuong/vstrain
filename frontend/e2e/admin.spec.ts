@@ -122,6 +122,66 @@ test("a hold on the automatic schedule shows on the datasets page (H7, H8)", asy
   }
 });
 
+test("an administrator holds the schedule from the page, sees it in the banner, and releases it (B11)", async ({
+  page,
+}) => {
+  // Phase 56 (G12): trước đây chỉ CLI làm được.
+  try {
+    await logIn(page, admin);
+    await page.goto("/admin/datasets");
+    const hold = page.getByRole("button", { name: "Tạm dừng lịch" });
+
+    // Không có lý do thì không gửi gì.
+    await hold.click();
+    await expect(notice(page)).toHaveText("Cần ghi lý do tạm dừng.");
+    expect(sql("SELECT count(*) FROM schedule_hold")).toBe("0");
+
+    await page.getByLabel("Tạm dừng trong").selectOption({ label: "30 phút" });
+    await page.getByLabel("Lý do tạm dừng").fill("bảo trì e2e");
+    await hold.click();
+
+    await expect(notice(page)).toHaveText(/^Đã tạm dừng lịch tới \d{2}:\d{2}\.\s*$/);
+    await expect(page.getByRole("note")).toContainText(/Lịch tự động đang tạm dừng tới \d{2}:\d{2} \(bảo trì e2e\)/);
+    expect(sql("SELECT reason || ' ' || (until > now() + interval '29 minutes') FROM schedule_hold")).toBe(
+      "bảo trì e2e true",
+    );
+    expect(
+      sql(
+        "SELECT count(*) FROM audit_log JOIN app_user ON app_user.id = audit_log.actor_id " +
+          `WHERE action = 'schedule_held' AND app_user.email = '${admin.email}'`,
+      ),
+    ).toBe("1");
+    // Băng cảnh báo ở mọi trang quản trị cũng nói lịch đang tạm dừng.
+    await page.goto("/admin/jobs");
+    const banner = page.getByRole("region", { name: "Cảnh báo hệ thống" });
+    await expect(banner.locator('[data-kind="schedule_held"]')).toContainText("(bảo trì e2e)");
+    await banner.getByRole("link", { name: "Xem lịch" }).click();
+    await expect(page).toHaveURL(/\/admin\/datasets$/);
+
+    await page.getByRole("button", { name: "Gỡ tạm dừng" }).click();
+    await expect(notice(page)).toHaveText("Đã gỡ tạm dừng: lịch chạy lại ở lượt xét kế tiếp (mỗi phút).");
+    await expect(page.getByRole("button", { name: "Gỡ tạm dừng" })).toHaveCount(0);
+    expect(sql("SELECT count(*) FROM schedule_hold")).toBe("0");
+  } finally {
+    sql("DELETE FROM schedule_hold");
+  }
+});
+
+test("the datasets page shows the last check of the schedule of each dataset (B5)", async ({ page }) => {
+  sql(
+    "INSERT INTO schedule_check (dataset_id, checked_at, computed_at, outcome) " +
+      `SELECT id, now(), now(), 'unchanged' FROM dataset_def WHERE slug = '${dataset.slug}'`,
+  );
+  await logIn(page, admin);
+  await page.goto("/admin/datasets");
+
+  const row = page.locator(`tr[data-dataset="${dataset.slug}"]`);
+  await expect(row.locator(".check")).toHaveText(/^Lần xét lịch: không đổi, .*\d{1,2}:\d{2}/);
+  // Stack e2e tắt lịch dựng cây: dataset của fixture chưa từng được xét.
+  await expect(page.locator(`tr[data-dataset="${SLUG}"] .check`)).toHaveText("Lịch chưa xét lần nào");
+  sql(`DELETE FROM schedule_check WHERE dataset_id = (SELECT id FROM dataset_def WHERE slug = '${dataset.slug}')`);
+});
+
 test("an administrator asks for a build, sees it fail, reads why, and runs it again", async ({ page }) => {
   await logIn(page, admin);
   await page.goto("/admin/datasets");
@@ -163,6 +223,33 @@ test("an administrator asks for a build, sees it fail, reads why, and runs it ag
   await filter(page, "Hỏng").click();
   await expect(jobRow(page, first.id)).toBeVisible();
   await expect(jobRow(page, second.id)).toBeVisible();
+});
+
+test("the banner of every administration page tells about the jobs that failed (B9)", async ({ page }) => {
+  // Test trước để lại hai việc dựng cây hỏng của dataset tạm, một là lần chạy lại của việc kia: chỉ việc chưa được
+  // chạy lại mới được đếm. Việc hỏng khác của lượt e2e (nếu có) cũng được đếm, nên chỉ so với database.
+  const [, second] = buildJobs(dataset);
+  const count = sql(
+    "SELECT count(*) FROM job j WHERE status = 'failed' AND finished_at > now() - interval '24 hours' " +
+      "AND NOT EXISTS (SELECT 1 FROM job r WHERE r.retry_of = j.id)",
+  );
+  await logIn(page, admin);
+
+  for (const section of ["jobs", "datasets", "places", "users"]) {
+    await page.goto(`/admin/${section}`);
+    const failed = page.getByRole("region", { name: "Cảnh báo hệ thống" }).locator('[data-kind="jobs_failed"]');
+    await expect(failed).toContainText(`${count} việc nền hỏng trong 24 giờ qua mà chưa được chạy lại`);
+  }
+  const alerts = await (await page.request.get("/api/admin/alerts")).json();
+  const failed = alerts.items.find((item: { kind: string }) => item.kind === "jobs_failed");
+  expect(failed.values.count).toBe(Number(count));
+  expect(failed.values.latestId).toBeGreaterThanOrEqual(second.id);
+
+  await page
+    .getByRole("region", { name: "Cảnh báo hệ thống" })
+    .getByRole("link", { name: "Xem công việc nền" })
+    .click();
+  await expect(page).toHaveURL(/\/admin\/jobs$/);
 });
 
 test("an administrator is told that a dataset the workflow has no target for cannot be built", async ({ page }) => {

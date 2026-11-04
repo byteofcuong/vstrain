@@ -257,7 +257,7 @@ def test_a_write_request_without_the_browser_header_is_refused(client, user):
     assert error_of(response) == (403, "CSRF_HEADER_REQUIRED")
     assert "set-cookie" not in response.headers
     # Request đọc không cần header này.
-    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/health/live").status_code == 200
 
 
 def test_an_admin_endpoint_wants_a_login_and_the_admin_role(client, user, admin):

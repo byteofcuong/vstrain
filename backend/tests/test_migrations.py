@@ -416,3 +416,45 @@ def test_the_notes_of_trees_that_left_a_submitted_sample_out_move_to_their_own_t
     finally:
         engine.dispose()
         drop_database(name)
+
+
+def test_the_schedule_keeps_its_checks_and_the_old_role_of_the_fast_worker_is_forgotten():
+    # Phase 56 (B4): bảng `schedule_check`; vai `ingest_sample` cũ bị xoá, không thì nó làm hệ thống "degraded" suốt một
+    # tuần sau khi worker nhanh đổi sang vai `fast`.
+    name = f"{TEST_DATABASE}_schedule_check"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    try:
+        schema.upgrade(url, "0020")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO worker_presence (role, name, seen_at) VALUES "
+                    "('all', 'a', now()), ('ingest_sample', 'b', now() - interval '1 hour')"
+                )
+            )
+            dataset = connection.execute(
+                text(
+                    "INSERT INTO dataset_def (slug, title, pathogen, serotype, gene, min_length, max_samples) "
+                    "VALUES ('dengue-denv1', 'x', 'dengue', 'denv1', 'genome', 5000, 10) RETURNING id"
+                )
+            ).scalar_one()
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            assert connection.execute(text("SELECT role FROM worker_presence")).scalars().all() == ["all"]
+            connection.execute(
+                text("INSERT INTO schedule_check (dataset_id, checked_at, outcome) VALUES (:d, now(), 'queued')"),
+                {"d": dataset},
+            )
+            with pytest.raises(IntegrityError, match="outcome"):
+                with connection.begin_nested():
+                    connection.execute(text("UPDATE schedule_check SET outcome = 'maybe'"))
+            connection.execute(text("DELETE FROM dataset_def"))
+            assert connection.execute(text("SELECT count(*) FROM schedule_check")).scalar_one() == 0
+
+        schema.downgrade(url, "0020")
+        assert "schedule_check" not in table_names(url)
+    finally:
+        engine.dispose()
+        drop_database(name)

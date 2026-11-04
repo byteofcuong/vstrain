@@ -457,3 +457,33 @@ class ScheduleHold(Base):
     until: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CheckOutcome(StrEnum):
+    """Kết quả của lượt xét lịch build gần nhất cho một dataset (Phase 56)."""
+
+    QUEUED = "queued"  # đã xếp job dựng cây
+    UNCHANGED = "unchanged"  # tập mẫu sẽ chọn cho cùng hash với cây hiện hành
+    NO_SAMPLES = "no_samples"  # không có mẫu nào để chọn
+    TOO_SOON = "too_soon"  # chưa hết `build_interval_hours` kể từ lần thử gần nhất
+    WAITING = "waiting"  # đã có job dựng cây đang chờ hay đang chạy
+    NOT_BUILDABLE = "not_buildable"  # workflow không có đích cho dataset
+
+
+class ScheduleCheck(Base):
+    """Lượt xét lịch build gần nhất của một dataset (Phase 56): admin thấy lịch đang làm gì, và lịch không tính lại tập
+    mẫu mỗi phút cho dataset vừa được thấy là không đổi."""
+
+    __tablename__ = "schedule_check"
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN (" + ", ".join(f"'{outcome.value}'" for outcome in CheckOutcome) + ")", name="outcome_known"
+        ),
+    )
+
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("dataset_def.id", ondelete="CASCADE"), primary_key=True)
+    checked_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    # Lần gần nhất lịch tính tập mẫu (và hash) cho dataset; `None` khi chưa tính lần nào.
+    computed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str] = mapped_column(String(20))
+    inputs_hash: Mapped[str | None] = mapped_column(String(64))
