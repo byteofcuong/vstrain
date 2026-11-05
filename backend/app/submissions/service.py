@@ -28,6 +28,7 @@ from app.models import (
     DatasetDef,
     Job,
     JobStatus,
+    Lab,
     Sample,
     SampleAlignment,
     SamplePlacement,
@@ -43,6 +44,7 @@ from app.pathogens.registry import PATHOGENS
 from app.samples.queries import public_or
 from app.submissions.confidence import confidence
 from app.submissions.kinds import fits, kind_of, submission_min_length
+from app.submissions.ownership import of_lab
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
@@ -104,7 +106,11 @@ class IdenticalSequence(RuntimeError):
 
 
 class NotTheSubmitter(PermissionError):
-    """Người gọi thấy được mẫu này nhưng không phải người đã nộp nó."""
+    """Người gọi (admin) thấy được mẫu này nhưng không thuộc phòng đã nộp nó."""
+
+
+class NoLab(PermissionError):
+    """Tài khoản không thuộc phòng nào (admin) thì không nộp được mẫu: mẫu phải thuộc về một phòng (Phase 58)."""
 
 
 class BeingChecked(RuntimeError):
@@ -199,13 +205,13 @@ def _province_named(
 
 
 def identical_samples(session: Session, user: AppUser, sha256: str) -> tuple[list[dict[str, Any]], int]:
-    """Các mẫu có đúng chuỗi này mà `user` được phép biết, của chính mình trước rồi mới nhất trước; kèm tổng số.
+    """Các mẫu có đúng chuỗi này mà `user` được phép biết, của phòng mình trước rồi mới nhất trước; kèm tổng số.
 
-    Được phép biết: mẫu do chính `user` nộp (mọi tình trạng) và mẫu công khai (`public_or`). Mẫu chưa công khai của
-    người khác, kể cả mẫu đạt kiểm tra mà phòng đó chưa công bố, không bao giờ được tính: nói rằng nó giống hệt là để
-    lộ rằng nó tồn tại.
+    Được phép biết: mẫu do phòng của `user` nộp (mọi tình trạng) và mẫu công khai (`public_or`). Mẫu chưa công khai của
+    phòng khác, kể cả mẫu đạt kiểm tra mà phòng đó chưa công bố, không bao giờ được tính: nói rằng nó giống hệt là để
+    lộ rằng nó tồn tại. Admin không có phòng chỉ được biết mẫu công khai.
     """
-    mine = func.coalesce(Submission.submitter_id == user.id, false())
+    mine = func.coalesce(of_lab(user), false())
     found = (
         public_or(mine, Sample, mine.label("mine"))
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
@@ -219,7 +225,8 @@ def identical_samples(session: Session, user: AppUser, sha256: str) -> tuple[lis
             "display_name": sample.display_name,
             "source": sample.source,
             "mine": is_mine,
-            # Mã nội bộ chỉ cho mẫu của chính mình (để tìm lại trong "Mẫu của tôi"); accession chỉ cho bản ghi GenBank.
+            # Mã nội bộ chỉ cho mẫu của phòng mình (để tìm lại trong "Mẫu của phòng"); accession chỉ cho bản ghi
+            # GenBank.
             "internal_id": sample.internal_id if is_mine else None,
             "accession": sample.accession if sample.source == "genbank" else None,
         }
@@ -281,7 +288,7 @@ def submit(
     Ném `InvalidSubmission` kèm mọi lỗi tìm được, `TooManyPending`, `TooManyToday`, hoặc `IdenticalSequence` khi chuỗi
     giống hệt một mẫu đã có và người nộp chưa xác nhận (`allow_identical`); khi đó chưa có gì được ghi.
     """
-    _hold_limits(session, user, 1)
+    hold_limits(session, user, 1)
 
     cleaned, unit = _checked_with_unit(
         session,
@@ -297,7 +304,7 @@ def submit(
         unit_code=unit_code,
         today=today,
     )
-    # Hai lần nộp cùng lúc của một tài khoản đi lần lượt nhờ khoá ở `_hold_limits`, nên lần sau thấy mẫu của lần trước.
+    # Hai lần nộp cùng lúc của một tài khoản đi lần lượt nhờ khoá ở `hold_limits`, nên lần sau thấy mẫu của lần trước.
     sha256 = hashlib.sha256(cleaned.sequence.encode("ascii")).hexdigest()
     matches, identical_to = identical_samples(session, user, sha256)
     if identical_to and not allow_identical:
@@ -305,13 +312,20 @@ def submit(
     return _store(session, user, cleaned, unit, sha256, identical_to, publish=publish)
 
 
-def _hold_limits(session: Session, user: AppUser, count: int) -> None:
-    """Khoá dòng tài khoản rồi xét hai trần cho `count` mẫu sắp nộp; ném `TooManyPending` hoặc `TooManyToday`.
+def hold_limits(session: Session, user: AppUser, count: int) -> int:
+    """Khoá dòng tài khoản rồi xét hai trần cho `count` mẫu sắp nộp; trả về phòng của tài khoản, đọc sau khi có khoá.
 
-    Khoá giữ tới khi request commit hoặc bị huỷ: các request cùng lúc của một người lần lượt đếm rồi ghi, nên không
-    cùng lọt qua hai trần.
+    Ném `NoLab`, `TooManyPending` hoặc `TooManyToday`. Khoá giữ tới khi request commit hoặc bị huỷ: các request cùng
+    lúc của một người lần lượt đếm rồi ghi, nên không cùng lọt qua hai trần. Hai trần tính theo tài khoản, không theo
+    phòng: chúng chống một tài khoản làm đầy hàng đợi, và tính theo phòng thì một người làm cả phòng phải chờ.
+
+    Chuyển phòng (`labs.set_user_lab`) khoá cùng dòng, nên mẫu được ghi vào phòng của tài khoản lúc ghi. FOR NO KEY
+    UPDATE như mọi khoá dòng `app_user` (Phase 57): không chặn khoá chia sẻ của khoá ngoại.
     """
-    session.execute(select(AppUser.id).where(AppUser.id == user.id).with_for_update())
+    locked = select(AppUser).where(AppUser.id == user.id).with_for_update(key_share=True)
+    session.scalar(locked.execution_options(populate_existing=True))
+    if user.lab_id is None:
+        raise NoLab("An account that belongs to no lab cannot submit samples")
     # Đang chờ là có job còn trong hàng đợi hoặc đang chạy, không phải là mẫu chưa có kết luận: job hỏng không tự
     # chạy lại và mẫu của nó ở lại trạng thái `received`, nên đếm theo trạng thái mẫu thì vài sự cố của worker đủ
     # khoá một phòng xét nghiệm vĩnh viễn.
@@ -330,6 +344,7 @@ def _hold_limits(session: Session, user: AppUser, count: int) -> None:
     )
     if (recent or 0) + count > MAX_PER_DAY:
         raise TooManyToday(f"{recent} submissions in the last 24 hours")
+    return user.lab_id
 
 
 def _store(
@@ -377,7 +392,8 @@ def _store(
     )
     # Đứng trước job dựng cây trong hàng đợi: người nộp đang chờ kết quả.
     job = queue.enqueue(session, INGEST_JOB, {"sample_id": sample.id}, priority=queue.INTERACTIVE)
-    session.add(Submission(sample_id=sample.id, submitter_id=user.id, job_id=job.id))
+    # Phòng là phòng `hold_limits` vừa đọc lại dưới khoá (Phase 58).
+    session.add(Submission(sample_id=sample.id, submitter_id=user.id, lab_id=user.lab_id, job_id=job.id))
     # Mẫu được nộp dù đã được báo là giống hệt: nhật ký giữ lại số mẫu giống hệt lúc đó.
     noted = {"publish": publish} | ({"identical_to": identical_to} if identical_to else {})
     record(session, user.id, "sample_submitted", f"sample:{sample.internal_id}", **noted)
@@ -436,7 +452,7 @@ def submit_batch(
     if problems or records is None or rows is None:
         raise InvalidSubmission(problems)
 
-    _hold_limits(session, user, len(records))
+    hold_limits(session, user, len(records))
     allowed = {batch_name(name) for name in allow_identical}
     provinces = session.scalars(select(AdminUnit).where(AdminUnit.level == UnitLevel.PROVINCE.value)).all()
     limits = sequence_limits()
@@ -511,24 +527,24 @@ def edit(
 ) -> int:
     """Sửa tên, ngày, tỉnh và vật chủ của một mẫu đã được nhận; trả về id của mẫu. Chỉ flush.
 
-    Chỉ người đã nộp mẫu sửa được. Chuỗi không sửa được: chuỗi khác là mẫu khác. Mẫu đang là tip chính thức của
-    một cây thì cây đó được publish lại (các cột viết lại từ database, cây không bị dựng lại).
+    Chỉ người thuộc phòng đã nộp mẫu sửa được (Phase 58). Chuỗi không sửa được: chuỗi khác là mẫu khác. Mẫu đang là
+    tip chính thức của một cây thì cây đó được publish lại (các cột viết lại từ database, cây không bị dựng lại).
     Ném `LookupError`, `NotTheSubmitter`, `BeingChecked`, `NotEditable` hoặc `InvalidSubmission`; khi đó chưa có
     gì được ghi.
     """
     found = session.execute(
-        select(Sample, Submission.submitter_id, Job.status)
+        select(Sample, func.coalesce(of_lab(user), false()), Job.status)
         .join(Submission, Submission.sample_id == Sample.id)
         .outerjoin(Job, Job.id == Submission.job_id)
         .where(Sample.internal_id == internal_id)
     ).one_or_none()
     if found is None:
         raise LookupError(f"No submission with id {internal_id}")
-    sample, submitter_id, job_status = found
-    if submitter_id != user.id:
-        # Admin xem được mẫu này nên được nói rõ lý do; người nộp khác thì không được biết là có nó.
+    sample, mine, job_status = found
+    if not mine:
+        # Admin xem được mẫu này nên được nói rõ lý do; phòng khác thì không được biết là có nó.
         if user.role == UserRole.ADMIN.value:
-            raise NotTheSubmitter("Only the account that submitted a sample can change it")
+            raise NotTheSubmitter("Only a member of the lab that submitted a sample can change it")
         raise LookupError(f"No submission with id {internal_id}")
     if job_status in _WAITING:
         raise BeingChecked(f"Sample {internal_id} is still being checked")
@@ -570,13 +586,13 @@ def edit(
 def publish(session: Session, user: AppUser, internal_id: str) -> int:
     """Công bố một mẫu đã nộp; trả về id của mẫu. Chỉ flush.
 
-    Người đã nộp mẫu hoặc admin. Người nộp khác nhận `LookupError` như mẫu không tồn tại: họ không được biết là có
+    Người của phòng đã nộp mẫu hoặc admin. Phòng khác nhận `LookupError` như mẫu không tồn tại: họ không được biết là có
     nó. Ném `AlreadyPublished` hay `NotPublishable`; khi đó chưa có gì được ghi. Không có đường ngược lại: mẫu đã vào
     một build nằm trong file bất biến của build đó tới lần dựng kế tiếp (ADR-009).
     """
     # Khoá dòng mẫu: hai lần công bố cùng lúc đi lần lượt, lần sau thấy mẫu đã công bố, nên không có hai dòng nhật ký.
     found = session.execute(
-        select(Sample, Submission.submitter_id)
+        select(Sample, func.coalesce(of_lab(user), false()))
         .join(Submission, Submission.sample_id == Sample.id)
         .where(Sample.internal_id == internal_id)
         .with_for_update(of=Sample)
@@ -584,9 +600,9 @@ def publish(session: Session, user: AppUser, internal_id: str) -> int:
     ).one_or_none()
     if found is None:
         raise LookupError(f"No submission with id {internal_id}")
-    sample, submitter_id = found
+    sample, mine = found
     is_admin = user.role == UserRole.ADMIN.value
-    if submitter_id != user.id and not is_admin:
+    if not mine and not is_admin:
         raise LookupError(f"No submission with id {internal_id}")
     if sample.published_at is not None:
         raise AlreadyPublished(f"Sample {internal_id} is already published")
@@ -594,7 +610,7 @@ def publish(session: Session, user: AppUser, internal_id: str) -> int:
     if sample.status not in (SampleStatus.ACCEPTED.value, SampleStatus.HIDDEN.value):
         raise NotPublishable(f"Sample {internal_id} is {sample.status}")
     sample.published_at = func.now()
-    by = "submitter" if submitter_id == user.id else "admin"
+    by = "lab" if mine else "admin"
     record(session, user.id, "sample_published", f"sample:{sample.internal_id}", by=by)
     session.flush()
     return sample.id
@@ -633,9 +649,11 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             SampleSequence.length,
             SampleSequence.acgt_count,
             AppUser.display_name,
+            Lab.name,
         )
         .join(Submission, Submission.sample_id == Sample.id)
         .join(AppUser, AppUser.id == Submission.submitter_id)
+        .join(Lab, Lab.id == Submission.lab_id)
         .outerjoin(SampleAlignment, SampleAlignment.sample_id == Sample.id)
         .outerjoin(Job, Job.id == Submission.job_id)
         .outerjoin(SampleSequence, SampleSequence.sample_id == Sample.id)
@@ -689,7 +707,7 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
     # Cây mà mẫu đã nhận hợp (`kinds.fits`), để "Mẫu của tôi" nói mẫu sẽ vào đâu (Phase 54).
     datasets = session.scalars(select(DatasetDef).order_by(DatasetDef.slug)).all()
     described = {}
-    for sample, submission, alignment, job_status, length, acgt_count, submitter in rows:
+    for sample, submission, alignment, job_status, length, acgt_count, submitter, lab_name in rows:
         aligned = alignment is not None and alignment.status == "aligned"
         pathogen = PATHOGENS.get(sample.pathogen)
         kept = aligned and pathogen is not None and sample.status in _KEPT
@@ -721,6 +739,7 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "sequence_length": length,
             "submitted_at": submission.created_at,
             "submitter_name": submitter,
+            "lab_name": lab_name,
             "in_datasets": member_of[sample.id],
             "placements": placed_on[sample.id],
             "dropped_from": dropped_from[sample.id],
@@ -729,10 +748,10 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
 
 
 def list_submissions(
-    session: Session, *, submitter_id: int | None, limit: int, offset: int
+    session: Session, *, viewer: AppUser | None, limit: int, offset: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """Một trang mẫu đã nộp, mới nhất trước; `submitter_id` là `None` thì lấy của mọi người (dành cho admin)."""
-    mine = () if submitter_id is None else (Submission.submitter_id == submitter_id,)
+    """Một trang mẫu đã nộp, mới nhất trước: của phòng của `viewer`, hay của mọi phòng khi `viewer` là `None`."""
+    mine = () if viewer is None else (of_lab(viewer),)
     total = session.scalar(select(func.count()).select_from(Submission).where(*mine)) or 0
     sample_ids = session.scalars(
         select(Submission.sample_id).where(*mine).order_by(Submission.sample_id.desc()).limit(limit).offset(offset)
@@ -740,9 +759,9 @@ def list_submissions(
     return describe(session, sample_ids), total
 
 
-def find_submission(session: Session, internal_id: str, *, submitter_id: int | None) -> dict[str, Any] | None:
-    """Một mẫu đã nộp theo mã nội bộ; `None` nếu không có, hoặc không phải của `submitter_id`."""
-    mine = () if submitter_id is None else (Submission.submitter_id == submitter_id,)
+def find_submission(session: Session, internal_id: str, *, viewer: AppUser | None) -> dict[str, Any] | None:
+    """Một mẫu đã nộp theo mã nội bộ; `None` nếu không có, hoặc không thuộc phòng của `viewer` (`None`: admin)."""
+    mine = () if viewer is None else (of_lab(viewer),)
     sample_id = session.scalar(
         select(Submission.sample_id)
         .join(Sample, Sample.id == Submission.sample_id)

@@ -71,7 +71,17 @@ describe("changeFailure and accountProblem", () => {
   });
 
   it("has words of its own for each problem of an account field", () => {
-    const codes = ["INVALID_EMAIL", "INVALID_NAME", "UNKNOWN_ROLE", "WEAK_PASSWORD", "SAME_PASSWORD"];
+    const codes = [
+      "INVALID_EMAIL",
+      "INVALID_NAME",
+      "UNKNOWN_ROLE",
+      "WEAK_PASSWORD",
+      "SAME_PASSWORD",
+      // Phase 58: phòng xét nghiệm.
+      "LAB_REQUIRED",
+      "UNKNOWN_LAB",
+      "INVALID_LAB_NAME",
+    ];
     const keys = codes.map(accountProblem);
     expect(new Set(keys).size).toBe(codes.length);
     expect(keys).not.toContain("accountProblem_OTHER");

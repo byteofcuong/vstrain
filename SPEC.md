@@ -65,7 +65,7 @@ Xếp một job:    docker compose -f deploy/docker-compose.yml run --rm api pyt
 Xem một job:    docker compose -f deploy/docker-compose.yml run --rm api python -m app.cli job 1
 Log của worker: docker compose -f deploy/docker-compose.yml logs -f worker ingest
 Tạm dừng lịch:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"   (gỡ: schedule-release; trên trang /admin/datasets cũng làm được; xem specs/SPEC-tam-dung-lich.md, specs/SPEC-bao-hong.md. Tắt hẳn lịch dựng cây: VS_BUILD_SCHEDULE=off, như stack e2e)
-Tạo tài khoản:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role submitter
+Tạo tài khoản:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role submitter --lab "Tên phòng"   (phòng chưa có thì tạo; mẫu thuộc về phòng, specs/SPEC-quyen-lab.md)
 Sao lưu ngay:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh once
 Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh drill
 Test sao lưu:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/test-backup.sh

@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.accounts.passwords import WeakPassword, check_policy, hash_password, same_password, verify_password
-from app.models import AppUser, AuditLog, TrustedDevice, UserRole, UserSession
+from app.models import AppUser, AuditLog, Lab, TrustedDevice, UserRole, UserSession
 
 # Phiên hết hạn sau 7 ngày không dùng, và muộn nhất 30 ngày sau lúc đăng nhập dù vẫn đang dùng.
 SESSION_IDLE = dt.timedelta(days=7)
@@ -124,8 +124,16 @@ def create_user(
     password: str,
     role: str = UserRole.SUBMITTER.value,
     created_by: int | None = None,
+    lab_id: int | None = None,
 ) -> AppUser:
-    """Tạo một tài khoản. `created_by` là admin đã tạo nó; để trống khi tạo từ dòng lệnh."""
+    """Tạo một tài khoản. `created_by` là admin đã tạo nó; để trống khi tạo từ dòng lệnh.
+
+    `lab_id` là phòng của tài khoản (Phase 58); phòng không có thì ném `labs.LabNotFound`. Người nộp không được chỉ
+    phòng thì có phòng riêng "Phòng <id>", như migration `0023`; admin thì không có phòng.
+    """
+    # Import lúc gọi: `labs` dùng `record` của module này.
+    from app.accounts import labs
+
     email = normalize_email(email)
     name = display_name.strip()
     if not _is_email(email):
@@ -136,10 +144,16 @@ def create_user(
         raise ValueError("The display name must be 1 to 100 characters of readable text")
     if session.scalar(select(AppUser.id).where(AppUser.email == email)) is not None:
         raise EmailTaken(f"There is already an account for {email}")
-    user = AppUser(email=email, display_name=name, password_hash=hash_password(password), role=role)
+    if lab_id is not None and session.get(Lab, lab_id) is None:
+        raise labs.LabNotFound(f"No lab with id {lab_id}")
+    user = AppUser(email=email, display_name=name, password_hash=hash_password(password), role=role, lab_id=lab_id)
     try:
-        # Savepoint: nếu database từ chối dòng này thì chỉ việc thêm nó bị huỷ, session của bên gọi vẫn dùng được.
+        # Savepoint: nếu database từ chối dòng này thì chỉ việc thêm nó bị huỷ (kể cả phòng riêng vừa tạo cho nó),
+        # session của bên gọi vẫn dùng được.
         with session.begin_nested():
+            if lab_id is None and role == UserRole.SUBMITTER.value:
+                user.id = labs.next_user_id(session)
+                user.lab_id = labs.own_lab(session, user.id).id
             session.add(user)
             session.flush()
     except IntegrityError:
@@ -147,7 +161,7 @@ def create_user(
         if session.scalar(select(AppUser.id).where(AppUser.email == email)) is None:
             raise
         raise EmailTaken(f"There is already an account for {email}") from None
-    record(session, created_by, "user_created", f"user:{user.id}", role=role)
+    record(session, created_by, "user_created", f"user:{user.id}", role=role, lab_id=user.lab_id)
     session.flush()
     return user
 

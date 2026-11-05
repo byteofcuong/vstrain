@@ -32,7 +32,7 @@ from app.build.deep_json import dump_json, load_json
 from app.build.tree_prune import prune_tips, tip_names, trim_scales
 from app.config import settings
 from app.jobs import queue
-from app.models import AdminUnit, Build, BuildSample, DatasetDef, Sample
+from app.models import AdminUnit, Build, BuildSample, DatasetDef, Lab, Sample, Submission
 from app.pathogens.registry import PATHOGENS
 from app.samples.queries import is_public, lock_for_publish
 
@@ -54,6 +54,8 @@ WEBAPP_COLUMNS = (
     Attribute("vn_region", "Vùng (Việt Nam)", "Region (Viet Nam)"),
     Attribute("role", "Nhóm mẫu", "Sample group"),
 )
+# Phòng đã nộp mẫu (Phase 58, G6): tên hiện tại của phòng, chỉ ở cây của mầm bệnh nhận mẫu nộp; tip GenBank để trống.
+LAB_COLUMN = Attribute("lab", "Phòng nộp mẫu", "Submitting lab")
 # Lời ghi công của bản ghi GenBank; mẫu nộp không bao giờ có các trường này trong bản publish.
 ACKNOWLEDGEMENTS = ("authors", "institution", "url")
 # File do `build_dataset` để lại cạnh cây trong thư mục build.
@@ -112,8 +114,11 @@ def _tip_rows(session: Session, build: Build, tip_ids: list[str]) -> list[Any]:
             Sample.region_code,
             Sample.meta,
             BuildSample.role,
+            Lab.name.label("lab_name"),
         )
         .join(BuildSample, BuildSample.sample_id == Sample.id)
+        .outerjoin(Submission, Submission.sample_id == Sample.id)
+        .outerjoin(Lab, Lab.id == Submission.lab_id)
         .where(BuildSample.build_id == build.id)
     ).all()
     by_id = {row.internal_id: row for row in rows}
@@ -125,6 +130,12 @@ def _tip_rows(session: Session, build: Build, tip_ids: list[str]) -> list[Any]:
 
 def _acknowledgement(tip: Any, field: str) -> str | None:
     return (tip.meta.get(field) or None) if tip.source == "genbank" else None
+
+
+def webapp_columns(pathogen_id: str) -> tuple[Attribute, ...]:
+    """Cột của webapp trong bản publish của một mầm bệnh: thêm cột phòng khi mầm bệnh nhận mẫu nộp (có `lineages`)."""
+    known = PATHOGENS.get(pathogen_id)
+    return (*WEBAPP_COLUMNS, LAB_COLUMN) if known is not None and known.lineages else WEBAPP_COLUMNS
 
 
 def _optional_json(path: Path) -> Any:
@@ -200,8 +211,9 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
         "unit": [tip.admin_unit_code for tip in tips],
         "vn_region": [tip.region_code for tip in tips],
         "role": [tip.role for tip in tips],
+        "lab": [tip.lab_name for tip in tips],
     }
-    for attribute in WEBAPP_COLUMNS:
+    for attribute in webapp_columns(dataset.pathogen):
         encoded = encode_column(webapp_values[attribute.key])
         content = {"key": attribute.key, "scope": "tip", "type": "categorical", "values": encoded["values"]}
         if attribute.key in ("unit", "vn_region"):

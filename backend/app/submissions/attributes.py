@@ -8,10 +8,11 @@ tip tạm sẽ mang giá trị gì (cột do workflow tính trên cây).
 
 from collections.abc import Sequence
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.build.metadata import input_rows, table
-from app.models import DatasetDef, Sample
+from app.models import DatasetDef, Lab, Sample, Submission
 from app.pathogens import Pathogen
 
 # Ô của file metadata không phải cột của bản publish: mã mẫu và ngày.
@@ -28,6 +29,13 @@ def provisional_attributes(
     if not samples:
         return {}
     columns, cells = table(pathogen)
+    labs = dict(
+        session.execute(
+            select(Submission.sample_id, Lab.name)
+            .join(Lab, Lab.id == Submission.lab_id)
+            .where(Submission.sample_id.in_([sample.id for sample, _ in samples]))
+        ).all()
+    )
     rows = session.execute(input_rows(Sample.id).where(Sample.id.in_([sample.id for sample, _ in samples]))).all()
     written = {
         row.id: {name: cell or None for name, cell in zip(columns, cells(row), strict=True) if name not in NOT_COLUMNS}
@@ -40,6 +48,8 @@ def provisional_attributes(
             "unit": sample.admin_unit_code,
             "vn_region": sample.region_code,
             "role": "home" if sample.country == dataset.home_country else "context",
+            # Phòng đã nộp mẫu (Phase 58), như cột `lab` của bản publish.
+            "lab": labs.get(sample.id),
             # `clade_membership` của workflow có tên cột `clade` trong bản publish.
             "clade": clade,
         }

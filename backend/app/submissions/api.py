@@ -36,6 +36,7 @@ from app.samples.visibility import WrongState, change_visibility
 from app.submissions import service
 from app.submissions.attributes import provisional_attributes
 from app.submissions.confidence import confidence
+from app.submissions.ownership import of_lab
 from app.submissions.validate import (
     MAX_BATCH,
     MAX_FASTA_CHARS,
@@ -143,6 +144,7 @@ class SubmissionOut(ApiModel):
     sequence_length: int | None
     submitted_at: dt.datetime
     submitter_name: str
+    lab_name: str  # phòng sở hữu mẫu (Phase 58)
     in_datasets: list[DatasetRef]
     placements: list[PlacedOn]
     dropped_from: list[DroppedFrom]  # các dataset mà lần dựng gần nhất không có mẫu này, và vì sao
@@ -291,6 +293,8 @@ def submit(body: SubmissionIn, user: CurrentUser, session: SessionDep) -> Submis
             "Samples with this exact sequence exist; send again with allowIdentical if this is another sample",
             extra={"matches": matches, "matchCount": error.total},
         ) from None
+    except service.NoLab:
+        raise ApiError(403, "NO_LAB", "This account belongs to no lab, so it cannot submit samples") from None
     except service.TooManyPending:
         raise ApiError(
             429, "TOO_MANY_PENDING", "Too many of your submissions are still being checked; try again shortly"
@@ -321,6 +325,8 @@ def submit_batch(body: BatchIn, user: CurrentUser, session: SessionDep) -> Batch
         )
     except InvalidSubmission as error:
         raise _invalid(error) from None
+    except service.NoLab:
+        raise ApiError(403, "NO_LAB", "This account belongs to no lab, so it cannot submit samples") from None
     except service.TooManyPending:
         raise ApiError(
             429, "TOO_MANY_PENDING", "Too many of your submissions are still being checked; try again shortly"
@@ -357,11 +363,11 @@ def list_submissions(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SubmissionPage:
-    """Các mẫu người đang đăng nhập đã nộp, mới nhất trước. Admin xem được của mọi người với `scope=all`."""
+    """Các mẫu của phòng của người đang đăng nhập, mới nhất trước. Admin xem được của mọi phòng với `scope=all`."""
     if scope == "all" and user.role != UserRole.ADMIN.value:
         raise ApiError(403, "FORBIDDEN", "Only an administrator can list everyone's submissions")
     items, total = service.list_submissions(
-        session, submitter_id=None if scope == "all" else user.id, limit=limit, offset=offset
+        session, viewer=None if scope == "all" else user, limit=limit, offset=offset
     )
     return SubmissionPage(
         items=[SubmissionOut.model_validate(item) for item in items], total=total, limit=limit, offset=offset
@@ -370,12 +376,10 @@ def list_submissions(
 
 @router.get("/{internal_id}")
 def get_submission(internal_id: str, user: CurrentUser, session: SessionDep) -> SubmissionOut:
-    """Một mẫu đã nộp. Mẫu của người khác trả 404 như mẫu không tồn tại; admin xem được mọi mẫu."""
-    owner = None if user.role == UserRole.ADMIN.value else user.id
+    """Một mẫu đã nộp. Mẫu của phòng khác trả 404 như mẫu không tồn tại; admin xem được mọi mẫu."""
+    viewer = None if user.role == UserRole.ADMIN.value else user
     found = (
-        service.find_submission(session, internal_id, submitter_id=owner)
-        if _INTERNAL_ID.fullmatch(internal_id)
-        else None
+        service.find_submission(session, internal_id, viewer=viewer) if _INTERNAL_ID.fullmatch(internal_id) else None
     )
     if found is None:
         raise _not_found(internal_id)
@@ -401,7 +405,7 @@ def correct_submission(internal_id: str, body: CorrectionIn, user: CurrentUser, 
     except LookupError:
         raise _not_found(internal_id) from None
     except service.NotTheSubmitter:
-        raise ApiError(403, "FORBIDDEN", "Only the account that submitted a sample can change it") from None
+        raise ApiError(403, "FORBIDDEN", "Only a member of the lab that submitted a sample can change it") from None
     except service.BeingChecked:
         raise ApiError(409, "SAMPLE_BEING_CHECKED", "This sample is still being checked; try again shortly") from None
     except service.NotEditable:
@@ -434,14 +438,14 @@ def publish_submission(internal_id: str, user: CurrentUser, session: SessionDep)
 def _also_visible(session: Session, scope: str, token: str | None):
     """Mẫu chưa công bố mà người hỏi được thấy làm tip tạm, ngoài mẫu công khai: không gì khi `scope=public`.
 
-    Mẫu bị admin ẩn không hiện với ai, kể cả người nộp: nó không còn là một mẫu đạt.
+    Mẫu bị admin ẩn không hiện với ai, kể cả phòng đã nộp nó: nó không còn là một mẫu đạt.
     """
     if scope == "public":
         return false()
     user = current_user(session, token)  # 401 khi không có phiên
     unpublished = and_(Sample.status == SampleStatus.ACCEPTED.value, Sample.published_at.is_(None))
     if user.role != UserRole.ADMIN.value:
-        mine = select(Submission.sample_id).where(Submission.submitter_id == user.id)
+        mine = select(Submission.sample_id).where(of_lab(user))
         unpublished = and_(unpublished, Sample.id.in_(mine))
     return unpublished
 
@@ -459,10 +463,10 @@ def list_placements(
 ) -> PlacementList:
     """Các tip tạm của một dataset: mẫu đã qua kiểm tra, chưa nằm trong build hiện hành, đã được gắn vào cây của nó.
 
-    Công khai như chính dataset, với mẫu đã công bố. `scope=mine` cần đăng nhập và thêm mẫu chưa công bố của chính
-    người hỏi (admin: của mọi người); câu trả lời đó không được lưu ở đâu (`main.py`). Tên node chỉ có nghĩa với build
-    có mã `buildId`. Phân trang như mọi danh sách; số tip tạm của một build có trần (`max_placements_per_build`), nên
-    đọc cả danh sách rồi cắt trang vẫn rẻ.
+    Công khai như chính dataset, với mẫu đã công bố. `scope=mine` cần đăng nhập và thêm mẫu chưa công bố của phòng
+    của người hỏi (admin: của mọi phòng); câu trả lời đó không được lưu ở đâu (`main.py`). Tên node chỉ có nghĩa với
+    build có mã `buildId`. Phân trang như mọi danh sách; số tip tạm của mỗi phòng trên một build có trần
+    (`max_placements_per_lab`), nên đọc cả danh sách rồi cắt trang vẫn rẻ.
     """
     dataset = session.scalars(select(DatasetDef).filter_by(slug=slug)).one_or_none()
     if dataset is None:

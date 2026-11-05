@@ -11,6 +11,7 @@ import {
   identicalSamples,
   identicalSampleNote,
   kindLabel,
+  isLimit,
   limitMessage,
   problemMessage,
   provincesOn,
@@ -191,6 +192,15 @@ describe("problemMessage and rejectionMessage", () => {
     expect(translate("vi", "submitTooManyToday")).not.toBe(translate("vi", "submitTooMany"));
   });
 
+  it("tells an account without a lab that it cannot submit, and why", () => {
+    // Phase 58: 403 `NO_LAB` từ chối cả lần nộp như một trần, không vì nội dung của mẫu.
+    expect(isLimit(403, "NO_LAB")).toBe(true);
+    expect(isLimit(429, "TOO_MANY_TODAY")).toBe(true);
+    expect(isLimit(403, "FORBIDDEN")).toBe(false);
+    expect(limitMessage("NO_LAB")).toBe("submitNoLab");
+    expect(translate("vi", "submitNoLab")).toContain("phòng");
+  });
+
   it("has words for every stage a submitted sample can be in", () => {
     const stages: SubmissionStage[] = [
       "processing",
@@ -297,7 +307,7 @@ describe("identicalSampleNote", () => {
           accession: null,
         }),
       ),
-    ).toBe("mẫu bạn đã nộp, mã S0000001");
+    ).toBe("mẫu phòng bạn đã nộp, mã S0000001");
     expect(
       vi(identicalSampleNote({ displayName: "a", source: "genbank", mine: false, internalId: null, accession: "OQ1" })),
     ).toBe("bản ghi GenBank OQ1");

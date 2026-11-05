@@ -51,6 +51,9 @@ const ACCOUNT_PROBLEMS: ReadonlyMap<string, MessageKey> = new Map([
   ["UNKNOWN_ROLE", "accountProblem_UNKNOWN_ROLE"],
   ["WEAK_PASSWORD", "accountProblem_WEAK_PASSWORD"],
   ["SAME_PASSWORD", "accountProblem_SAME_PASSWORD"],
+  ["LAB_REQUIRED", "accountProblem_LAB_REQUIRED"],
+  ["UNKNOWN_LAB", "accountProblem_UNKNOWN_LAB"],
+  ["INVALID_LAB_NAME", "accountProblem_INVALID_LAB_NAME"],
 ]);
 
 /** Lời báo cho một trường của tài khoản mà server không nhận; mã chưa biết dùng lời chung. */

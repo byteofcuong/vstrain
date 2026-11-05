@@ -56,6 +56,8 @@ export interface User {
   email: string;
   displayName: string;
   role: "submitter" | "admin";
+  /** Phòng xét nghiệm của tài khoản (Phase 58); admin có thể không có phòng. */
+  labName?: string | null;
 }
 
 /** Một lỗi gắn với một trường của request. `code` có ở những lỗi mà giao diện dịch được; không có thì dùng `message`. */
@@ -220,6 +222,8 @@ export interface Submission {
   sequenceLength: number | null;
   submittedAt: string;
   submitterName: string;
+  /** Phòng sở hữu mẫu (Phase 58): mọi người của phòng thấy, sửa và công bố được nó. */
+  labName: string;
   /** Dataset mà build hiện hành đã có mẫu này như một tip chính thức. */
   inDatasets: { dataset: string; title: string }[];
   /** Dataset mà mẫu đang là tip tạm trên cây của build hiện hành. */
@@ -541,6 +545,9 @@ export interface Account {
   createdAt: string;
   /** Lúc hết thời gian phải chờ vì nhập sai mật khẩu từ trình duyệt lạ (Phase 57); `null` khi không phải chờ. */
   waitUntil: string | null;
+  /** Phòng xét nghiệm (Phase 58); `null` chỉ với admin. */
+  labId: number | null;
+  labName: string | null;
 }
 
 export interface AccountInput {
@@ -548,6 +555,34 @@ export interface AccountInput {
   displayName: string;
   role: "submitter" | "admin";
   password: string;
+  /** Bắt buộc với người nộp. */
+  labId: number | null;
+}
+
+/** Một phòng xét nghiệm như admin thấy (Phase 58). Tên là thông tin công khai: nó đi vào bản publish. */
+export interface Lab {
+  id: number;
+  name: string;
+  members: number;
+  samples: number;
+}
+
+export async function listLabs(signal?: AbortSignal): Promise<Lab[]> {
+  return (await get<{ items: Lab[] }>("/api/admin/labs", signal)).items;
+}
+
+export function createLab(name: string): Promise<Lab> {
+  return send<Lab>("POST", "/api/admin/labs", { name });
+}
+
+/** Đổi tên một phòng; các cây có mẫu của phòng được publish lại để mang tên mới. */
+export function renameLab(id: number, name: string): Promise<Lab> {
+  return send<Lab>("POST", `/api/admin/labs/${id}/name`, { name });
+}
+
+/** Chuyển một tài khoản sang phòng khác; mẫu ở lại phòng cũ. */
+export function setAccountLab(id: number, labId: number | null): Promise<void> {
+  return send<void>("POST", `/api/admin/users/${id}/lab`, { labId });
 }
 
 /** Đổi mật khẩu của chính mình; server đòi mật khẩu hiện tại và kết thúc các phiên khác của tài khoản. */

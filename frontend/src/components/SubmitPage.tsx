@@ -12,6 +12,7 @@ import {
   MAX_FASTA_BYTES,
   identicalSampleNote,
   identicalSamples,
+  isLimit,
   limitMessage,
   problemMessage,
   type IdenticalSamples,
@@ -134,7 +135,7 @@ function SingleSubmit() {
           if (field && !fromServer[field]) fromServer[field] = problemMessage(detail.code);
         }
         fail(fromServer, "fixProblems");
-      } else if (error instanceof ApiError && error.status === 429) {
+      } else if (error instanceof ApiError && isLimit(error.status, error.code)) {
         fail({}, limitMessage(error.code));
       } else if (error instanceof ApiError && error.status === 413) {
         fail({ fasta: "problem_FASTA_TOO_LARGE" }, "fixProblems");

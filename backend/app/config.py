@@ -19,9 +19,10 @@ class Settings(BaseSettings):
     publication_retention_days: int = Field(7, ge=1)
     # Số build mới nhất được giữ lại ngoài build hiện hành của mỗi dataset; 0 là chỉ giữ build hiện hành.
     keep_builds: int = Field(5, ge=0)
-    # Số mẫu tạm nhiều nhất trên một build (`specs/SPEC-submission.md`, Phase 34). Mỗi mẫu tạm là một lần chạy
-    # Nextclade sau từng lần dựng, và viewer tải mọi mẫu tạm của cây đang xem.
-    max_placements_per_build: int = Field(2000, ge=0)
+    # Số mẫu tạm nhiều nhất của một phòng xét nghiệm trên một build (Phase 34; tính theo phòng từ Phase 58,
+    # `specs/SPEC-quyen-lab.md`). Mỗi mẫu tạm là một lần chạy Nextclade sau từng lần dựng, và viewer tải mọi mẫu tạm
+    # của cây đang xem. Mẫu của phòng khác không chiếm chỗ của phòng này.
+    max_placements_per_lab: int = Field(2000, ge=0)
     # Nước nhà của nơi chạy webapp: nước của mẫu nộp, và nước mà bộ nhập GenBank phân giải địa danh tới tỉnh (bộ
     # phân giải chỉ biết tỉnh, thành của Việt Nam). Cây đọc nước nhà của chính dataset (`dataset_def.home_country`).
     home_country: str = Field("Vietnam", min_length=1)

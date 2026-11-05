@@ -37,7 +37,7 @@ def real(engine, monkeypatch):
         yield client, sessions
     accounts.unknown_email_hash.cache_clear()
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE sample, job, app_user, audit_log, admin_unit CASCADE"))
+        connection.execute(text("TRUNCATE sample, job, app_user, audit_log, lab, admin_unit CASCADE"))
 
 
 def log_in(client, email: str) -> None:

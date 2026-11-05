@@ -2352,6 +2352,11 @@ div.notice {
   overflow-wrap: anywhere;
 }
 
+/* Form thêm phòng xét nghiệm, dưới bảng các phòng (Phase 58). */
+.labs__add {
+  margin-top: 1rem;
+}
+
 /* Form ngắn nằm ngay trong một ô của bảng (đặt lại mật khẩu của một tài khoản). */
 .inline-form {
   display: grid;

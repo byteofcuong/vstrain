@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import func, select, text
 
-from app.accounts import passwords
+from app.accounts import labs, passwords
 from app.accounts import service as accounts
 from app.build.pipeline import republish_build
 from app.build.publish import builds_root, publish_build
@@ -260,7 +260,8 @@ def submitted_sample(session, user) -> tuple[Sample, Job]:
     sample = add_sample(session, source="submission", status="received", accession=None)
     job = queue.enqueue(session, "ingest_sample", {"sample_id": sample.id}, priority=queue.INTERACTIVE)
     job.status, job.error = "failed", "ToolTimeout: nextclade did not finish within 600 seconds"
-    session.add(Submission(sample_id=sample.id, submitter_id=user.id, job_id=job.id))
+    lab = labs.find_or_create_lab(session, "Phòng thử")
+    session.add(Submission(sample_id=sample.id, submitter_id=user.id, lab_id=lab.id, job_id=job.id))
     session.flush()
     return sample, job
 
@@ -370,7 +371,7 @@ def test_two_administrators_retrying_the_same_job_at_once_get_one_new_job(commit
         assert len(retries) == 1
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE job, app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE job, app_user, audit_log, lab CASCADE"))
 
 
 # --- Lịch của dataset ---
@@ -923,7 +924,7 @@ def test_a_cancellation_is_saved_from_one_request_to_the_next(engine):
             assert queue.claim(check, "w1") is None
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE job, app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE job, app_user, audit_log, lab CASCADE"))
 
 
 def test_a_job_that_ends_while_it_is_being_cancelled_keeps_one_outcome(committed, engine, monkeypatch):
@@ -976,4 +977,4 @@ def test_a_job_that_ends_while_it_is_being_cancelled_keeps_one_outcome(committed
     finally:
         go_on.set()
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE job, app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE job, app_user, audit_log, lab CASCADE"))

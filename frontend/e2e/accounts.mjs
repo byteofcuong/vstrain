@@ -27,8 +27,16 @@ export function sql(text) {
   return docker(sqlArgs(text));
 }
 
-/** Tạo một tài khoản tạm và trả về thông tin để đăng nhập. */
-export function createAccount(role = "submitter") {
+/** Tên một phòng xét nghiệm tạm (Phase 58); `removeAccount` xoá phòng của tài khoản tạm khi phòng đã trống. */
+export function temporaryLab() {
+  return `Phòng e2e-${randomBytes(6).toString("hex")}`;
+}
+
+/**
+ * Tạo một tài khoản tạm và trả về thông tin để đăng nhập. `lab` là tên phòng (chưa có thì lệnh tạo); không có thì
+ * người nộp có phòng riêng, như mọi người nộp trước Phase 58.
+ */
+export function createAccount(role = "submitter", lab = null) {
   const tag = randomBytes(6).toString("hex");
   const account = {
     email: `e2e-${tag}@example.org`,
@@ -36,17 +44,13 @@ export function createAccount(role = "submitter") {
     // Có dấu tiếng Việt, để đường đi của mật khẩu có dấu cũng được thử.
     password: `mật khẩu ${randomBytes(12).toString("base64url")}`,
     role,
+    lab,
   };
   docker(
-    ["exec", "-T", "api", "python", "-m", "app.cli", "create-user"].concat([
-      "--email",
-      account.email,
-      "--name",
-      account.displayName,
-      "--role",
-      role,
-      "--password-stdin",
-    ]),
+    ["exec", "-T", "api", "python", "-m", "app.cli", "create-user"].concat(
+      ["--email", account.email, "--name", account.displayName, "--role", role, "--password-stdin"],
+      lab === null ? [] : ["--lab", lab],
+    ),
     { input: account.password + "\n" },
   );
   return account;
@@ -68,7 +72,30 @@ export function removeAccount(email) {
   );
   sql(`DELETE FROM job WHERE id IN (SELECT job_id FROM submission WHERE submitter_id = ${id})`);
   sql(`DELETE FROM sample WHERE id IN (${samples})`);
+  const lab = Number(sql(`SELECT lab_id FROM app_user WHERE id = ${id}`) || NaN);
   sql(`DELETE FROM app_user WHERE id = ${id}`);
+  // Phòng của tài khoản tạm (Phase 58) đi theo nó khi không còn ai và không còn mẫu nào của phòng.
+  if (Number.isInteger(lab)) {
+    sql(
+      `DELETE FROM lab WHERE id = ${lab}
+          AND NOT EXISTS (SELECT 1 FROM app_user WHERE lab_id = ${lab})
+          AND NOT EXISTS (SELECT 1 FROM submission WHERE lab_id = ${lab})`,
+    );
+    sql(`DELETE FROM audit_log WHERE subject = 'lab:${lab}' AND NOT EXISTS (SELECT 1 FROM lab WHERE id = ${lab})`);
+  }
+}
+
+/** Xoá một phòng tạm (tên do `temporaryLab` sinh ra) khi không còn tài khoản và mẫu nào của nó. */
+export function removeLab(name) {
+  if (!/^Phòng e2e-[0-9a-f]{12}$/.test(name)) throw new Error(`Not a temporary lab: ${name}`);
+  const id = Number(sql(`SELECT id FROM lab WHERE name = '${name}'`) || NaN);
+  if (!Number.isInteger(id)) return;
+  sql(
+    `DELETE FROM lab WHERE id = ${id}
+        AND NOT EXISTS (SELECT 1 FROM app_user WHERE lab_id = ${id})
+        AND NOT EXISTS (SELECT 1 FROM submission WHERE lab_id = ${id})`,
+  );
+  sql(`DELETE FROM audit_log WHERE subject = 'lab:${id}' AND NOT EXISTS (SELECT 1 FROM lab WHERE id = ${id})`);
 }
 
 /**

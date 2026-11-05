@@ -63,8 +63,10 @@ Tới mốc M7, tài khoản chỉ được tạo bằng dòng lệnh trong cont
 
 | Endpoint | Việc |
 |---|---|
-| `GET /api/admin/users` | danh sách tài khoản: mã, email, tên, vai trò, có đang bị khoá không, ngày tạo |
-| `POST /api/admin/users` | tạo tài khoản với `email`, `displayName`, `role`, `password`; 409 `EMAIL_TAKEN`; 422 với mã riêng cho từng trường |
+| `GET /api/admin/users` | danh sách tài khoản: mã, email, tên, vai trò, có đang bị khoá không, ngày tạo, phòng (`labId`, `labName`, Phase 58) |
+| `POST /api/admin/users` | tạo tài khoản với `email`, `displayName`, `role`, `password`, `labId` (bắt buộc với người nộp, Phase 58); 409 `EMAIL_TAKEN`; 422 với mã riêng cho từng trường |
+| `POST /api/admin/users/{id}/lab` | chuyển tài khoản sang phòng khác; mẫu ở lại phòng cũ (Phase 58, `specs/SPEC-quyen-lab.md`) |
+| `GET`, `POST /api/admin/labs`, `POST /api/admin/labs/{id}/name` | danh sách, thêm, đổi tên phòng xét nghiệm (Phase 58) |
 | `POST /api/admin/users/{id}/lock` | khoá: tài khoản không đăng nhập được, và mọi phiên của nó kết thúc ngay |
 | `POST /api/admin/users/{id}/unlock` | mở khoá; cũng xoá luôn việc khoá tạm vì nhập sai nhiều lần |
 | `POST /api/admin/users/{id}/password` | đặt mật khẩu mới cho tài khoản khác; mọi phiên của tài khoản đó kết thúc |

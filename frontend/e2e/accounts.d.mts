@@ -6,12 +6,16 @@ export interface Account {
   displayName: string;
   password: string;
   role: "submitter" | "admin";
+  /** Tên phòng đã truyền cho `create-user --lab`; `null`: người nộp có phòng riêng (Phase 58). */
+  lab: string | null;
 }
 
 export function sql(text: string): string;
 export function processesOf(service: string): string;
-export function createAccount(role?: "submitter" | "admin"): Account;
+export function createAccount(role?: "submitter" | "admin", lab?: string | null): Account;
 export function removeAccount(email: string): void;
+export function temporaryLab(): string;
+export function removeLab(name: string): void;
 export function temporaryEmail(): string;
 export function temporaryPassword(words: string): string;
 

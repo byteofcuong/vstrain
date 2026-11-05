@@ -551,13 +551,13 @@ const MESSAGES = {
   areaFilter: { vi: "Địa bàn", en: "Area" },
   removeAreaFilter: { vi: "Bỏ lọc theo địa bàn", en: "Remove the area filter" },
   submitSample: { vi: "Nộp mẫu", en: "Submit a sample" },
-  mySamples: { vi: "Mẫu của tôi", en: "My samples" },
+  mySamples: { vi: "Mẫu của phòng", en: "Lab samples" },
   allSubmissions: { vi: "Mọi mẫu đã nộp", en: "All submissions" },
-  onlyMine: { vi: "Chỉ mẫu của tôi", en: "Only mine" },
+  onlyMine: { vi: "Chỉ mẫu của phòng tôi", en: "Only my lab's" },
   submissionsShown: { vi: "Danh sách", en: "List" },
   submitIntro: {
-    vi: "Nộp một chuỗi dengue: một genome (từ 5.000 vị trí A, C, G, T), hoặc chỉ gen E (từ 1.000 nucleotide, phủ ít nhất 90% gen E), như cây của Nextstrain. Mẫu được kiểm tra chất lượng rồi gắn tạm lên cây trong vài giây: genome lên cây genome và cây gen E, chuỗi gen E lên cây gen E. Khi đã công bố, mẫu được đưa vào lần dựng lại cây sau đó (cây được xét dựng lại mỗi ngày); “Mẫu của tôi” cho biết mẫu hợp những cây nào, đã vào cây chưa, và lý do nếu workflow bỏ nó.",
-    en: "Submit one dengue sequence: a genome (at least 5,000 A, C, G or T), or only the E gene (at least 1,000 nucleotides, covering at least 90% of the E gene), as the Nextstrain trees take. It is quality-checked and attached to the trees provisionally within seconds: a genome to the genome tree and the E gene tree, an E gene sequence to the E gene tree. Once published, it is put into the following rebuild of the trees (trees are considered for a rebuild every day); “My samples” says which trees it fits, whether it is in them, and why not if the workflow left it out.",
+    vi: "Nộp một chuỗi dengue: một genome (từ 5.000 vị trí A, C, G, T), hoặc chỉ gen E (từ 1.000 nucleotide, phủ ít nhất 90% gen E), như cây của Nextstrain. Mẫu được kiểm tra chất lượng rồi gắn tạm lên cây trong vài giây: genome lên cây genome và cây gen E, chuỗi gen E lên cây gen E. Khi đã công bố, mẫu được đưa vào lần dựng lại cây sau đó (cây được xét dựng lại mỗi ngày); “Mẫu của phòng” cho biết mẫu hợp những cây nào, đã vào cây chưa, và lý do nếu workflow bỏ nó.",
+    en: "Submit one dengue sequence: a genome (at least 5,000 A, C, G or T), or only the E gene (at least 1,000 nucleotides, covering at least 90% of the E gene), as the Nextstrain trees take. It is quality-checked and attached to the trees provisionally within seconds: a genome to the genome tree and the E gene tree, an E gene sequence to the E gene tree. Once published, it is put into the following rebuild of the trees (trees are considered for a rebuild every day); “Lab samples” says which trees it fits, whether it is in them, and why not if the workflow left it out.",
   },
   sampleName: { vi: "Tên mẫu", en: "Sample name" },
   sampleNameHint: {
@@ -592,7 +592,7 @@ const MESSAGES = {
     vi: "Chuỗi này giống hệt chuỗi của {count} mẫu đã có:",
     en: "This exact sequence is already in {count} sample(s):",
   },
-  identicalMine: { vi: "mẫu bạn đã nộp, mã {id}", en: "a sample you submitted, {id}" },
+  identicalMine: { vi: "mẫu phòng bạn đã nộp, mã {id}", en: "a sample your lab submitted, {id}" },
   identicalGenbank: { vi: "bản ghi GenBank {accession}", en: "GenBank record {accession}" },
   identicalOther: { vi: "mẫu một phòng xét nghiệm khác đã nộp", en: "submitted by another laboratory" },
   identicalMore: { vi: "và {count} mẫu khác.", en: "and {count} more." },
@@ -625,7 +625,7 @@ const MESSAGES = {
     vi: "Đã nộp {submitted} mẫu, {refused} dòng chưa nộp được.",
     en: "{submitted} sample(s) submitted, {refused} row(s) not submitted.",
   },
-  batchSeeMine: { vi: "Xem các mẫu đã nộp ở “Mẫu của tôi”", en: "See the submitted samples in “My samples”" },
+  batchSeeMine: { vi: "Xem các mẫu đã nộp ở “Mẫu của phòng”", en: "See the submitted samples in “Lab samples”" },
   batchStatus_submitted: { vi: "đã nộp", en: "submitted" },
   batchStatus_invalid: { vi: "chưa nộp được", en: "not submitted" },
   batchStatus_identical: {
@@ -681,6 +681,10 @@ const MESSAGES = {
     vi: "Bạn đang có nhiều mẫu chờ kiểm tra. Chờ chúng xong rồi nộp tiếp.",
     en: "Many of your samples are still being checked. Wait for them to finish, then submit again.",
   },
+  submitNoLab: {
+    vi: "Tài khoản của bạn không thuộc phòng xét nghiệm nào, nên chưa nộp được mẫu. Nhờ quản trị viên chọn phòng cho tài khoản.",
+    en: "Your account belongs to no laboratory, so it cannot submit samples yet. Ask an administrator to choose its lab.",
+  },
   submitTooManyToday: {
     vi: "Tài khoản này đã nộp hết số mẫu được nhận trong 24 giờ. Nộp tiếp vào ngày mai.",
     en: "This account has submitted as many samples as are taken in 24 hours. Submit again tomorrow.",
@@ -732,7 +736,15 @@ const MESSAGES = {
     en: "This province did not exist on the collection date.",
   },
   problem_OTHER: { vi: "Giá trị không hợp lệ.", en: "The value is not valid." },
-  mySamplesIntro: { vi: "Các mẫu bạn đã nộp, mới nhất ở trên.", en: "The samples you have submitted, newest first." },
+  mySamplesIntro: {
+    vi: "Mẫu do {lab} nộp, mới nhất ở trên. Mọi người của phòng đều thấy, sửa và công bố được chúng.",
+    en: "Samples sent by {lab}, newest first. Everyone of the lab sees, corrects and publishes them.",
+  },
+  mySamplesNoLab: {
+    vi: "Tài khoản của bạn không thuộc phòng xét nghiệm nào, nên không có mẫu nào của phòng.",
+    en: "Your account belongs to no laboratory, so there are no lab samples.",
+  },
+  labColumn: { vi: "Phòng", en: "Lab" },
   allSubmissionsIntro: {
     vi: "Mẫu của mọi người nộp, mới nhất ở trên.",
     en: "Samples from every submitter, newest first.",
@@ -822,7 +834,7 @@ const MESSAGES = {
     en: "Not saved yet. Fix the marked fields and save again.",
   },
   savingChanges: { vi: "Đang lưu…", en: "Saving…" },
-  backToMySamples: { vi: "Quay lại mẫu của tôi", en: "Back to my samples" },
+  backToMySamples: { vi: "Quay lại mẫu của phòng", en: "Back to the lab samples" },
   correctedNotice: {
     vi: "Đã lưu thay đổi của mẫu {name}. Mẫu đang là tip chính thức của một cây thì tên và tỉnh trên cây đổi sau ít giây, còn vị trí theo thời gian đổi khi cây được dựng lại.",
     en: "The changes to sample {name} are saved. Where the sample is an official tip of a tree, its name and province there change within seconds, and its place in time changes when the tree is rebuilt.",
@@ -837,7 +849,7 @@ const MESSAGES = {
     en: "Only a sample that has been accepted can be corrected.",
   },
   editNotFound: {
-    vi: "Không có mẫu này trong các mẫu bạn đã nộp.",
+    vi: "Không có mẫu này trong các mẫu phòng bạn đã nộp.",
     en: "This sample is not among the ones you have submitted.",
   },
   editForbidden: {
@@ -885,8 +897,8 @@ const MESSAGES = {
   visibility_private: { vi: "Chỉ tôi và quản trị viên", en: "Only me and administrators" },
   visibility_public: { vi: "Công bố ngay khi đạt kiểm tra", en: "Publish once it passes the check" },
   visibilityHint: {
-    vi: "Mẫu chưa công bố vẫn được kiểm tra và gắn tạm lên cây, nhưng chỉ bạn và quản trị viên thấy nó, và nó chưa vào cây chính thức. Bấm “Công bố” ở “Mẫu của tôi” khi sẵn sàng; đã công bố thì không rút lại được.",
-    en: "An unpublished sample is still checked and placed on the tree, but only you and administrators can see it, and it does not enter the official tree. Press “Publish” in “My samples” when ready; publishing cannot be undone.",
+    vi: "Mẫu chưa công bố vẫn được kiểm tra và gắn tạm lên cây, nhưng chỉ phòng của bạn và quản trị viên thấy nó, và nó chưa vào cây chính thức. Bấm “Công bố” ở “Mẫu của phòng” khi sẵn sàng; đã công bố thì không rút lại được.",
+    en: "An unpublished sample is still checked and placed on the tree, but only your lab and administrators can see it, and it does not enter the official tree. Press “Publish” in “Lab samples” when ready; publishing cannot be undone.",
   },
   visibilityHintBatch: {
     vi: "Lựa chọn này áp cho mọi mẫu của lô.",
@@ -976,6 +988,38 @@ const MESSAGES = {
     en: "The new password must differ from the one in use.",
   },
   accountProblem_OTHER: { vi: "Giá trị này không được nhận.", en: "This value was not accepted." },
+  accountProblem_LAB_REQUIRED: { vi: "Chọn phòng cho người nộp mẫu.", en: "Choose the lab of a submitter." },
+  accountProblem_UNKNOWN_LAB: { vi: "Không còn phòng này.", en: "This lab no longer exists." },
+  accountProblem_INVALID_LAB_NAME: {
+    vi: "Tên phòng phải có từ 1 tới 100 ký tự trên một dòng.",
+    en: "The lab name must be 1 to 100 characters on one line.",
+  },
+  labsHeading: { vi: "Phòng xét nghiệm", en: "Laboratories" },
+  labsIntro: {
+    vi: "Mẫu thuộc về phòng, không thuộc về tài khoản: mọi người của một phòng thấy, sửa và công bố được mẫu của phòng. Tên phòng hiện công khai ở cột “Phòng nộp mẫu” của cây.",
+    en: "Samples belong to a lab, not to an account: everyone of a lab sees, corrects and publishes its samples. The lab name is public in the “Submitting lab” column of the trees.",
+  },
+  labMembers: { vi: "Tài khoản", en: "Accounts" },
+  labSamples: { vi: "Mẫu", en: "Samples" },
+  renameLab: { vi: "Đổi tên", en: "Rename" },
+  newLabNameFor: { vi: "Tên mới cho {name}", en: "New name for {name}" },
+  saveLabName: { vi: "Lưu tên", en: "Save the name" },
+  addLab: { vi: "Thêm phòng", en: "Add a lab" },
+  labName: { vi: "Tên phòng", en: "Lab name" },
+  labCreatedNotice: { vi: "Đã thêm phòng {name}.", en: "Lab {name} added." },
+  labRenamedNotice: {
+    vi: "Đã đổi tên thành {name}; các cây có mẫu của phòng sẽ được publish lại.",
+    en: "Renamed to {name}; the trees holding samples of the lab will be published again.",
+  },
+  accountLab: { vi: "Phòng", en: "Lab" },
+  labFor: { vi: "Phòng của {email}", en: "Lab of {email}" },
+  noLab: { vi: "Không thuộc phòng nào", en: "No lab" },
+  chooseLab: { vi: "Chọn phòng…", en: "Choose a lab…" },
+  labChangedNotice: {
+    vi: "Đã chuyển {email} sang phòng khác; mẫu đã nộp ở lại phòng cũ.",
+    en: "{email} moved to another lab; the samples already sent stay with the old lab.",
+  },
+  labsFailed: { vi: "Không tải được danh sách phòng.", en: "Could not load the labs." },
   adminUsers: { vi: "Tài khoản", en: "Accounts" },
   usersIntro: {
     vi: "Tài khoản của các phòng xét nghiệm và của quản trị viên. Hệ thống không gửi thư: mật khẩu ban đầu và mật khẩu đặt lại do bạn chuyển cho người dùng.",
@@ -1020,6 +1064,8 @@ const MESSAGES = {
     en: "A new password is set for {email}; every login of that account has ended.",
   },
   adminError_EMAIL_TAKEN: { vi: "Email này đã có tài khoản.", en: "There is already an account for this email." },
+  adminError_LAB_TAKEN: { vi: "Đã có phòng mang tên này.", en: "There is already a lab with this name." },
+  adminError_LAB_NOT_FOUND: { vi: "Không còn phòng này.", en: "This lab no longer exists." },
   adminError_LAST_ADMIN: {
     vi: "Không khoá được: đây là admin cuối cùng còn đăng nhập được.",
     en: "Not locked: this is the last administrator still able to log in.",

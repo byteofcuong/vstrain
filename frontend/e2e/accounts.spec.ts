@@ -1,6 +1,14 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { createAccount, removeAccount, temporaryEmail, temporaryPassword, type Account } from "./accounts.mjs";
+import {
+  createAccount,
+  removeAccount,
+  removeLab,
+  temporaryEmail,
+  temporaryLab,
+  temporaryPassword,
+  type Account,
+} from "./accounts.mjs";
 
 /**
  * Quản lý tài khoản trên stack thật: admin tạo một tài khoản trên giao diện, người mới đăng nhập và tự đổi mật khẩu,
@@ -14,6 +22,9 @@ const NAME = "Phòng xét nghiệm thử";
 const INITIAL = temporaryPassword("mật khẩu ban đầu");
 const OWN = temporaryPassword("mật khẩu tự đặt");
 const RESET = temporaryPassword("mật khẩu đặt lại");
+// Phòng của tài khoản mới (Phase 58): thêm trên trang, rồi đổi tên.
+const LAB = temporaryLab();
+const RENAMED = temporaryLab();
 let admin: Account;
 
 test.beforeAll(() => {
@@ -23,6 +34,8 @@ test.beforeAll(() => {
 test.afterAll(() => {
   removeAccount(EMAIL);
   removeAccount(admin.email);
+  removeLab(LAB);
+  removeLab(RENAMED);
 });
 
 const masthead = (page: Page) => page.locator(".masthead");
@@ -80,8 +93,16 @@ test("an administrator creates an account on the accounts page", async ({ page }
   await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Mật khẩu ban đầu")).toHaveAttribute("aria-invalid", "true");
 
+  // Người nộp phải có phòng (Phase 58): thêm một phòng trên trang rồi chọn nó.
+  await expect(page.getByLabel("Phòng", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel("Tên phòng").fill(LAB);
+  await page.getByRole("button", { name: "Thêm phòng" }).click();
+  await expect(page.getByRole("status")).toContainText(`Đã thêm phòng ${LAB}.`);
+  await expect(page.locator(".records--labs").getByRole("row", { name: new RegExp(LAB) })).toContainText("0");
+
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Tên hiển thị").fill(NAME);
+  await page.getByLabel("Phòng", { exact: true }).selectOption({ label: LAB });
   await page.getByLabel("Mật khẩu ban đầu").fill(INITIAL);
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
 
@@ -90,12 +111,24 @@ test("an administrator creates an account on the accounts page", async ({ page }
   await expect(row).toContainText(NAME);
   await expect(row).toContainText("Người nộp mẫu");
   await expect(row).toContainText("Đang dùng");
+  await expect(row.getByLabel(`Phòng của ${EMAIL}`)).toHaveValue(/\d+/);
+  await expect(row.getByLabel(`Phòng của ${EMAIL}`).locator("option:checked")).toHaveText(LAB);
+
+  // Đổi tên phòng: tài khoản vẫn ở phòng đó, với tên mới.
+  const labRow = page.locator(".records--labs").getByRole("row", { name: new RegExp(LAB) });
+  await labRow.getByRole("button", { name: "Đổi tên" }).click();
+  await page.getByLabel(`Tên mới cho ${LAB}`).fill(RENAMED);
+  await page.getByRole("button", { name: "Lưu tên" }).click();
+  await expect(page.getByRole("status")).toContainText(`Đã đổi tên thành ${RENAMED}`);
+  await expect(page.locator(".records--labs").getByRole("row", { name: new RegExp(RENAMED) })).toContainText("1");
+  await expect(row.getByLabel(`Phòng của ${EMAIL}`).locator("option:checked")).toHaveText(RENAMED);
   // Form đã được xoá: mật khẩu vừa gõ không nằm lại trên trang.
   await expect(page.getByLabel("Mật khẩu ban đầu")).toHaveValue("");
 
   // Cùng email lần nữa: bị từ chối với lời nói rõ lý do.
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Tên hiển thị").fill("Người khác");
+  await page.getByLabel("Phòng", { exact: true }).selectOption({ label: RENAMED });
   await page.getByLabel("Mật khẩu ban đầu").fill(INITIAL);
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
   await expect(page.getByRole("alert")).toContainText("Email này đã có tài khoản.");

@@ -1320,7 +1320,7 @@ def test_the_provisional_tips_come_in_pages_like_every_list(session, client, lab
 def test_after_a_build_the_newest_samples_are_placed_first_up_to_the_limit_of_the_build(
     session, client, lab, data_dir, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(settings, "max_placements_per_build", 2)
+    monkeypatch.setattr(settings, "max_placements_per_lab", 2)
     dataset = make_dataset(session)
     build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
     samples = [submitted(session, client) for _ in range(3)]
@@ -1337,7 +1337,7 @@ def test_after_a_build_the_newest_samples_are_placed_first_up_to_the_limit_of_th
 def test_the_limit_of_a_build_counts_the_provisional_tips_it_already_has_but_not_hidden_ones(
     session, client, lab, data_dir, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(settings, "max_placements_per_build", 2)
+    monkeypatch.setattr(settings, "max_placements_per_lab", 2)
     dataset = make_dataset(session)
     build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
     shown, hidden = submitted(session, client), submitted(session, client)
@@ -1361,7 +1361,7 @@ def test_the_limit_of_a_build_does_not_count_a_sample_that_is_already_a_tip_of_i
     session, client, lab, data_dir, tmp_path, monkeypatch
 ):
     # Trần đếm đúng những tip tạm mà API trả về; API bỏ mẫu đã nằm trong build, dù nó còn một chỗ gắn trên build đó.
-    monkeypatch.setattr(settings, "max_placements_per_build", 1)
+    monkeypatch.setattr(settings, "max_placements_per_lab", 1)
     dataset = make_dataset(session)
     build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
     member = submitted(session, client)
@@ -1383,7 +1383,7 @@ def test_the_limit_of_a_build_does_not_count_a_sample_that_is_already_a_tip_of_i
 def test_a_new_sample_is_not_placed_on_a_build_that_already_holds_its_limit(
     session, client, lab, data_dir, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(settings, "max_placements_per_build", 1)
+    monkeypatch.setattr(settings, "max_placements_per_lab", 1)
     dataset = make_dataset(session)
     build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
     earlier = submitted(session, client)
@@ -2356,7 +2356,7 @@ def test_publishing_makes_the_provisional_tip_public_at_once_and_is_logged(sessi
     assert response.status_code == 204
     assert placement_ids(client) == {sample.internal_id: True}
     assert client.get(f"/api/submissions/{sample.internal_id}").json()["publishedAt"] is not None
-    assert published_logged(session) == [(lab.id, f"sample:{sample.internal_id}", {"by": "submitter"})]
+    assert published_logged(session) == [(lab.id, f"sample:{sample.internal_id}", {"by": "lab"})]
 
 
 def test_only_the_lab_that_submitted_a_sample_or_an_admin_can_publish_it(session, client, lab):

@@ -11,7 +11,7 @@ import {
   mergeResults,
   onlyRows,
 } from "../submit/batch";
-import { MAX_FASTA_BYTES, identicalSampleNote, limitMessage } from "../submit/form";
+import { MAX_FASTA_BYTES, identicalSampleNote, isLimit, limitMessage } from "../submit/form";
 import { VisibilityChoice, type Visibility } from "./VisibilityChoice";
 import { Link } from "./Link";
 
@@ -87,7 +87,7 @@ export function BatchSubmit() {
           if (field && !fromServer[field]) fromServer[field] = batchProblemMessage(detail.code);
         }
         fail(fromServer, "fixProblems");
-      } else if (error instanceof ApiError && error.status === 429) {
+      } else if (error instanceof ApiError && isLimit(error.status, error.code)) {
         fail({}, limitMessage(error.code));
       } else if (error instanceof ApiError && error.status === 413) {
         fail({ fasta: "problem_FASTA_TOO_LARGE" }, "fixProblems");

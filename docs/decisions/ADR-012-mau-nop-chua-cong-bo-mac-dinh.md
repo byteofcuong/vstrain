@@ -20,7 +20,7 @@ Tới Phase 37, mẫu nộp đạt kiểm tra là công khai ngay: ai mở cây 
 
 ## Consequences
 - Mẫu chưa công bố không bao giờ vào build. Thêm cột không đổi tập mẫu được chọn của dữ liệu có sẵn: hash đầu vào của 12 dataset với điều kiện mới và cũ y hệt nhau trên cùng dữ liệu.
-- Mẫu chưa công bố vẫn chiếm chỗ trong trần mẫu tạm của một build (`max_placements_per_build`, 2.000). Một phòng khác chỉ biết được khi build đã đầy, và khi đó chỉ biết là có ít nhất từng ấy mẫu tạm, không biết của ai.
+- Mẫu chưa công bố vẫn chiếm chỗ trong trần mẫu tạm của một build (`max_placements_per_build`, 2.000). Một phòng khác chỉ biết được khi build đã đầy, và khi đó chỉ biết là có ít nhất từng ấy mẫu tạm, không biết của ai. (Phase 58 sửa: trần tính theo phòng, `max_placements_per_lab`; mẫu của phòng khác không chiếm chỗ của phòng này. Người được thấy mẫu chưa công bố là mọi người của phòng đã nộp: `specs/SPEC-quyen-lab.md`.)
 - Hai phòng nộp cùng một chuỗi khi mẫu của phòng trước chưa công bố thì phòng sau không được hỏi lại (như trước với mẫu chưa kiểm tra xong): nói rằng chuỗi giống hệt là để lộ mẫu đó.
 - Lùi migration `0016` bị từ chối khi còn mẫu chưa công bố: schema cũ sẽ làm chúng công khai.
 - Ảnh hưởng tới ADR-009: mẫu "đạt kiểm tra mà chưa gắn được vẫn công khai" nay chỉ đúng với mẫu đã công bố.

@@ -150,7 +150,12 @@ export function MySamplesPage() {
     <main className="page page--wide">
       <h1>{t(everyone ? "allSubmissions" : "mySamples")}</h1>
       <p>
-        {t(everyone ? "allSubmissionsIntro" : "mySamplesIntro")} <Link to="/submit">{t("submitSample")}</Link>
+        {everyone
+          ? t("allSubmissionsIntro")
+          : user.labName
+            ? t("mySamplesIntro", { lab: user.labName })
+            : t("mySamplesNoLab")}{" "}
+        <Link to="/submit">{t("submitSample")}</Link>
       </p>
       {admin && (
         <Choice<Scope>
@@ -207,7 +212,9 @@ export function MySamplesPage() {
               <th scope="col">{t("serotype")}</th>
               <th scope="col">{t("stageLabel")}</th>
               <th scope="col">{t("submittedAt")}</th>
-              {everyone && <th scope="col">{t("submitter")}</th>}
+              {/* Mẫu thuộc về phòng (Phase 58): người của phòng cần biết ai đã nộp từng mẫu. */}
+              <th scope="col">{t("submitter")}</th>
+              {everyone && <th scope="col">{t("labColumn")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -282,7 +289,8 @@ export function MySamplesPage() {
                   )}
                 </td>
                 <td>{when(item.submittedAt, lang)}</td>
-                {everyone && <td>{item.submitterName}</td>}
+                <td>{item.submitterName}</td>
+                {everyone && <td>{item.labName}</td>}
               </tr>
             ))}
           </tbody>

@@ -501,7 +501,7 @@ def test_accounts_keep_their_count_under_a_new_name_and_get_a_table_of_known_bro
             connection.execute(
                 text(
                     "INSERT INTO app_user (email, display_name, password_hash, role, failed_logins, last_failed_at) "
-                    "VALUES ('lab@example.org', 'x', 'h', 'submitter', 2, '2026-11-06T09:00:00Z')"
+                    "VALUES ('lab@example.org', 'x', 'h', 'admin', 2, '2026-11-06T09:00:00Z')"
                 )
             )
 
@@ -513,6 +513,97 @@ def test_accounts_keep_their_count_under_a_new_name_and_get_a_table_of_known_bro
 
         schema.upgrade(url)
         assert "trusted_device" in table_names(url)
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
+def test_every_submitter_becomes_a_lab_and_owns_the_samples_they_sent():
+    # Phase 58 (L1): mỗi người nộp, và mỗi admin đã từng nộp, thành một phòng tên "Phòng <id>"; mẫu nộp thuộc phòng của
+    # người nộp; mẫu GenBank không đổi; downgrade bỏ phòng, quyền về lại theo người.
+    name = f"{TEST_DATABASE}_labs"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    try:
+        schema.upgrade(url, "0022")
+        with engine.begin() as connection:
+
+            def user(email: str, role: str) -> int:
+                return connection.execute(
+                    text(
+                        "INSERT INTO app_user (email, display_name, password_hash, role) "
+                        "VALUES (:e, 'Nguyễn Văn A', 'h', :r) RETURNING id"
+                    ),
+                    {"e": email, "r": role},
+                ).scalar_one()
+
+            def sample(source: str, status: str, published: bool) -> int:
+                return connection.execute(
+                    text(
+                        "INSERT INTO sample (display_name, pathogen, source, status, geo_status, published_at) "
+                        "VALUES ('x', 'dengue', :s, :st, 'missing', CASE WHEN :p THEN now() END) RETURNING id"
+                    ),
+                    {"s": source, "st": status, "p": published},
+                ).scalar_one()
+
+            sender, quiet, admin_sender, admin = (
+                user("sender@example.org", "submitter"),
+                user("quiet@example.org", "submitter"),
+                user("admin-sender@example.org", "admin"),
+                user("admin@example.org", "admin"),
+            )
+            sent = {
+                sample("submission", "accepted", False): sender,
+                sample("submission", "hidden", True): sender,
+                sample("submission", "accepted", True): admin_sender,
+            }
+            genbank = sample("genbank", "accepted", True)
+            for sample_id, submitter in sent.items():
+                connection.execute(
+                    text("INSERT INTO submission (sample_id, submitter_id) VALUES (:s, :u)"),
+                    {"s": sample_id, "u": submitter},
+                )
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            labs = dict(
+                connection.execute(text("SELECT u.id, l.name FROM app_user u LEFT JOIN lab l ON l.id = u.lab_id")).all()
+            )
+            # Tên phòng đi vào bản publish công khai: không lấy tên hay email của người dùng.
+            assert labs == {
+                sender: f"Phòng {sender}",
+                quiet: f"Phòng {quiet}",
+                admin_sender: f"Phòng {admin_sender}",
+                admin: None,
+            }
+            owners = dict(
+                connection.execute(
+                    text("SELECT s.sample_id, u.id FROM submission s JOIN app_user u ON u.lab_id = s.lab_id")
+                ).all()
+            )
+            assert owners == sent
+            assert (
+                connection.execute(
+                    text("SELECT count(*) FROM submission WHERE sample_id = :g"), {"g": genbank}
+                ).scalar_one()
+                == 0
+            )
+            keys = connection.execute(text("SELECT name_key FROM lab ORDER BY id")).scalars().all()
+            assert keys == [f"phòng {sender}", f"phòng {quiet}", f"phòng {admin_sender}"]
+            with pytest.raises(IntegrityError, match="lab_required"):
+                with connection.begin_nested():
+                    connection.execute(text("UPDATE app_user SET lab_id = NULL WHERE id = :u"), {"u": quiet})
+            with pytest.raises(IntegrityError):
+                with connection.begin_nested():
+                    connection.execute(text("UPDATE submission SET lab_id = NULL"))
+
+        schema.downgrade(url, "0022")
+        assert "lab" not in table_names(url)
+        with engine.begin() as connection:
+            assert dict(connection.execute(text("SELECT sample_id, submitter_id FROM submission")).all()) == sent
+
+        schema.upgrade(url)
+        assert "lab" in table_names(url)
     finally:
         engine.dispose()
         drop_database(name)

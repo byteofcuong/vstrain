@@ -27,11 +27,13 @@ from app.models import (
     SamplePlacement,
     SampleSequence,
     SampleStatus,
+    Submission,
 )
 from app.pathogens import Lineage, get_lineage
 from app.pathogens.lineage import GENOME, GeneReference
 from app.pathogens.registry import PATHOGENS
 from app.submissions.kinds import fits
+from app.submissions.ownership import samples_of
 
 _TIMEOUT_SECONDS = 600
 
@@ -235,10 +237,11 @@ def placeable_genes(lineage: Lineage) -> list[str]:
     return [GENOME, *sorted(lineage.genes)]
 
 
-def provisional_count(session: Any, build: Build) -> int:
-    """Số mẫu tạm đang có trên `build`: mẫu đã nhận, có chỗ gắn trên build, chưa là tip chính thức của nó.
+def provisional_count(session: Any, build: Build, lab_id: int) -> int:
+    """Số mẫu tạm của phòng `lab_id` đang có trên `build`: mẫu đã nhận, có chỗ gắn trên build, chưa là tip chính thức.
 
-    Đúng những mẫu mà `GET .../placements` trả về; trần `max_placements_per_build` đếm theo số này.
+    Đúng những mẫu của phòng mà `GET .../placements?scope=mine` trả về; trần `max_placements_per_lab` đếm theo số này
+    (Phase 58, A3): mẫu của phòng khác, kể cả mẫu chưa công bố mà phòng này không thấy, không chiếm chỗ của phòng này.
     """
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
     return session.scalar(
@@ -249,13 +252,14 @@ def provisional_count(session: Any, build: Build) -> int:
             SamplePlacement.build_id == build.id,
             Sample.status == SampleStatus.ACCEPTED.value,
             Sample.id.not_in(in_build),
+            Sample.id.in_(samples_of(lab_id)),
         )
     )
 
 
 @dataclass(frozen=True)
 class PlacedOn:
-    """Kết quả gắn một mẫu vừa nộp: dataset đã gắn được, và dataset mà build hiện hành đã đủ trần mẫu tạm."""
+    """Kết quả gắn một mẫu vừa nộp: dataset đã gắn được, và dataset mà phòng của mẫu đã đủ trần mẫu tạm."""
 
     placed: list[str]
     full: list[str]
@@ -265,9 +269,9 @@ def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
     """Đặt một mẫu đã qua kiểm tra lên mọi dataset của lineage của nó mà mẫu hợp (`kinds.fits`).
 
     Genome lên cây genome và cây gen E (nếu phủ đủ gen E); chuỗi chỉ có gen E chỉ lên cây gen E (Phase 54). Dataset mà
-    build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Build đã đủ trần mẫu tạm cũng bỏ qua: gắn
-    thêm thì phải bỏ chỗ của một mẫu khác. Một dataset làm lần gắn hỏng không chặn các dataset sau nó;
-    `PlacementFailed` được ném khi đã thử hết.
+    build hiện hành đã có mẫu thì bỏ qua: ở đó mẫu là một tip chính thức. Build mà phòng của mẫu đã đủ trần mẫu tạm
+    cũng bỏ qua: gắn thêm thì phải bỏ chỗ của một mẫu khác của phòng. Một dataset làm lần gắn hỏng không chặn các
+    dataset sau nó; `PlacementFailed` được ném khi đã thử hết.
     """
     session = context.session
     found = session.execute(
@@ -285,6 +289,7 @@ def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
     lineage = get_lineage(found.pathogen, found.lineage)
     pathogen = PATHOGENS[found.pathogen]
     (sample,) = raw_sequences(session, [sample_id])
+    lab_id = session.scalar(select(Submission.lab_id).where(Submission.sample_id == sample_id))
 
     placed: list[str] = []
     full: list[str] = []
@@ -296,7 +301,7 @@ def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
             continue
         if session.get(BuildSample, (build.id, sample_id)) is not None:
             continue
-        if provisional_count(session, build) >= settings.max_placements_per_build:
+        if lab_id is not None and provisional_count(session, build, lab_id) >= settings.max_placements_per_lab:
             full.append(slug)
             continue
         attempted += 1
@@ -326,8 +331,9 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     Một mẫu làm lần gắn hỏng không chặn các mẫu sau nó: job này không tự chạy lại, nên dừng ở mẫu đó thì những mẫu
     đứng sau không bao giờ thành mẫu tạm. `PlacementFailed` được ném khi đã thử hết, để job vẫn được ghi là hỏng.
 
-    Build nhận nhiều nhất `max_placements_per_build` mẫu tạm; mẫu mới nhất được gắn trước (giám sát cần mẫu mới), mẫu
-    vượt trần không được gắn (`skipped`) và vẫn vào lần dựng kế tiếp như thường.
+    Mỗi phòng có nhiều nhất `max_placements_per_lab` mẫu tạm trên build (Phase 58); mẫu mới nhất của mỗi phòng được
+    gắn trước (giám sát cần mẫu mới), mẫu vượt trần của phòng không được gắn (`skipped`) và vẫn vào lần dựng kế tiếp
+    như thường.
     """
     context.check_params("dataset")
     session = context.session
@@ -346,9 +352,10 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
     already = select(SamplePlacement.sample_id).where(SamplePlacement.build_id == build.id)
     candidates = session.execute(
-        select(Sample.id, Sample.meta, SampleSequence.acgt_count)
+        select(Sample.id, Sample.meta, SampleSequence.acgt_count, Submission.lab_id)
         .join(SampleAlignment, SampleAlignment.sample_id == Sample.id)
         .join(SampleSequence, SampleSequence.sample_id == Sample.id)
+        .join(Submission, Submission.sample_id == Sample.id)
         .where(
             Sample.source == "submission",
             Sample.pathogen == dataset.pathogen,
@@ -362,12 +369,20 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     ).all()
     # Chuỗi chỉ có gen E không lên cây genome; genome thiếu gen E không lên cây gen E (`kinds.fits`).
     waiting = [
-        sample_id
-        for sample_id, meta, acgt_count in candidates
+        (sample_id, lab_id)
+        for sample_id, meta, acgt_count, lab_id in candidates
         if fits(pathogen, dataset, lineage=lineage.key, acgt_count=acgt_count, meta=meta)
     ]
-    room = max(0, settings.max_placements_per_build - provisional_count(session, build))
-    trying = waiting[:room]
+    # Chỗ còn lại của từng phòng; mẫu mới nhất của mỗi phòng lấy chỗ trước.
+    room = {
+        lab_id: max(0, settings.max_placements_per_lab - provisional_count(session, build, lab_id))
+        for lab_id in {lab_id for _, lab_id in waiting}
+    }
+    trying = []
+    for sample_id, lab_id in waiting:
+        if room[lab_id] > 0:
+            room[lab_id] -= 1
+            trying.append(sample_id)
 
     placed = 0
     failures: list[str] = []

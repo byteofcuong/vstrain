@@ -7,12 +7,12 @@ from fastapi import APIRouter, Cookie, Depends, Path, Response
 from pydantic import Field
 from sqlalchemy import select
 
-from app.accounts import passwords, service
+from app.accounts import labs, passwords, service
 from app.apimodel import ApiModel
 from app.config import settings
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
-from app.models import AppUser, UserRole
+from app.models import AppUser, Lab, UserRole
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -31,6 +31,12 @@ class UserOut(ApiModel):
     email: str
     display_name: str
     role: str
+    lab_name: str | None = None  # phòng của tài khoản (Phase 58); admin có thể không có
+
+
+def _user_out(session: SessionDep, user: AppUser) -> UserOut:
+    name = labs.lab_names(session, {user.lab_id}).get(user.lab_id) if user.lab_id is not None else None
+    return UserOut.model_validate(user).model_copy(update={"lab_name": name})
 
 
 class Me(ApiModel):
@@ -63,6 +69,8 @@ class AccountOut(ApiModel):
     created_at: dt.datetime
     # Lúc hết thời gian phải chờ vì nhập sai mật khẩu từ trình duyệt lạ (Phase 57); `null` khi không phải chờ.
     wait_until: dt.datetime | None = None
+    lab_id: int | None = None
+    lab_name: str | None = None
 
 
 class AccountList(ApiModel):
@@ -76,6 +84,27 @@ class AccountIn(ApiModel):
     display_name: str = Field(max_length=1000)
     role: str = Field(max_length=100)
     password: str = Field(max_length=passwords.RAW_LIMIT)
+    # Phòng của tài khoản (Phase 58): bắt buộc với người nộp, không bắt buộc với admin.
+    lab_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+
+
+class LabIn(ApiModel):
+    name: str = Field(max_length=1000)
+
+
+class LabChoice(ApiModel):
+    lab_id: int | None = Field(ge=1, le=2**63 - 1)
+
+
+class LabOut(ApiModel):
+    id: int
+    name: str
+    members: int = 0
+    samples: int = 0
+
+
+class LabList(ApiModel):
+    items: list[LabOut]
 
 
 class NewPassword(ApiModel):
@@ -153,7 +182,7 @@ def login(body: Credentials, response: Response, session: SessionDep, device: De
         secure=settings.cookie_secure,
         path=DEVICE_PATH,
     )
-    return Me(user=UserOut.model_validate(user))
+    return Me(user=_user_out(session, user))
 
 
 @router.post("/logout", status_code=204)
@@ -165,8 +194,8 @@ def logout(response: Response, session: SessionDep, token: SessionToken = None) 
 
 
 @router.get("/me")
-def me(user: CurrentUser) -> Me:
-    return Me(user=UserOut.model_validate(user))
+def me(user: CurrentUser, session: SessionDep) -> Me:
+    return Me(user=_user_out(session, user))
 
 
 @router.get("/session")
@@ -178,7 +207,7 @@ def who_is_here(session: SessionDep, token: SessionToken = None) -> WhoIsHere:
     tra quyền; mỗi endpoint cần đăng nhập vẫn tự kiểm tra.
     """
     user = _session_user(session, token)
-    return WhoIsHere(user=UserOut.model_validate(user) if user else None)
+    return WhoIsHere(user=_user_out(session, user) if user else None)
 
 
 def _problem(field: str, code: str, message: str) -> ApiError:
@@ -232,12 +261,18 @@ def change_password(
 def list_users(_admin: AdminUser, session: SessionDep) -> AccountList:
     now = _now()
 
+    users = list(session.scalars(select(AppUser).order_by(AppUser.email)))
+    names = labs.lab_names(session, {user.lab_id for user in users})
+
     def out(user: AppUser) -> AccountOut:
         waiting = user.locked_until if user.locked_until is not None and user.locked_until > now else None
-        return AccountOut.model_validate(user).model_copy(update={"wait_until": waiting})
+        return _account_out(user, names).model_copy(update={"wait_until": waiting})
 
-    users = session.scalars(select(AppUser).order_by(AppUser.email))
     return AccountList(items=[out(user) for user in users])
+
+
+def _account_out(user: AppUser, names: dict[int, str]) -> AccountOut:
+    return AccountOut.model_validate(user).model_copy(update={"lab_name": names.get(user.lab_id)})
 
 
 @admin_router.post("/users", status_code=201)
@@ -246,6 +281,10 @@ def create_user(body: AccountIn, admin: AdminUser, session: SessionDep) -> Accou
     problems = service.account_problems(
         email=body.email, display_name=body.display_name, role=body.role, password=body.password
     )
+    if body.lab_id is None and body.role == UserRole.SUBMITTER.value:
+        problems.append(("labId", "LAB_REQUIRED"))
+    elif body.lab_id is not None and session.get(Lab, body.lab_id) is None:
+        problems.append(("labId", "UNKNOWN_LAB"))
     if problems:
         details = [{"field": field, "code": code, "message": "Not acceptable"} for field, code in problems]
         raise ApiError(422, "VALIDATION_ERROR", INVALID_PARAMETERS, details)
@@ -257,13 +296,16 @@ def create_user(body: AccountIn, admin: AdminUser, session: SessionDep) -> Accou
             password=body.password,
             role=body.role,
             created_by=admin.id,
+            lab_id=body.lab_id,
         )
+    except labs.LabNotFound:
+        raise _problem("labId", "UNKNOWN_LAB", "No lab with this id") from None
     except service.EmailTaken:
         raise ApiError(409, "EMAIL_TAKEN", "There is already an account for this email") from None
     except passwords.TooBusy:
         raise ApiError(*_BUSY) from None
     session.commit()
-    return AccountOut.model_validate(user)
+    return _account_out(user, labs.lab_names(session, {user.lab_id}))
 
 
 def _set_locked(session: SessionDep, admin: AppUser, user_id: int, *, locked: bool) -> None:
@@ -306,3 +348,59 @@ def reset_password(user_id: UserId, body: NewPassword, admin: AdminUser, session
     except passwords.TooBusy:
         raise ApiError(*_BUSY) from None
     session.commit()
+
+
+# Mã phòng là BIGINT, như mã tài khoản.
+LabId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
+
+@admin_router.post("/users/{user_id}/lab", status_code=204)
+def set_user_lab(user_id: UserId, body: LabChoice, admin: AdminUser, session: SessionDep) -> None:
+    """Chuyển một tài khoản sang phòng khác (Phase 58). Mẫu ở lại phòng cũ; chỉ admin mới được không có phòng."""
+    try:
+        labs.set_user_lab(session, admin, user_id, body.lab_id)
+    except service.UserNotFound:
+        raise ApiError(404, "USER_NOT_FOUND", "No account with this id") from None
+    except labs.LabRequired:
+        raise _problem("labId", "LAB_REQUIRED", "A submitter must belong to a lab") from None
+    except labs.LabNotFound:
+        raise _problem("labId", "UNKNOWN_LAB", "No lab with this id") from None
+    session.commit()
+
+
+@admin_router.get("/labs")
+def list_labs(_admin: AdminUser, session: SessionDep) -> LabList:
+    """Mọi phòng xét nghiệm, kèm số tài khoản và số mẫu đã nộp."""
+    return LabList(items=[LabOut.model_validate(lab, from_attributes=True) for lab in labs.list_labs(session)])
+
+
+def _lab_problem(error: Exception) -> ApiError:
+    if isinstance(error, labs.InvalidLabName):
+        return _problem("name", "INVALID_LAB_NAME", str(error))
+    return ApiError(409, "LAB_TAKEN", "There is already a lab with this name")
+
+
+@admin_router.post("/labs", status_code=201)
+def create_lab(body: LabIn, admin: AdminUser, session: SessionDep) -> LabOut:
+    """Thêm một phòng xét nghiệm. Tên là thông tin công khai: nó đi vào bản publish cùng mẫu của phòng."""
+    try:
+        lab = labs.create_lab(session, admin.id, body.name)
+    except (labs.InvalidLabName, labs.LabTaken) as error:
+        raise _lab_problem(error) from None
+    session.commit()
+    return LabOut(id=lab.id, name=lab.name)
+
+
+@admin_router.post("/labs/{lab_id}/name")
+def rename_lab(lab_id: LabId, body: LabIn, admin: AdminUser, session: SessionDep) -> LabOut:
+    """Đổi tên một phòng; các cây có mẫu của phòng được xếp publish lại để mang tên mới (cây không bị dựng lại)."""
+    try:
+        lab = labs.rename_lab(session, admin, lab_id, body.name)
+    except labs.LabNotFound:
+        raise ApiError(404, "LAB_NOT_FOUND", "No lab with this id") from None
+    except (labs.InvalidLabName, labs.LabTaken) as error:
+        raise _lab_problem(error) from None
+    session.commit()
+    # Cùng số tài khoản và số mẫu như danh sách (review pha 2 của Phase 58, phát hiện 5).
+    (summary,) = [one for one in labs.list_labs(session) if one.id == lab.id]
+    return LabOut.model_validate(summary, from_attributes=True)

@@ -222,3 +222,10 @@ describe("adminErrorMessage for the last administrator", () => {
     expect(adminErrorMessage("LAST_ADMIN")).toBe("adminError_LAST_ADMIN");
   });
 });
+
+describe("adminErrorMessage for laboratories", () => {
+  it("says a lab name is taken or a lab is gone in words of its own", () => {
+    expect(adminErrorMessage("LAB_TAKEN")).toBe("adminError_LAB_TAKEN");
+    expect(adminErrorMessage("LAB_NOT_FOUND")).toBe("adminError_LAB_NOT_FOUND");
+  });
+});

@@ -211,6 +211,7 @@ def test_a_publication_holds_the_tree_the_tips_the_metadata_and_one_file_per_col
         "col.clade.json",
         "col.country.json",
         "col.coverage.json",
+        "col.lab.json",
         "col.major_lineage.json",
         "col.region.json",
         "col.role.json",
@@ -363,6 +364,7 @@ def test_the_manifest_describes_the_dataset_and_every_file_with_its_size_and_has
         "unit",
         "vn_region",
         "role",
+        "lab",
     ]
     by_key = {column["key"]: column for column in manifest["columns"]}
     assert by_key["unit"]["title"] == {"vi": "Tỉnh, thành", "en": "Province"}

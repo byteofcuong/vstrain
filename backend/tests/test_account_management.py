@@ -251,7 +251,7 @@ def test_a_change_is_saved_from_one_request_to_the_next(engine):
             assert log_in(second, password=NEW_PASSWORD).status_code == 200
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 # --- Admin quản lý tài khoản ---
@@ -294,14 +294,22 @@ def test_the_list_of_accounts_says_who_is_locked_and_carries_no_secret(client, s
         (user.id, EMAIL, "Phòng xét nghiệm A", "submitter", True),
     ]
     assert all(
-        set(item) == {"id", "email", "displayName", "role", "isLocked", "createdAt", "waitUntil"} for item in items
+        set(item) == {"id", "email", "displayName", "role", "isLocked", "createdAt", "waitUntil", "labId", "labName"}
+        for item in items
     )
     assert "scrypt$" not in response.text
     assert response.headers["cache-control"] == "no-store"
 
 
 def create(client, **changes):
+    """Tạo tài khoản qua API; người nộp vào phòng "Phòng thử" (Phase 58: người nộp phải có phòng)."""
     body = {"email": "Moi@Example.org ", "displayName": " Viện Pasteur ", "role": "submitter", "password": NEW_PASSWORD}
+    if "labId" not in changes:
+        known = {lab["name"]: lab["id"] for lab in client.get("/api/admin/labs").json()["items"]}
+        made = known.get("Phòng thử")
+        if made is None:
+            made = client.post("/api/admin/labs", json={"name": "Phòng thử"}, headers=BROWSER).json()["id"]
+        body["labId"] = made
     return client.post("/api/admin/users", json=body | changes, headers=BROWSER)
 
 
@@ -510,7 +518,7 @@ def test_wrong_current_passwords_are_remembered_from_one_request_to_the_next(eng
             assert refused == 1
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def test_wrong_current_passwords_sent_at_the_same_moment_are_all_counted(engine, monkeypatch):
@@ -571,7 +579,7 @@ def test_wrong_current_passwords_sent_at_the_same_moment_are_all_counted(engine,
             )
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def test_a_failure_nobody_foresaw_while_changing_a_password_leaves_the_old_one_in_place(engine, monkeypatch):
@@ -596,7 +604,7 @@ def test_a_failure_nobody_foresaw_while_changing_a_password_leaves_the_old_one_i
             assert error_of(log_in(client, password=NEW_PASSWORD)) == (401, "INVALID_CREDENTIALS")
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def test_what_an_administrator_does_to_accounts_is_saved_from_one_request_to_the_next(engine):
@@ -632,7 +640,7 @@ def test_what_an_administrator_does_to_accounts_is_saved_from_one_request_to_the
             assert written.count("user_created") == 2
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def test_a_change_of_password_holds_a_place_under_the_shared_limit_before_it_touches_the_account(
@@ -692,4 +700,4 @@ def test_two_accounts_made_for_one_email_at_the_same_moment_leave_one_account_an
             assert check.scalars(select(AppUser.display_name)).all() == ["Người đến trước"]
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))

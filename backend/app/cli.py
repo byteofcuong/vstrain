@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app import schema
+from app.accounts import labs
 from app.accounts import service as accounts
 from app.build.datasets import seed_datasets
 from app.build.selection import NotBuildable
@@ -141,12 +142,21 @@ def run_create_user(args: argparse.Namespace) -> None:
             sys.exit("Hai lần nhập mật khẩu không giống nhau.")
     try:
         with SessionLocal.begin() as session:
+            # Phòng theo tên, chưa có thì tạo (Phase 58); không có `--lab` thì người nộp có phòng riêng.
+            lab = labs.find_or_create_lab(session, args.lab) if args.lab is not None else None
             user = accounts.create_user(
-                session, email=args.email, display_name=args.name, password=password, role=args.role
+                session,
+                email=args.email,
+                display_name=args.name,
+                password=password,
+                role=args.role,
+                lab_id=lab.id if lab else None,
             )
+            lab_name = labs.lab_names(session, {user.lab_id}).get(user.lab_id) if user.lab_id else None
     except ValueError as error:
         sys.exit(f"Không tạo được tài khoản: {error}")
-    print(f"Đã tạo tài khoản {user.email} với vai trò {user.role}.")
+    where = f", phòng {lab_name}" if lab_name else ""
+    print(f"Đã tạo tài khoản {user.email} với vai trò {user.role}{where}.")
 
 
 def run_unlock_user(args: argparse.Namespace) -> None:
@@ -233,6 +243,7 @@ def main(argv: list[str] | None = None) -> None:
     user.add_argument("--email", required=True)
     user.add_argument("--name", required=True, help="tên hiển thị")
     user.add_argument("--role", choices=["submitter", "admin"], default="submitter")
+    user.add_argument("--lab", help="tên phòng xét nghiệm (chưa có thì tạo); bỏ trống thì người nộp có phòng riêng")
     user.add_argument("--password-stdin", action="store_true", help="đọc mật khẩu từ dòng đầu của stdin")
     user.set_defaults(run=run_create_user)
 

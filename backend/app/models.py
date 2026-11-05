@@ -318,6 +318,21 @@ class UserRole(StrEnum):
     ADMIN = "admin"  # thêm quyền chạy build, xem job, sửa địa danh
 
 
+class Lab(Base):
+    """Một phòng xét nghiệm (Phase 58): mẫu nộp thuộc về phòng, không thuộc về tài khoản đã gửi nó.
+
+    `name_key` là tên đã chuẩn hoá NFC rồi `casefold` (`app.accounts.labs.name_key`): hai tên chỉ khác chữ hoa hay
+    cách dựng dấu là một phòng. Tính ở Python vì `lower()` của PostgreSQL theo locale của database.
+    """
+
+    __tablename__ = "lab"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))  # công khai: cột "Phòng nộp mẫu" của bản publish
+    name_key: Mapped[str] = mapped_column(String(400), unique=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AppUser(Base):
     """Một tài khoản. Khách không có dòng nào ở đây: mọi dữ liệu đã publish đều xem được mà không cần đăng nhập."""
 
@@ -326,6 +341,8 @@ class AppUser(Base):
         CheckConstraint("role IN ('submitter', 'admin')", name="role_known"),
         # Email là khoá đăng nhập; lưu chữ thường để hai cách viết hoa không thành hai tài khoản.
         CheckConstraint("email = lower(email)", name="email_is_lowercase"),
+        # Người nộp luôn thuộc một phòng; admin có thể không (Phase 58).
+        CheckConstraint("role = 'admin' OR lab_id IS NOT NULL", name="lab_required"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -339,6 +356,8 @@ class AppUser(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     last_failed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     locked_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phòng của tài khoản; đổi phòng không mang mẫu theo (mẫu thuộc `submission.lab_id`).
+    lab_id: Mapped[int | None] = mapped_column(ForeignKey("lab.id", ondelete="RESTRICT"), index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -371,13 +390,16 @@ class UserSession(Base):
 
 
 class Submission(Base):
-    """Một lần nộp mẫu: ai nộp, và job nào đang xử lý nó. Mỗi lần nộp là đúng một mẫu."""
+    """Một lần nộp mẫu: phòng nào sở hữu, ai nộp, và job nào đang xử lý nó. Mỗi lần nộp là đúng một mẫu."""
 
     __tablename__ = "submission"
 
     sample_id: Mapped[int] = mapped_column(ForeignKey("sample.id", ondelete="CASCADE"), primary_key=True)
     # Không xoá được tài khoản đã nộp mẫu: admin khoá tài khoản chứ không xoá, để mẫu luôn có người chịu trách nhiệm.
+    # Chỉ để biết ai đã nộp; quyền tính theo `lab_id` (`app/submissions/ownership.py`).
     submitter_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
+    # Phòng sở hữu mẫu, ghi lúc nộp (Phase 58).
+    lab_id: Mapped[int] = mapped_column(ForeignKey("lab.id", ondelete="RESTRICT"), index=True)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id", ondelete="SET NULL"))
     # Vì sao mẫu không qua kiểm tra chất lượng: một mã để giao diện dịch, và một câu cho người đọc log.
     reject_code: Mapped[str | None] = mapped_column(String(40))

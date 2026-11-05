@@ -93,6 +93,15 @@ describe("what the pages say about the sequences a lab can submit", () => {
 });
 
 // Link `#/…` cũ (trước Phase 44): slug vẫn đọc được, thứ gì khác về danh sách. Đường dẫn mới ở `route.test.ts`.
+describe("what the pages say about who sees a sample (Phase 58)", () => {
+  it("speaks of the samples of the lab in both languages, never of the samples of one person", () => {
+    for (const key of MESSAGE_KEYS) {
+      expect(translate("en", key, {}), key).not.toMatch(/My samples|only you and/);
+      expect(translate("vi", key, {}), key).not.toMatch(/Mẫu của tôi|chỉ bạn và/);
+    }
+  });
+});
+
 describe("parseRoute, old addresses", () => {
   it("reads the dataset slug from the fragment of the URL", () => {
     const tree = (slug: string) => ({ page: "dataset", by: { slug }, tip: null, query: "" });

@@ -116,9 +116,18 @@ export function kindLabel(kind: string): { key: MessageKey; gene?: string } {
   return { key: "kind_gene", gene: kind };
 }
 
-/** Lời báo khi server không nhận thêm mẫu (429): chờ các mẫu đang kiểm tra xong, hoặc đã hết lượt của hôm nay. */
+/**
+ * Lời báo khi server không nhận thêm mẫu: chờ các mẫu đang kiểm tra xong, đã hết lượt của hôm nay (429), hay tài
+ * khoản không thuộc phòng nào (403 `NO_LAB`, Phase 58).
+ */
 export function limitMessage(code: string): MessageKey {
+  if (code === "NO_LAB") return "submitNoLab";
   return code === "TOO_MANY_TODAY" ? "submitTooManyToday" : "submitTooMany";
+}
+
+/** Server từ chối cả lần nộp vì một giới hạn của tài khoản, không vì nội dung: lời báo ở `limitMessage`. */
+export function isLimit(status: number, code: string): boolean {
+  return status === 429 || code === "NO_LAB";
 }
 
 const CORRECTABLE = new Set<SubmissionStage>(["accepted", "placement_failed", "placed", "in_tree"]);

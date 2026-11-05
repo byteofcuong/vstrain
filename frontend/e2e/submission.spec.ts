@@ -6,8 +6,10 @@ import {
   fastaFile,
   genomesOutsideBuild,
   removeAccount,
+  removeLab,
   sql,
   submissionCounts,
+  temporaryLab,
   type Account,
   type Genome,
 } from "./accounts.mjs";
@@ -590,7 +592,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
   await expect(row(names[2])).toHaveAttribute("data-status", "invalid");
   await expect(row(names[2])).toContainText("Chuỗi quá ngắn");
   expect(await mine()).toBe(2);
-  await result.getByRole("link", { name: /Mẫu của tôi/ }).click();
+  await result.getByRole("link", { name: /Mẫu của phòng/ }).click();
   await expect(page.getByRole("row", { name: /Lô\/02\/2024/ })).toContainText("Đà Nẵng");
   await expect(page.getByRole("row", { name: /Lô\/02\/2024/ })).toContainText("chưa công bố");
 
@@ -598,7 +600,7 @@ test("a lab submits several genomes at once, and sending the batch again submits
   await send();
   await expect(result.getByRole("heading")).toHaveText("Đã nộp 0 mẫu, 3 dòng chưa nộp được.");
   await expect(row(names[1])).toHaveAttribute("data-status", "identical");
-  await expect(row(names[1])).toContainText("mẫu bạn đã nộp");
+  await expect(row(names[1])).toContainText("mẫu phòng bạn đã nộp");
   expect(await mine()).toBe(2);
 
   // Xác nhận: chỉ hai dòng giống hệt được gửi lại; dòng hỏng thì không.
@@ -620,4 +622,50 @@ test("a lab submits several genomes at once, and sending the batch again submits
   await expect(result.getByRole("heading")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nộp các mẫu" })).toBeEnabled();
   expect(posted).toBe(1);
+});
+
+test("two people of one lab see the unpublished samples of each other; another lab does not (Phase 58)", async ({
+  page,
+}) => {
+  const labName = temporaryLab();
+  const first = createAccount("submitter", labName);
+  const second = createAccount("submitter", labName);
+  const outsider = createAccount();
+  try {
+    const [shared] = genomesOutsideBuild(SLUG, 2).slice(1);
+    await logIn(page, first);
+    const sent = await page.request.post("/api/submissions", {
+      headers: { "X-Requested-With": "vstrain" },
+      data: {
+        displayName: "Mẫu chung của phòng",
+        collectionDate: shared.date,
+        unitCode: "vn63:khanh-hoa",
+        host: null,
+        fasta: `>x\n${shared.sequence}\n`,
+        publish: false,
+        allowIdentical: true,
+      },
+    });
+    expect(sent.status()).toBe(201);
+    const id = ((await sent.json()) as { internalId: string }).internalId;
+
+    await page.context().clearCookies();
+    await logIn(page, second);
+    await page.goto("/mine");
+    await expect(page.getByRole("heading", { name: "Mẫu của phòng" })).toBeVisible();
+    await expect(page.getByRole("main")).toContainText(`Mẫu do ${labName} nộp, mới nhất ở trên.`);
+    const row = page.getByRole("row", { name: /Mẫu chung của phòng/ });
+    await expect(row).toContainText(id);
+    await expect(row).toContainText(first.displayName);
+    await expect(row).toContainText("chưa công bố");
+
+    await page.context().clearCookies();
+    await logIn(page, outsider);
+    await page.goto("/mine");
+    await expect(page.getByRole("main")).toContainText("Chưa có mẫu nào được nộp.");
+    expect((await page.request.get(`/api/submissions/${id}`)).status()).toBe(404);
+  } finally {
+    for (const account of [first, second, outsider]) removeAccount(account.email);
+    removeLab(labName);
+  }
 });

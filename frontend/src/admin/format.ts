@@ -117,6 +117,8 @@ const ADMIN_ERRORS: ReadonlyMap<string, MessageKey> = new Map([
   ["LAST_ADMIN", "adminError_LAST_ADMIN"],
   ["USE_OWN_PASSWORD_FORM", "adminError_USE_OWN_PASSWORD_FORM"],
   ["USER_NOT_FOUND", "adminError_USER_NOT_FOUND"],
+  ["LAB_TAKEN", "adminError_LAB_TAKEN"],
+  ["LAB_NOT_FOUND", "adminError_LAB_NOT_FOUND"],
 ]);
 
 /**

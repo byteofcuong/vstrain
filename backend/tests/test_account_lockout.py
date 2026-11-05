@@ -185,7 +185,7 @@ def test_wrong_passwords_sent_at_the_same_moment_are_all_counted_and_stop_at_the
             assert stored.locked_until is not None
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 # --- K3: chuỗi về 0 ---
@@ -282,7 +282,7 @@ def test_logins_at_the_same_moment_still_leave_ten_browsers(engine):
             assert check.scalar(select(func.count()).select_from(TrustedDevice)) == 10
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def test_a_browser_unused_for_180_days_is_a_stranger_and_is_swept_away(session, user):
@@ -596,7 +596,7 @@ def test_two_administrators_locking_each_other_at_the_same_moment_leave_one_of_t
             assert usable == 1
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def test_the_device_cookie_is_secure_when_the_site_is_served_over_https(client, user, monkeypatch):
@@ -660,4 +660,4 @@ def test_locking_an_account_while_another_administrator_resets_its_password_does
         assert outcomes == {"reset": "done", "lock": "done"}
     finally:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))

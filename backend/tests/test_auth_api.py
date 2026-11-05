@@ -11,7 +11,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import sessionmaker
 
 from app.accounts import passwords, service
-from app.models import AppUser, AuditLog, UserSession
+from app.models import AppUser, AuditLog, Lab, UserSession
 
 EMAIL = "lab@example.org"
 PASSWORD = "mật khẩu đủ dài"
@@ -56,7 +56,7 @@ def real(engine):
     with TestClient(app) as client:
         yield client, sessions
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE app_user, audit_log CASCADE"))
+        connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
 
 
 def log_in(client, email: str = EMAIL, password: str = PASSWORD):
@@ -71,7 +71,14 @@ def test_logging_in_sets_a_session_cookie_and_returns_the_user(client, user):
     response = log_in(client)
 
     assert response.status_code == 200
-    assert response.json() == {"user": {"email": EMAIL, "displayName": "Phòng xét nghiệm A", "role": "submitter"}}
+    assert response.json() == {
+        "user": {
+            "email": EMAIL,
+            "displayName": "Phòng xét nghiệm A",
+            "role": "submitter",
+            "labName": f"Phòng {user.id}",
+        }
+    }
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{COOKIE}=")
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/" in cookie
@@ -709,3 +716,20 @@ def test_the_admin_command_stops_when_the_two_typed_passwords_differ(real, monke
 
     with sessions() as check:
         assert check.scalars(select(AppUser.email)).all() == [EMAIL]
+
+
+def test_the_admin_command_puts_accounts_in_a_lab_by_its_name(real, monkeypatch, capsys):
+    # Phase 58: `--lab` dùng phòng có tên đó (không kể chữ hoa), chưa có thì tạo; không có thì người nộp có phòng riêng.
+    from app import cli
+
+    _client, sessions = real
+    for email, name in (("one@example.org", "Viện Pasteur"), ("two@example.org", "viện PASTEUR")):
+        monkeypatch.setattr(cli.sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(b"mat khau du dai\n")))
+        cli.main(["create-user", "--email", email, "--name", "N", "--lab", name, "--password-stdin"])
+
+    assert "phòng Viện Pasteur" in capsys.readouterr().out
+    with sessions() as check:
+        labs_of = dict(check.execute(select(AppUser.email, Lab.name).join(Lab, Lab.id == AppUser.lab_id)).all())
+        own = check.scalar(select(AppUser).where(AppUser.email == EMAIL))
+        assert labs_of["one@example.org"] == labs_of["two@example.org"] == "Viện Pasteur"
+        assert labs_of[EMAIL] == f"Phòng {own.id}"
