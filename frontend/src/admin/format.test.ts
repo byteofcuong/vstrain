@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AdminUnit } from "../api";
 import { MESSAGE_KEYS, translate } from "../i18n";
 import {
+  accountState,
   adminErrorMessage,
   duration,
   intervalLabel,
@@ -189,5 +190,35 @@ describe("unitGroups", () => {
 
     expect(groups.map((group) => group.label)).toEqual(["unitsOf63", "unitsOf34"]);
     expect(groups[0].units).toEqual([{ code: "vn63:dong-nai", name: "Dong Nai" }]);
+  });
+});
+
+describe("accountState", () => {
+  const account = { isLocked: false, waitUntil: null as string | null };
+  const now = Date.parse("2026-11-05T09:00:00Z");
+
+  it("tells a locked account, one waiting after wrong passwords, and one in use apart (Phase 57)", () => {
+    expect(accountState({ ...account, isLocked: true, waitUntil: "2026-11-05T09:10:00Z" }, now, "vi")).toEqual({
+      key: "accountLocked",
+      waiting: false,
+    });
+    const waiting = accountState({ ...account, waitUntil: "2026-11-05T09:10:00Z" }, now, "vi");
+    expect(waiting.key).toBe("accountWaiting");
+    expect(waiting.waiting).toBe(true);
+    expect(waiting.values?.time).toMatch(/^\d{2}:\d{2}$/);
+    expect(accountState(account, now, "vi")).toEqual({ key: "accountActive", waiting: false });
+  });
+
+  it("does not show a wait that has already passed", () => {
+    expect(accountState({ ...account, waitUntil: "2026-11-05T08:59:59Z" }, now, "en")).toEqual({
+      key: "accountActive",
+      waiting: false,
+    });
+  });
+});
+
+describe("adminErrorMessage for the last administrator", () => {
+  it("has its own words", () => {
+    expect(adminErrorMessage("LAST_ADMIN")).toBe("adminError_LAST_ADMIN");
   });
 });

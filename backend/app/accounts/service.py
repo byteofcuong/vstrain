@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.accounts.passwords import WeakPassword, check_policy, hash_password, same_password, verify_password
-from app.models import AppUser, AuditLog, UserRole, UserSession
+from app.models import AppUser, AuditLog, TrustedDevice, UserRole, UserSession
 
 # Phiên hết hạn sau 7 ngày không dùng, và muộn nhất 30 ngày sau lúc đăng nhập dù vẫn đang dùng.
 SESSION_IDLE = dt.timedelta(days=7)
@@ -24,10 +24,20 @@ SESSION_LIFETIME = dt.timedelta(days=30)
 # Không ghi `last_seen_at` ở mọi request: một phút một lần là đủ chính xác cho hạn 7 ngày.
 TOUCH_EVERY = dt.timedelta(minutes=1)
 
-# Đủ 5 lần sai mật khẩu liên tiếp trong 15 phút thì tài khoản bị khoá 15 phút.
-MAX_FAILURES = 5
-FAILURE_WINDOW = dt.timedelta(minutes=15)
-LOCK_TIME = dt.timedelta(minutes=15)
+# Thời gian chờ tăng dần (Phase 57, `specs/SPEC-khoa-tai-khoan.md`): bốn lần sai đầu của một chuỗi không phải chờ; lần
+# thứ năm chờ 1 phút, mỗi lần sau gấp đôi, trần 15 phút. Chuỗi về 0 khi đăng nhập đúng hay sau 24 giờ không sai.
+FREE_FAILURES = 4
+FIRST_WAIT = dt.timedelta(minutes=1)
+MAX_WAIT = dt.timedelta(minutes=15)
+STREAK_RESET = dt.timedelta(hours=24)
+# Mọi khoá dòng `app_user` ở đây là FOR NO KEY UPDATE (review pha 2 của Phase 57): nó vẫn loại trừ nhau như
+# FOR UPDATE, nhưng không chặn khoá chia sẻ mà khoá ngoại (`audit_log.actor_id`, `user_session.user_id`...) lấy trên
+# dòng được tham chiếu. Với FOR UPDATE, admin X đặt lại mật khẩu của U (giữ dòng U, rồi ghi nhật ký với
+# `actor_id = X`) và admin Y khoá U (giữ mọi dòng admin, rồi chờ dòng U) chờ nhau thành vòng.
+#
+# Trình duyệt quen: cookie sống chừng này kể từ lần dùng gần nhất, mỗi tài khoản giữ bấy nhiêu trình duyệt.
+DEVICE_LIFETIME = dt.timedelta(days=180)
+MAX_DEVICES = 10
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
@@ -58,6 +68,10 @@ class CannotLockSelf(RuntimeError):
 
 class UseOwnPasswordForm(RuntimeError):
     """Mật khẩu của chính mình chỉ đổi được qua form cần mật khẩu hiện tại."""
+
+
+class LastAdmin(RuntimeError):
+    """Khoá tài khoản này thì không còn admin nào dùng được."""
 
 
 def normalize_email(email: str) -> str:
@@ -152,60 +166,127 @@ def unknown_email_hash() -> str:
     return hash_password(secrets.token_urlsafe(32))
 
 
-def _count_wrong_password(
-    session: Session, user: AppUser, now: dt.datetime, action: str, subject: str | None = None
-) -> None:
-    """Ghi nhận một lần nhập sai mật khẩu của `user`; đủ số lần trong cửa sổ thì khoá tài khoản một lúc.
+def wait_after(failures: int) -> dt.timedelta:
+    """Thời gian phải chờ sau lần sai thứ `failures` của một chuỗi."""
+    if failures <= FREE_FAILURES:
+        return dt.timedelta(0)
+    doublings = failures - FREE_FAILURES - 1
+    # Bốn lần gấp đôi đã quá trần: không tính lũy thừa lớn.
+    return MAX_WAIT if doublings >= 4 else min(FIRST_WAIT * 2**doublings, MAX_WAIT)
 
-    Đăng nhập và form đổi mật khẩu dùng chung bộ đếm này: người cầm được một phiên không có chỗ nào để dò mật
-    khẩu mà không bị đếm.
+
+# Bộ đếm lần sai: của tài khoản (trình duyệt lạ, form đổi mật khẩu) hoặc của một trình duyệt quen.
+Counter = AppUser | TrustedDevice
+
+
+def _waiting(counter: Counter, now: dt.datetime) -> bool:
+    return counter.locked_until is not None and counter.locked_until > now
+
+
+def _clear(counter: Counter) -> None:
+    counter.failed_logins, counter.last_failed_at, counter.locked_until = 0, None, None
+
+
+def _count_wrong_password(
+    session: Session, counter: Counter, user_id: int, now: dt.datetime, action: str, subject: str | None = None
+) -> None:
+    """Ghi nhận một lần nhập sai vào `counter`; từ lần thứ năm của chuỗi thì phải chờ (`wait_after`).
+
+    Bên gọi đã kiểm rằng `counter` không đang chờ: lần thử trong lúc chờ không được đếm. Đăng nhập từ trình duyệt lạ và
+    form đổi mật khẩu dùng chung bộ đếm của tài khoản: người cầm được một phiên không có chỗ nào để dò mật khẩu mà không
+    bị đếm.
     """
-    if user.failed_since is None or now - user.failed_since > FAILURE_WINDOW:
-        user.failed_since, user.failed_logins = now, 0
-    user.failed_logins += 1
-    if user.failed_logins >= MAX_FAILURES:
-        user.locked_until = now + LOCK_TIME
-        user.failed_since, user.failed_logins = None, 0
-        record(session, user.id, "login_locked", subject)
+    if counter.last_failed_at is None or now - counter.last_failed_at > STREAK_RESET:
+        counter.failed_logins = 0
+    counter.failed_logins += 1
+    counter.last_failed_at = now
+    wait = wait_after(counter.failed_logins)
+    counter.locked_until = now + wait if wait else None
+    where = {"device": counter.id} if isinstance(counter, TrustedDevice) else {}
+    if wait:
+        record(session, user_id, "login_locked", subject, minutes=int(wait.total_seconds() // 60), **where)
     else:
-        record(session, user.id, action, subject)
+        record(session, user_id, action, subject, **where)
     session.flush()
 
 
-def log_in(session: Session, email: str, password: str, *, now: dt.datetime) -> tuple[AppUser, str] | None:
-    """Đăng nhập: trả về tài khoản và token của phiên mới, hoặc `None`.
+def _known_device(session: Session, user: AppUser, token: str | None, now: dt.datetime) -> TrustedDevice | None:
+    """Trình duyệt quen của đúng tài khoản này, còn hạn, dòng đã khoá; cookie nào khác thì như không có."""
+    if not token:
+        return None
+    known = select(TrustedDevice).where(
+        TrustedDevice.token_hash == _token_hash(token),
+        TrustedDevice.user_id == user.id,
+        TrustedDevice.last_used_at > now - DEVICE_LIFETIME,
+    )
+    return session.scalar(known.with_for_update().execution_options(populate_existing=True))
 
-    Mọi lý do thất bại (email lạ, sai mật khẩu, đang bị khoá) cho cùng một kết quả, cùng một lần băm và cùng
-    một dòng nhật ký, để câu trả lời và thời gian trả lời không cho biết email nào có tài khoản. Nhật ký không
+
+def _remember_device(
+    session: Session, user: AppUser, device: TrustedDevice | None, token: str | None, now: dt.datetime
+) -> str:
+    """Ghi nhận trình duyệt vừa đăng nhập đúng; trả về token cho cookie. Giữ `MAX_DEVICES` trình duyệt dùng gần nhất,
+    không bao giờ xoá chính trình duyệt này."""
+    if device is None or token is None:
+        token = secrets.token_urlsafe(32)
+        device = TrustedDevice(user_id=user.id, token_hash=_token_hash(token), created_at=now, last_used_at=now)
+        session.add(device)
+    else:
+        device.last_used_at = now
+    session.flush()
+    older = (
+        select(TrustedDevice.id)
+        .where(TrustedDevice.user_id == user.id, TrustedDevice.id != device.id)
+        .order_by(TrustedDevice.last_used_at.desc(), TrustedDevice.id.desc())
+        .offset(MAX_DEVICES - 1)
+    )
+    session.execute(delete(TrustedDevice).where(TrustedDevice.id.in_(older.scalar_subquery())))
+    return token
+
+
+def log_in(
+    session: Session, email: str, password: str, *, now: dt.datetime, device_token: str | None = None
+) -> tuple[AppUser, str, str] | None:
+    """Đăng nhập: trả về tài khoản, token của phiên mới và token của trình duyệt quen; hoặc `None`.
+
+    Mọi lý do thất bại (email lạ, sai mật khẩu, đang phải chờ, bị admin khoá) cho cùng một kết quả, cùng một lần băm và
+    cùng một dòng nhật ký, để câu trả lời và thời gian trả lời không cho biết email nào có tài khoản. Nhật ký không
     ghi email đã thử: người dùng hay gõ nhầm mật khẩu vào ô email.
+
+    `device_token` là cookie của trình duyệt (Phase 57): nếu là trình duyệt quen của đúng tài khoản này thì lần thử dùng
+    bộ đếm của trình duyệt ấy, không bị chặn bởi thời gian chờ của tài khoản.
 
     Bên gọi giữ `passwords.hashing_slot()` quanh lời gọi này và lần commit theo sau: khoá dòng dưới đây chỉ
     được chờ bởi số lần đăng nhập có trần, không phải bởi mọi request đang tới.
     """
     email = normalize_email(email)
-    # Khoá dòng: các lần thử chạy song song không vượt được bộ đếm số lần sai.
-    locked_row = select(AppUser).where(AppUser.email == email).with_for_update()
-    user = session.scalar(locked_row) if _is_email(email) else None
+    # Khoá dòng: các lần thử chạy song song không vượt được bộ đếm, và trình duyệt quen của tài khoản thêm lần lượt.
+    locked_row = select(AppUser).where(AppUser.email == email).with_for_update(key_share=True)
+    user = session.scalar(locked_row.execution_options(populate_existing=True)) if _is_email(email) else None
     if user is None:
         verify_password(password, unknown_email_hash())
         record(session, None, "login_failed")
         session.flush()
         return None
+    device = _known_device(session, user, device_token, now)
+    counter: Counter = device if device is not None else user
     correct = verify_password(password, user.password_hash)
-    if user.locked_until is not None and user.locked_until > now:
-        # Đang khoá: lần thử này không được tính thêm và không kéo dài thời gian khoá.
+    if _waiting(counter, now):
+        # Đang chờ: lần thử này không được tính thêm và không kéo dài thời gian chờ.
         record(session, user.id, "login_refused")
         session.flush()
         return None
     if not correct:
-        _count_wrong_password(session, user, now, "login_failed")
+        _count_wrong_password(session, counter, user.id, now, "login_failed")
         return None
     if user.is_locked:
         record(session, user.id, "login_refused")
         session.flush()
         return None
 
-    user.failed_since, user.failed_logins, user.locked_until = None, 0, None
+    # Đúng từ trình duyệt quen chỉ xoá bộ đếm của trình duyệt đó: bộ đếm của tài khoản là của các lần thử từ nơi khác.
+    _clear(counter)
+    device_token = _remember_device(session, user, device, device_token, now)
     expired = or_(UserSession.last_seen_at < now - SESSION_IDLE, UserSession.created_at < now - SESSION_LIFETIME)
     session.execute(delete(UserSession).where(UserSession.user_id == user.id, expired))
     # 256 bit ngẫu nhiên; mỗi lần đăng nhập một token mới, không dùng lại token cũ.
@@ -213,7 +294,7 @@ def log_in(session: Session, email: str, password: str, *, now: dt.datetime) -> 
     session.add(UserSession(user_id=user.id, token_hash=_token_hash(token), created_at=now, last_seen_at=now))
     record(session, user.id, "login")
     session.flush()
-    return user, token
+    return user, token, device_token
 
 
 def session_user(session: Session, token: str, *, now: dt.datetime) -> AppUser | None:
@@ -254,39 +335,59 @@ def purge_stale(session: Session, *, now: dt.datetime, audit_retention: dt.timed
     expired = or_(UserSession.last_seen_at < now - SESSION_IDLE, UserSession.created_at < now - SESSION_LIFETIME)
     sessions = session.execute(delete(UserSession).where(expired)).rowcount
     audit_rows = session.execute(delete(AuditLog).where(AuditLog.at < now - audit_retention)).rowcount
+    stale_devices = delete(TrustedDevice).where(TrustedDevice.last_used_at <= now - DEVICE_LIFETIME)
+    devices = session.execute(stale_devices).rowcount
     session.flush()
-    return {"sessions": sessions, "audit_rows": audit_rows}
+    return {"sessions": sessions, "audit_rows": audit_rows, "devices": devices}
 
 
 def change_password(
-    session: Session, user_id: int, keep_token: str | None, *, current: str, new: str, now: dt.datetime
+    session: Session,
+    user_id: int,
+    keep_token: str | None,
+    *,
+    current: str,
+    new: str,
+    now: dt.datetime,
+    keep_device: str | None = None,
 ) -> None:
     """Người dùng tự đổi mật khẩu: phải đưa đúng mật khẩu hiện tại. Chỉ flush.
 
-    Đổi xong, mọi phiên khác của tài khoản bị kết thúc; phiên mang `keep_token` được giữ. Ném `TooManyAttempts`,
+    Đổi xong, mọi phiên khác của tài khoản bị kết thúc; phiên mang `keep_token` được giữ. Mọi trình duyệt quen khác bị
+    quên; trình duyệt mang `keep_device` được giữ (Phase 57). Lần sai được đếm như khi đăng nhập: vào bộ đếm của trình
+    duyệt quen nếu `keep_device` là cookie hợp lệ của tài khoản, không thì vào bộ đếm của tài khoản; kẻ lạ giữ tài khoản
+    phải chờ không chặn được chủ đổi mật khẩu trên trình duyệt quen. Ném `TooManyAttempts`,
     `WrongPassword` (lần sai đã được đếm: bên gọi phải commit), `WeakPassword` hoặc `SamePassword`.
     Bên gọi giữ `passwords.hashing_slot()` quanh lời gọi này, như với `log_in`.
     """
     user = _account(session, user_id)
     subject = f"user:{user.id}"
-    if user.locked_until is not None and user.locked_until > now:
+    device = _known_device(session, user, keep_device, now)
+    counter: Counter = device if device is not None else user
+    if _waiting(counter, now):
         # Đang khoá vì nhập sai nhiều lần: không thử mật khẩu, không đếm thêm, không kéo dài thời gian khoá.
         record(session, user.id, "password_change_refused", subject)
         session.flush()
         raise TooManyAttempts("Too many wrong passwords; try again later")
     if not verify_password(current, user.password_hash):
-        _count_wrong_password(session, user, now, "password_change_failed", subject)
+        _count_wrong_password(session, counter, user.id, now, "password_change_failed", subject)
         raise WrongPassword("The current password is wrong")
     check_policy(new)
     if same_password(new, current):
         raise SamePassword("The new password is the one already in use")
 
     user.password_hash = hash_password(new)
-    user.failed_since, user.failed_logins, user.locked_until = None, 0, None
+    _clear(user)
+    if device is not None:
+        _clear(device)
     others = delete(UserSession).where(UserSession.user_id == user.id)
     if keep_token:
         others = others.where(UserSession.token_hash != _token_hash(keep_token))
     session.execute(others)
+    devices = delete(TrustedDevice).where(TrustedDevice.user_id == user.id)
+    if keep_device:
+        devices = devices.where(TrustedDevice.token_hash != _token_hash(keep_device))
+    session.execute(devices)
     record(session, user.id, "password_changed", subject)
     session.flush()
 
@@ -297,44 +398,80 @@ def _account(session: Session, user_id: int) -> AppUser:
     Session của request thường đã nạp chính tài khoản này từ trước (để biết ai đang gọi). Không đọc lại thì bộ đếm
     số lần sai và thời hạn khoá là của lúc chưa chờ khoá: các request chạy song song cùng đếm từ một số cũ.
     """
-    locked_row = select(AppUser).where(AppUser.id == user_id).with_for_update()
+    locked_row = select(AppUser).where(AppUser.id == user_id).with_for_update(key_share=True)
     user = session.scalar(locked_row.execution_options(populate_existing=True))
     if user is None:
         raise UserNotFound(f"No account with id {user_id}")
     return user
 
 
+def _unlock(session: Session, actor_id: int | None, user: AppUser) -> None:
+    """Gỡ khoá do admin, thời gian chờ và bộ đếm của tài khoản (dòng đã được khoá) và của mọi trình duyệt quen của nó.
+    Không có gì để gỡ thì không ghi nhật ký."""
+    owned = select(TrustedDevice).where(TrustedDevice.user_id == user.id).with_for_update()
+    devices = session.scalars(owned.execution_options(populate_existing=True)).all()
+    counters: list[Counter] = [user, *devices]
+    changed = user.is_locked or any(counter.failed_logins or counter.locked_until is not None for counter in counters)
+    user.is_locked = False
+    for counter in counters:
+        _clear(counter)
+    if changed:
+        record(session, actor_id, "user_unlocked", f"user:{user.id}")
+
+
 def set_locked(session: Session, actor: AppUser, user_id: int, *, locked: bool) -> None:
     """Admin khoá hoặc mở khoá một tài khoản. Chỉ flush.
 
-    Khoá thì mọi phiên của tài khoản kết thúc ngay. Mở khoá cũng gỡ luôn việc khoá tạm vì nhập sai mật khẩu.
-    Làm lại việc đã làm rồi thì không ghi thêm nhật ký.
+    Khoá thì mọi phiên của tài khoản kết thúc ngay. Không khoá được admin cuối cùng còn dùng được (`LastAdmin`): mọi
+    dòng admin bị khoá theo thứ tự `id` trước dòng của tài khoản, nên hai admin khoá nhau cùng lúc thì lần sau chờ lần
+    trước, rồi thấy chỉ còn mình. Mở khoá gỡ cả thời gian chờ vì nhập sai, của tài khoản và mọi trình duyệt quen. Làm
+    lại việc đã làm rồi thì không ghi thêm nhật ký.
     """
+    admins: list[AppUser] = []
+    if locked:
+        every_admin = select(AppUser).where(AppUser.role == UserRole.ADMIN.value).order_by(AppUser.id)
+        locked_admins = every_admin.with_for_update(key_share=True).execution_options(populate_existing=True)
+        admins = list(session.scalars(locked_admins))
     user = _account(session, user_id)
     if locked and user.id == actor.id:
         raise CannotLockSelf("An administrator cannot lock the account in use")
     if locked:
+        if user.role == UserRole.ADMIN.value and not user.is_locked:
+            if not any(not admin.is_locked and admin.id != user.id for admin in admins):
+                raise LastAdmin("Locking this account would leave no administrator able to log in")
         session.execute(delete(UserSession).where(UserSession.user_id == user.id))
         if not user.is_locked:
             user.is_locked = True
             record(session, actor.id, "user_locked", f"user:{user.id}")
-    elif user.is_locked or user.locked_until is not None or user.failed_logins:
-        user.is_locked = False
-        user.failed_since, user.failed_logins, user.locked_until = None, 0, None
-        record(session, actor.id, "user_unlocked", f"user:{user.id}")
+    else:
+        _unlock(session, actor.id, user)
     session.flush()
+
+
+def unlock_by_email(session: Session, email: str) -> AppUser:
+    """Lệnh `unlock-user` của CLI: như admin bấm "Mở khoá", người làm là dòng lệnh. Chỉ flush."""
+    email = normalize_email(email)
+    by_email = select(AppUser).where(AppUser.email == email).with_for_update(key_share=True)
+    user = session.scalar(by_email.execution_options(populate_existing=True))
+    if user is None:
+        raise UserNotFound(f"No account for {email}")
+    _unlock(session, None, user)
+    session.flush()
+    return user
 
 
 def reset_password(session: Session, actor: AppUser, user_id: int, password: str) -> None:
     """Admin đặt mật khẩu mới cho một tài khoản khác; mọi phiên của tài khoản đó kết thúc. Chỉ flush.
 
-    Việc khoá tạm vì nhập sai được gỡ, để mật khẩu mới dùng được ngay; việc khoá do admin thì giữ nguyên.
+    Việc khoá tạm vì nhập sai được gỡ, để mật khẩu mới dùng được ngay; việc khoá do admin thì giữ nguyên. Mọi trình
+    duyệt quen bị quên (Phase 57): admin đặt lại mật khẩu thường vì mật khẩu cũ đã lộ.
     """
     user = _account(session, user_id)
     if user.id == actor.id:
         raise UseOwnPasswordForm("Change your own password with the form that asks for the current one")
     user.password_hash = hash_password(password)
-    user.failed_since, user.failed_logins, user.locked_until = None, 0, None
+    _clear(user)
     session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    session.execute(delete(TrustedDevice).where(TrustedDevice.user_id == user.id))
     record(session, actor.id, "password_reset", f"user:{user.id}")
     session.flush()

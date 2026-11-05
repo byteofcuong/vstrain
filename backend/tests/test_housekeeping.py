@@ -36,12 +36,16 @@ def test_expired_sessions_and_old_audit_rows_are_removed_and_the_rest_is_kept(se
 
     removed = accounts.purge_stale(session, now=NOW, audit_retention=YEAR)
 
-    assert removed == {"sessions": 2, "audit_rows": 1}
+    assert removed == {"sessions": 2, "audit_rows": 1, "devices": 0}
     kept = sorted(token.rstrip("0") for token in session.scalars(select(UserSession.token_hash)))
     assert kept == ["idle-just-under", "in-use"]
     assert sorted(session.scalars(select(AuditLog.action))) == ["kept", "recent"]
     # Chạy lần nữa không còn gì để xoá.
-    assert accounts.purge_stale(session, now=NOW, audit_retention=YEAR) == {"sessions": 0, "audit_rows": 0}
+    assert accounts.purge_stale(session, now=NOW, audit_retention=YEAR) == {
+        "sessions": 0,
+        "audit_rows": 0,
+        "devices": 0,
+    }
 
 
 def test_a_retention_of_nothing_is_refused_instead_of_erasing_the_audit_log(session, monkeypatch):

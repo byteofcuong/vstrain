@@ -149,6 +149,17 @@ def run_create_user(args: argparse.Namespace) -> None:
     print(f"Đã tạo tài khoản {user.email} với vai trò {user.role}.")
 
 
+def run_unlock_user(args: argparse.Namespace) -> None:
+    """Mở khoá một tài khoản như admin bấm "Mở khoá" (Phase 57): khi không còn admin nào đăng nhập được."""
+    try:
+        with SessionLocal.begin() as session:
+            user = accounts.unlock_by_email(session, args.email)
+            email = user.email
+    except accounts.UserNotFound:
+        sys.exit("Không có tài khoản nào dùng email này.")
+    print(f"Đã mở khoá {email}: không còn bị khoá hay phải chờ.")
+
+
 _LOCK_NOT_AVAILABLE = "55P03"
 _LOCK_TIMED_OUT = "A scheduling pass held the schedule lock too long; nothing was changed"
 
@@ -224,6 +235,10 @@ def main(argv: list[str] | None = None) -> None:
     user.add_argument("--role", choices=["submitter", "admin"], default="submitter")
     user.add_argument("--password-stdin", action="store_true", help="đọc mật khẩu từ dòng đầu của stdin")
     user.set_defaults(run=run_create_user)
+
+    unlock = commands.add_parser("unlock-user", help="mở khoá một tài khoản, gỡ cả thời gian chờ vì nhập sai")
+    unlock.add_argument("--email", required=True)
+    unlock.set_defaults(run=run_unlock_user)
 
     hold = commands.add_parser("schedule-hold", help="tạm dừng lịch dựng cây và lịch nạp trong một số phút")
     hold.add_argument("--minutes", type=int, required=True, help=f"1 tới {schedule.HOLD_MAX_MINUTES}")

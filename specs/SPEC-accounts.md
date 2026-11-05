@@ -27,7 +27,7 @@ Không: tự đăng ký, đăng nhập qua bên thứ ba, đặt lại mật kh�
 - Mọi request ghi (POST, PUT, PATCH, DELETE) phải có header `X-Requested-With` do frontend tự gắn; thiếu thì 403 `CSRF_HEADER_REQUIRED`.
 - Đăng nhập thất bại vì lý do nào cũng trả 401 `INVALID_CREDENTIALS` với cùng một thông báo, tốn cùng một lần băm và để lại một dòng nhật ký.
 - Câu trả lời ở `/api/auth/` và `/api/admin/` mang `Cache-Control: no-store`. Lỗi chưa lường trước trả 500 `INTERNAL_ERROR`, không kèm chi tiết.
-- Năm lần sai liên tiếp trong 15 phút thì khoá tài khoản 15 phút, kể cả với mật khẩu đúng.
+- Năm lần sai liên tiếp trong 15 phút thì khoá tài khoản 15 phút, kể cả với mật khẩu đúng. (Từ Phase 57: thời gian chờ tăng dần và trình duyệt quen có bộ đếm riêng; xem `specs/SPEC-khoa-tai-khoan.md`.)
 - Giới hạn theo địa chỉ IP (bổ sung sau mốc M7), đặt ở nginx chứ không ở API: 30 lần đăng nhập liền nhau từ một địa chỉ, sau đó một lần mỗi 2 giây. Request vượt giới hạn nhận 429 `TOO_MANY_LOGINS` cùng dạng lỗi với API, do nginx trả, không tới API và không tốn lần băm nào. Mục đích: một máy không chiếm hết bốn chỗ băm của mọi người, và việc thử một mật khẩu trên nhiều tài khoản chậm lại. Con số được chọn sao cho bộ test đầu-cuối (đăng nhập dồn khoảng 20 lần trong 20 giây) và một phòng xét nghiệm dùng chung một địa chỉ không chạm tới nó. Trên Docker Desktop mọi request từ máy chủ tới nginx mang cùng một địa chỉ (cổng của mạng Docker), nên ở máy phát triển giới hạn này là chung cho mọi người dùng. Kiểm bằng `frontend/e2e/limits.spec.ts` (chỉ chạy qua nginx).
 - Lỗi theo dạng chung của API (`SPEC.md`: `code`, `message`, và `details` chỉ ở lỗi 422): 401 `NOT_AUTHENTICATED`, 403 `FORBIDDEN`.
 - Nhật ký: `login`, `login_failed`, `login_locked`, `login_refused`, `logout`, `user_created`. Không ghi email đã thử.
@@ -54,7 +54,7 @@ Tới mốc M7, tài khoản chỉ được tạo bằng dòng lệnh trong cont
 
 - `POST /api/auth/password` với `currentPassword` và `newPassword`; cần đăng nhập. Thành công trả 204.
 - Phải nhập đúng mật khẩu hiện tại, kể cả khi đã đăng nhập: người cầm được một phiên (máy để mở, cookie bị lấy) không vì thế mà chiếm được tài khoản.
-- Nhập sai mật khẩu hiện tại trả 403 `WRONG_PASSWORD` và **được đếm vào cùng bộ đếm với đăng nhập sai**: năm lần trong 15 phút thì tài khoản bị khoá 15 phút, và trong lúc khoá mọi lần đổi mật khẩu nhận 429 `TOO_MANY_ATTEMPTS`, kể cả với mật khẩu đúng. Không có bộ đếm này thì endpoint thành chỗ dò mật khẩu không giới hạn cho người cầm một phiên.
+- Nhập sai mật khẩu hiện tại trả 403 `WRONG_PASSWORD` và **được đếm vào cùng bộ đếm với đăng nhập sai**: năm lần trong 15 phút thì tài khoản bị khoá 15 phút, và trong lúc khoá mọi lần đổi mật khẩu nhận 429 `TOO_MANY_ATTEMPTS`, kể cả với mật khẩu đúng. (Từ Phase 57, form của một trình duyệt quen đếm vào bộ đếm của trình duyệt ấy; `specs/SPEC-khoa-tai-khoan.md`.) Không có bộ đếm này thì endpoint thành chỗ dò mật khẩu không giới hạn cho người cầm một phiên.
 - Mật khẩu mới theo đúng quy tắc của lúc tạo tài khoản (10 tới 200 ký tự sau chuẩn hoá NFKC): sai thì 422 với mã `WEAK_PASSWORD`; trùng mật khẩu hiện tại thì 422 với mã `SAME_PASSWORD`.
 - Đổi xong, **mọi phiên khác của tài khoản bị kết thúc**; phiên đang dùng được giữ. Nhật ký `password_changed`; lần nhập sai ghi `password_change_failed`, lần bị từ chối vì đang khoá ghi `password_change_refused`.
 - Việc băm nằm trong cùng trần số lần băm đồng thời với đăng nhập; vượt trần thì 503 `LOGIN_BUSY`.

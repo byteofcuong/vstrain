@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
 import { accountProblem, passwordFits } from "../../account/form";
-import { adminErrorMessage, when } from "../../admin/format";
+import { accountState, adminErrorMessage, when } from "../../admin/format";
 import {
   ApiError,
   createAccount,
@@ -82,6 +82,14 @@ export function UsersPanel() {
     act(() => setAccountLocked(account.id, locked), {
       tone: "good",
       key: locked ? "accountLockedNotice" : "accountUnlockedNotice",
+      email: account.email,
+    });
+
+  /** Gỡ thời gian chờ vì nhập sai (Phase 57): cùng endpoint với "Mở khoá". */
+  const clearWait = (account: Account) =>
+    act(() => setAccountLocked(account.id, false), {
+      tone: "good",
+      key: "accountWaitClearedNotice",
       email: account.email,
     });
 
@@ -186,15 +194,29 @@ export function UsersPanel() {
           <tbody>
             {loaded.accounts.map((account) => {
               const mine = account.email === me?.email;
+              const state = accountState(account, Date.now(), lang);
               return (
-                <tr key={account.id} data-locked={account.isLocked}>
+                <tr key={account.id} data-locked={account.isLocked} data-waiting={state.waiting}>
                   <th scope="row">
                     {account.displayName}
                     {mine && <small>{t("accountIsYou")}</small>}
                   </th>
                   <td>{account.email}</td>
                   <td>{t(account.role === "admin" ? "role_admin" : "role_submitter")}</td>
-                  <td>{t(account.isLocked ? "accountLocked" : "accountActive")}</td>
+                  <td>
+                    {t(state.key, state.values)}
+                    {state.waiting && !mine && (
+                      <button
+                        type="button"
+                        className="quiet"
+                        aria-label={t("clearWaitFor", { email: account.email })}
+                        disabled={working}
+                        onClick={() => void clearWait(account)}
+                      >
+                        {t("clearWait")}
+                      </button>
+                    )}
+                  </td>
                   <td>{when(account.createdAt, lang)}</td>
                   <td>
                     {/* Tài khoản của chính mình: không tự khoá được, và mật khẩu đổi ở trang Tài khoản. */}

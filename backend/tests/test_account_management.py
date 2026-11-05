@@ -46,6 +46,11 @@ def change(client, current: str = PASSWORD, new: str = NEW_PASSWORD, headers: di
     return client.post("/api/auth/password", json={"currentPassword": current, "newPassword": new}, headers=headers)
 
 
+def stranger(client) -> TestClient:
+    """Một trình duyệt khác, chưa đăng nhập lần nào (không có cookie của trình duyệt quen), dùng chung app."""
+    return TestClient(client.app)
+
+
 def error_of(response) -> tuple[int, str]:
     return response.status_code, response.json()["error"]["code"]
 
@@ -111,6 +116,8 @@ def test_a_wrong_current_password_changes_nothing(client, session, user):
 
 def test_five_wrong_current_passwords_lock_the_account_even_for_the_right_one(client, session, user):
     log_in(client)
+    # Không có cookie của trình duyệt quen: form đổi mật khẩu đếm vào tài khoản (Phase 57).
+    client.cookies.delete("vs_device")
     for _ in range(4):
         assert error_of(change(client, current="đoán mò mật khẩu")) == (403, "WRONG_PASSWORD")
     assert error_of(change(client, current="đoán mò mật khẩu")) == (403, "WRONG_PASSWORD")
@@ -120,15 +127,18 @@ def test_five_wrong_current_passwords_lock_the_account_even_for_the_right_one(cl
     session.refresh(user)
     assert user.locked_until is not None
     assert passwords.verify_password(PASSWORD, user.password_hash)
-    # Cùng một khoá với đăng nhập: trong lúc khoá, đăng nhập bằng mật khẩu đúng cũng không được.
-    assert error_of(log_in(client)) == (401, "INVALID_CREDENTIALS")
+    # Cùng bộ đếm với đăng nhập từ trình duyệt lạ: trong lúc chờ, mật khẩu đúng cũng không vào được.
+    assert error_of(log_in(stranger(client))) == (401, "INVALID_CREDENTIALS")
     assert [action for action, _, _ in actions(session)].count("login_locked") == 1
 
 
 def test_wrong_passwords_at_the_login_and_at_the_change_form_are_counted_together(client, session, user):
     log_in(client)
+    client.cookies.delete("vs_device")
+    # Lần sai từ trình duyệt lạ; lần sai từ trình duyệt quen có bộ đếm riêng (Phase 57).
+    other = stranger(client)
     for _ in range(3):
-        log_in(client, password="sai mật khẩu rồi")
+        log_in(other, password="sai mật khẩu rồi")
     assert error_of(change(client, current="đoán mò mật khẩu")) == (403, "WRONG_PASSWORD")
     session.refresh(user)
     assert (user.failed_logins, user.locked_until) == (4, None)
@@ -147,7 +157,7 @@ def test_a_successful_change_clears_the_count_of_wrong_passwords(client, session
     assert change(client).status_code == 204
 
     session.refresh(user)
-    assert (user.failed_logins, user.failed_since, user.locked_until) == (0, None, None)
+    assert (user.failed_logins, user.last_failed_at, user.locked_until) == (0, None, None)
 
 
 def test_a_lock_that_has_passed_no_longer_stops_a_change(client, session, user):
@@ -184,6 +194,7 @@ def test_a_new_password_that_is_weak_or_not_new_is_refused_and_the_old_one_stays
 def test_the_current_password_is_checked_before_the_new_one_is_judged(client, session, user):
     # Người không biết mật khẩu hiện tại không được dùng endpoint này để dò quy tắc, và lần thử của họ bị đếm.
     log_in(client)
+    client.cookies.delete("vs_device")  # không có trình duyệt quen: đếm vào tài khoản (Phase 57)
 
     assert error_of(change(client, current="đoán mò mật khẩu", new="ngắn")) == (403, "WRONG_PASSWORD")
 
@@ -282,7 +293,9 @@ def test_the_list_of_accounts_says_who_is_locked_and_carries_no_secret(client, s
         (admin.id, ADMIN_EMAIL, "Quản trị", "admin", False),
         (user.id, EMAIL, "Phòng xét nghiệm A", "submitter", True),
     ]
-    assert all(set(item) == {"id", "email", "displayName", "role", "isLocked", "createdAt"} for item in items)
+    assert all(
+        set(item) == {"id", "email", "displayName", "role", "isLocked", "createdAt", "waitUntil"} for item in items
+    )
     assert "scrypt$" not in response.text
     assert response.headers["cache-control"] == "no-store"
 
@@ -483,6 +496,7 @@ def test_wrong_current_passwords_are_remembered_from_one_request_to_the_next(eng
     try:
         with TestClient(app) as client:
             log_in(client)
+            client.cookies.delete("vs_device")  # không có trình duyệt quen: đếm vào tài khoản (Phase 57)
             for _ in range(5):
                 assert error_of(change(client, current="đoán mò mật khẩu")) == (403, "WRONG_PASSWORD")
             assert error_of(change(client)) == (429, "TOO_MANY_ATTEMPTS")

@@ -334,11 +334,28 @@ class AppUser(Base):
     password_hash: Mapped[str] = mapped_column(Text)  # chuỗi tự mô tả của `accounts.passwords`, không bao giờ rời DB
     role: Mapped[str] = mapped_column(String(20))
     is_locked: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))  # do admin khoá
-    # Đăng nhập sai liên tiếp: đếm từ `failed_since`; đủ số lần trong cửa sổ thì khoá tới `locked_until`.
+    # Chuỗi lần sai mật khẩu từ trình duyệt lạ và từ form đổi mật khẩu (Phase 57): số lần, giờ của lần sai gần nhất,
+    # và lúc hết thời gian phải chờ (`accounts.service.wait_after`).
     failed_logins: Mapped[int] = mapped_column(Integer, server_default=text("0"))
-    failed_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    last_failed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     locked_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrustedDevice(Base):
+    """Một trình duyệt đã đăng nhập đúng vào một tài khoản (Phase 57): nó có bộ đếm lần sai riêng, nên kẻ dò mật khẩu từ
+    nơi khác không làm chủ tài khoản phải chờ. DB chỉ giữ SHA-256 của token trong cookie `vs_device`."""
+
+    __tablename__ = "trusted_device"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    failed_logins: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    last_failed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserSession(Base):

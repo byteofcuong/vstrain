@@ -186,6 +186,39 @@ test("an administrator locks the account, unlocks it, and sets a new password", 
   await withReset.context().close();
 });
 
+test("strangers make the account wait, the owner still gets in on a known browser, and an admin clears the wait (K8, K11)", async ({
+  page,
+  browser,
+}) => {
+  // Phase 57: trình duyệt đã đăng nhập đúng là trình duyệt quen; lần sai từ nơi khác không chặn được nó.
+  const known = await elsewhere(browser, RESET);
+  await known.getByRole("button", { name: "Đăng xuất" }).click();
+  await expect(masthead(known).getByRole("link", { name: "Đăng nhập" })).toBeVisible();
+
+  const stranger = await (await browser.newContext()).newPage();
+  for (let tries = 0; tries < 5; tries += 1) {
+    await attempt(stranger, EMAIL, "đoán mò một mật khẩu");
+    await expect(stranger.getByRole("alert")).toContainText("Email hoặc mật khẩu không đúng");
+  }
+  // Từ trình duyệt lạ, mật khẩu đúng cũng phải chờ.
+  await attempt(stranger, EMAIL, RESET);
+  await expect(stranger.getByRole("alert")).toContainText("Email hoặc mật khẩu không đúng");
+  await logIn(known, EMAIL, RESET, NAME);
+
+  await logIn(page, admin.email, admin.password, admin.displayName);
+  await page.goto("/admin/users");
+  const row = accountRow(page, EMAIL);
+  await expect(row).toContainText(/Đang chờ vì nhập sai, tới \d{2}:\d{2}/);
+  await row.getByRole("button", { name: `Gỡ chờ cho ${EMAIL}` }).click();
+  await expect(page.getByRole("status")).toContainText(`Đã gỡ chờ cho ${EMAIL}.`);
+  await expect(row).toContainText("Đang dùng");
+  await expect(row.getByRole("button", { name: `Gỡ chờ cho ${EMAIL}` })).toHaveCount(0);
+
+  await logIn(stranger, EMAIL, RESET, NAME);
+  await stranger.context().close();
+  await known.context().close();
+});
+
 test("a lab account and a guest are turned away from the accounts page and from its API", async ({ page }) => {
   await page.goto("/admin/users");
   await expect(page.getByRole("main")).toContainText("Trang này cần đăng nhập.");

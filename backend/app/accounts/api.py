@@ -19,6 +19,10 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 SESSION_COOKIE = "vs_session"
 SessionToken = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
+# Cookie của trình duyệt quen (Phase 57): chỉ gửi tới `/api/auth`, nơi đăng nhập và đổi mật khẩu đọc nó.
+DEVICE_COOKIE = "vs_device"
+DEVICE_PATH = "/api/auth"
+DeviceToken = Annotated[str | None, Cookie(alias=DEVICE_COOKIE)]
 
 
 class UserOut(ApiModel):
@@ -57,6 +61,8 @@ class AccountOut(ApiModel):
     role: str
     is_locked: bool
     created_at: dt.datetime
+    # Lúc hết thời gian phải chờ vì nhập sai mật khẩu từ trình duyệt lạ (Phase 57); `null` khi không phải chờ.
+    wait_until: dt.datetime | None = None
 
 
 class AccountList(ApiModel):
@@ -112,13 +118,13 @@ AdminUser = Annotated[AppUser, Depends(require_admin)]
 
 
 @router.post("/login")
-def login(body: Credentials, response: Response, session: SessionDep) -> Me:
+def login(body: Credentials, response: Response, session: SessionDep, device: DeviceToken = None) -> Me:
     try:
         # Giữ một chỗ băm cho cả lần đăng nhập, từ trước câu truy vấn đầu tiên tới sau khi commit. Lần đang chờ
         # tới lượt chưa mở transaction nên không giữ kết nối database, và số lần cùng chờ khoá của một dòng
         # tài khoản không vượt quá số chỗ chạy.
         with passwords.hashing_slot():
-            result = service.log_in(session, body.email, body.password, now=_now())
+            result = service.log_in(session, body.email, body.password, now=_now(), device_token=device)
             # Commit cả khi thất bại: số lần sai phải được lưu thì giới hạn số lần thử mới có nghĩa.
             session.commit()
     except passwords.TooBusy:
@@ -128,7 +134,7 @@ def login(body: Credentials, response: Response, session: SessionDep) -> Me:
         raise ApiError(
             401, "INVALID_CREDENTIALS", "Wrong email or password, or the account is locked after too many attempts"
         )
-    user, token = result
+    user, token, device_token = result
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -137,6 +143,15 @@ def login(body: Credentials, response: Response, session: SessionDep) -> Me:
         samesite="lax",  # trang khác không gửi kèm được cookie trong request ghi
         secure=settings.cookie_secure,
         path="/",
+    )
+    response.set_cookie(
+        DEVICE_COOKIE,
+        device_token,
+        max_age=int(service.DEVICE_LIFETIME.total_seconds()),
+        httponly=True,
+        samesite="strict",  # chỉ đi kèm request từ chính trang này
+        secure=settings.cookie_secure,
+        path=DEVICE_PATH,
     )
     return Me(user=UserOut.model_validate(user))
 
@@ -174,14 +189,27 @@ _BUSY = (503, "LOGIN_BUSY", "Too many passwords are being checked; try again in 
 
 
 @router.post("/password", status_code=204)
-def change_password(body: PasswordChange, user: CurrentUser, session: SessionDep, token: SessionToken = None) -> None:
-    """Đổi mật khẩu của chính mình. Cần mật khẩu hiện tại; đổi xong, các phiên khác của tài khoản kết thúc."""
+def change_password(
+    body: PasswordChange,
+    user: CurrentUser,
+    session: SessionDep,
+    token: SessionToken = None,
+    device: DeviceToken = None,
+) -> None:
+    """Đổi mật khẩu của chính mình. Cần mật khẩu hiện tại; đổi xong, các phiên khác và các trình duyệt quen khác của
+    tài khoản bị quên."""
     try:
         # Giữ một chỗ băm quanh cả việc này, như với đăng nhập: hàng chờ khoá dòng tài khoản cũng nằm trong trần.
         with passwords.hashing_slot():
             try:
                 service.change_password(
-                    session, user.id, token, current=body.current_password, new=body.new_password, now=_now()
+                    session,
+                    user.id,
+                    token,
+                    current=body.current_password,
+                    new=body.new_password,
+                    now=_now(),
+                    keep_device=device,
                 )
             except (service.WrongPassword, service.TooManyAttempts):
                 # Lần nhập sai phải được lưu thì bộ đếm mới có nghĩa. Lỗi nào khác thì không commit gì.
@@ -202,8 +230,14 @@ def change_password(body: PasswordChange, user: CurrentUser, session: SessionDep
 
 @admin_router.get("/users")
 def list_users(_admin: AdminUser, session: SessionDep) -> AccountList:
+    now = _now()
+
+    def out(user: AppUser) -> AccountOut:
+        waiting = user.locked_until if user.locked_until is not None and user.locked_until > now else None
+        return AccountOut.model_validate(user).model_copy(update={"wait_until": waiting})
+
     users = session.scalars(select(AppUser).order_by(AppUser.email))
-    return AccountList(items=[AccountOut.model_validate(user) for user in users])
+    return AccountList(items=[out(user) for user in users])
 
 
 @admin_router.post("/users", status_code=201)
@@ -239,6 +273,8 @@ def _set_locked(session: SessionDep, admin: AppUser, user_id: int, *, locked: bo
         raise ApiError(404, "USER_NOT_FOUND", "No account with this id") from None
     except service.CannotLockSelf:
         raise ApiError(409, "CANNOT_LOCK_SELF", "You cannot lock the account you are using") from None
+    except service.LastAdmin:
+        raise ApiError(409, "LAST_ADMIN", "Locking this account would leave no administrator able to log in") from None
     session.commit()
 
 
@@ -250,7 +286,7 @@ def lock_user(user_id: UserId, admin: AdminUser, session: SessionDep) -> None:
 
 @admin_router.post("/users/{user_id}/unlock", status_code=204)
 def unlock_user(user_id: UserId, admin: AdminUser, session: SessionDep) -> None:
-    """Mở khoá một tài khoản; cũng gỡ việc khoá tạm vì nhập sai mật khẩu nhiều lần."""
+    """Mở khoá một tài khoản; cũng gỡ thời gian chờ vì nhập sai, của tài khoản và mọi trình duyệt quen của nó."""
     _set_locked(session, admin, user_id, locked=False)
 
 

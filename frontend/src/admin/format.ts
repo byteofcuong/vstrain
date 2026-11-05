@@ -114,9 +114,29 @@ const ADMIN_ERRORS: ReadonlyMap<string, MessageKey> = new Map([
   ["FORBIDDEN", "adminError_FORBIDDEN"],
   ["EMAIL_TAKEN", "adminError_EMAIL_TAKEN"],
   ["CANNOT_LOCK_SELF", "adminError_CANNOT_LOCK_SELF"],
+  ["LAST_ADMIN", "adminError_LAST_ADMIN"],
   ["USE_OWN_PASSWORD_FORM", "adminError_USE_OWN_PASSWORD_FORM"],
   ["USER_NOT_FOUND", "adminError_USER_NOT_FOUND"],
 ]);
+
+/**
+ * Trạng thái của một tài khoản như trang tài khoản hiện (Phase 57): bị admin khoá, đang phải chờ vì nhập sai mật khẩu
+ * (tới giờ nào), hay đang dùng. Thời gian chờ đã qua thì không hiện. `waiting` là có nút "Gỡ chờ".
+ */
+export function accountState(
+  account: { isLocked: boolean; waitUntil: string | null },
+  now: number,
+  lang: Lang,
+): { key: MessageKey; values?: Record<string, string>; waiting: boolean } {
+  if (account.isLocked) return { key: "accountLocked", waiting: false };
+  if (account.waitUntil !== null && Date.parse(account.waitUntil) > now) {
+    const time = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+      new Date(account.waitUntil),
+    );
+    return { key: "accountWaiting", values: { time }, waiting: true };
+  }
+  return { key: "accountActive", waiting: false };
+}
 
 /** Lời báo cho một lần bị API vận hành từ chối; mã chưa biết dùng lời chung. */
 export function adminErrorMessage(code: string): MessageKey {

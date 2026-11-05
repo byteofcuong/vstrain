@@ -23,7 +23,7 @@ Bản nháp đặc tả ghi băm mật khẩu bằng Argon2id qua gói `argon2-c
 - **Mọi request ghi phải mang header `X-Requested-With`.** Trang khác không gắn được header tự đặt khi gửi kèm cookie, vì API không cho phép origin nào khác (không bật CORS). Đây là lớp thứ hai bên cạnh `SameSite=Lax`.
 - **Mọi lần đăng nhập thất bại cho cùng một câu trả lời** (`INVALID_CREDENTIALS`), dù là email lạ, sai mật khẩu hay tài khoản đang bị khoá, và đều tốn đúng một lần băm và một dòng nhật ký, để câu trả lời và thời gian trả lời không cho biết email nào có tài khoản. Email lạ được so với một chuỗi băm giả; chuỗi đó được tính lúc API khởi động, để lần đăng nhập đầu tiên không phải tự tính nó và chậm gấp đôi. Đo qua nginx với tham số thật, 20 lần mỗi kiểu: trung vị 285, 291, 287 và 292 ms cho email lạ, sai mật khẩu, đang tự khoá và admin khoá; đăng nhập đúng 292 ms.
 - **Câu trả lời ở `/api/auth/` và `/api/admin/` mang `Cache-Control: no-store`**, kể cả câu trả lời 500 cho lỗi chưa lường trước: lỗi của mọi route được bắt và trả lời ở cùng lớp gắn header này, chi tiết chỉ nằm trong log của server.
-- **Năm lần sai mật khẩu liên tiếp trong 15 phút thì khoá tài khoản 15 phút**, kể cả với mật khẩu đúng. Bộ đếm nằm trên dòng của tài khoản và được khoá dòng khi đọc, nên các lần thử song song không vượt được nó.
+- **Năm lần sai mật khẩu liên tiếp trong 15 phút thì khoá tài khoản 15 phút**, kể cả với mật khẩu đúng. Phase 57 thay luật này bằng thời gian chờ tăng dần (1, 2, 4, 8, rồi 15 phút từ lần sai thứ năm) cộng trình duyệt quen có bộ đếm riêng (`specs/SPEC-khoa-tai-khoan.md`). Bộ đếm nằm trên dòng của tài khoản và được khoá dòng khi đọc, nên các lần thử song song không vượt được nó.
 - **Tài khoản do admin tạo bằng dòng lệnh** (`python -m app.cli create-user`); mật khẩu được hỏi hoặc đọc từ stdin, không nhận qua tham số. Không có tự đăng ký.
 - **Bảng `audit_log`** ghi đăng nhập, đăng nhập sai, khoá, lần thử khi đang khoá, đăng xuất và tạo tài khoản. Nó không bao giờ ghi mật khẩu hay token, và không ghi email đã thử: người dùng hay gõ nhầm mật khẩu vào ô email.
 
@@ -47,7 +47,7 @@ Bản nháp đặc tả ghi băm mật khẩu bằng Argon2id qua gói `argon2-c
 ### Giới hạn số lần thử theo địa chỉ IP
 - Ưu: kẻ tấn công không khoá được tài khoản của người khác.
 - Nhược: sau nginx mọi request đến từ cùng một địa chỉ nếu không cấu hình header chuyển tiếp đúng; kẻ tấn công đổi địa chỉ được.
-- Chưa làm. Cái giá của cách đang dùng: ai biết email của một tài khoản thì khoá được nó 15 phút mỗi lần bằng năm lần thử sai.
+- Chưa làm. Cái giá của cách đang dùng: ai biết email của một tài khoản thì khoá được nó 15 phút mỗi lần bằng năm lần thử sai. Đã sửa ở Phase 57: lần sai từ trình duyệt lạ chỉ làm chậm các lần thử từ trình duyệt lạ; chủ tài khoản vẫn vào được trên trình duyệt đã từng đăng nhập đúng.
 
 ## Consequences
 - Không thêm dependency nào cho phần đăng nhập.

@@ -987,6 +987,10 @@ const MESSAGES = {
   accountSince: { vi: "Ngày tạo", en: "Created" },
   accountActive: { vi: "Đang dùng", en: "Active" },
   accountLocked: { vi: "Đã khoá", en: "Locked" },
+  accountWaiting: { vi: "Đang chờ vì nhập sai, tới {time}", en: "Waiting after wrong passwords, until {time}" },
+  clearWait: { vi: "Gỡ chờ", en: "Clear the wait" },
+  clearWaitFor: { vi: "Gỡ chờ cho {email}", en: "Clear the wait of {email}" },
+  accountWaitClearedNotice: { vi: "Đã gỡ chờ cho {email}.", en: "The wait of {email} is cleared." },
   accountIsYou: { vi: "tài khoản của bạn", en: "your account" },
   lockAccount: { vi: "Khoá", en: "Lock" },
   unlockAccount: { vi: "Mở khoá", en: "Unlock" },
@@ -1016,6 +1020,10 @@ const MESSAGES = {
     en: "A new password is set for {email}; every login of that account has ended.",
   },
   adminError_EMAIL_TAKEN: { vi: "Email này đã có tài khoản.", en: "There is already an account for this email." },
+  adminError_LAST_ADMIN: {
+    vi: "Không khoá được: đây là admin cuối cùng còn đăng nhập được.",
+    en: "Not locked: this is the last administrator still able to log in.",
+  },
   adminError_CANNOT_LOCK_SELF: {
     vi: "Bạn không tự khoá được tài khoản mình đang dùng.",
     en: "You cannot lock the account you are using.",

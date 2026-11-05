@@ -539,6 +539,8 @@ export interface Account {
   role: "submitter" | "admin";
   isLocked: boolean;
   createdAt: string;
+  /** Lúc hết thời gian phải chờ vì nhập sai mật khẩu từ trình duyệt lạ (Phase 57); `null` khi không phải chờ. */
+  waitUntil: string | null;
 }
 
 export interface AccountInput {

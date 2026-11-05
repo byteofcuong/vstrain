@@ -458,3 +458,61 @@ def test_the_schedule_keeps_its_checks_and_the_old_role_of_the_fast_worker_is_fo
     finally:
         engine.dispose()
         drop_database(name)
+
+
+def test_accounts_keep_their_count_under_a_new_name_and_get_a_table_of_known_browsers():
+    # Phase 57 (K10): `failed_since` đổi tên thành `last_failed_at`, giá trị còn nguyên; bảng `trusted_device` xoá theo
+    # tài khoản; downgrade đổi tên lại.
+    name = f"{TEST_DATABASE}_trusted_device"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    try:
+        schema.upgrade(url, "0021")
+        with engine.begin() as connection:
+            user = connection.execute(
+                text(
+                    "INSERT INTO app_user (email, display_name, password_hash, role, failed_logins, failed_since) "
+                    "VALUES ('lab@example.org', 'x', 'h', 'submitter', 3, '2026-11-05T09:00:00Z') RETURNING id"
+                )
+            ).scalar_one()
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            row = connection.execute(text("SELECT failed_logins, last_failed_at FROM app_user")).one()
+            assert (row[0], row[1].isoformat()) == (3, "2026-11-05T09:00:00+00:00")
+            connection.execute(
+                text(
+                    "INSERT INTO trusted_device (user_id, token_hash, created_at, last_used_at) "
+                    "VALUES (:u, :h, now(), now())"
+                ),
+                {"u": user, "h": "a" * 64},
+            )
+            with pytest.raises(IntegrityError, match="token_hash"):
+                with connection.begin_nested():
+                    connection.execute(
+                        text(
+                            "INSERT INTO trusted_device (user_id, token_hash, created_at, last_used_at) "
+                            "VALUES (:u, :h, now(), now())"
+                        ),
+                        {"u": user, "h": "a" * 64},
+                    )
+            connection.execute(text("DELETE FROM app_user"))
+            assert connection.execute(text("SELECT count(*) FROM trusted_device")).scalar_one() == 0
+            connection.execute(
+                text(
+                    "INSERT INTO app_user (email, display_name, password_hash, role, failed_logins, last_failed_at) "
+                    "VALUES ('lab@example.org', 'x', 'h', 'submitter', 2, '2026-11-06T09:00:00Z')"
+                )
+            )
+
+        schema.downgrade(url, "0021")
+        assert "trusted_device" not in table_names(url)
+        with engine.begin() as connection:
+            row = connection.execute(text("SELECT failed_logins, failed_since FROM app_user")).one()
+            assert (row[0], row[1].isoformat()) == (2, "2026-11-06T09:00:00+00:00")
+
+        schema.upgrade(url)
+        assert "trusted_device" in table_names(url)
+    finally:
+        engine.dispose()
+        drop_database(name)

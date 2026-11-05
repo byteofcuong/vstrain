@@ -197,10 +197,11 @@ def test_four_wrong_passwords_do_not_lock_and_a_good_login_clears_the_count(clie
     assert log_in(client).status_code == 200
 
 
-def test_wrong_passwords_more_than_fifteen_minutes_apart_do_not_add_up(client, session, user):
+def test_wrong_passwords_more_than_a_day_apart_do_not_add_up(client, session, user):
+    # Phase 57: chuỗi lần sai về 0 sau 24 giờ không sai (trước đó là cửa sổ 15 phút).
     for _ in range(4):
         log_in(client, password="sai mật khẩu rồi")
-    user.failed_since -= dt.timedelta(minutes=16)
+    user.last_failed_at -= dt.timedelta(hours=24, seconds=1)
     session.flush()
 
     log_in(client, password="sai mật khẩu rồi")
@@ -446,15 +447,20 @@ def test_attempts_made_while_locked_do_not_extend_the_lock(client, session, user
     assert user.locked_until == until
 
 
-def test_after_a_lock_has_passed_one_wrong_password_does_not_lock_again(client, session, user):
+def test_after_a_wait_has_passed_one_more_wrong_password_waits_again_for_longer(client, session, user):
+    # Phase 57: chuỗi không về 0 khi hết thời gian chờ; lần sai kế tiếp chờ gấp đôi.
     for _ in range(5):
         log_in(client, password="sai mật khẩu rồi")
-    user.locked_until -= dt.timedelta(minutes=16)
+    user.locked_until -= dt.timedelta(minutes=2)
+    user.last_failed_at -= dt.timedelta(minutes=2)
     session.flush()
 
     log_in(client, password="sai mật khẩu rồi")
 
-    assert log_in(client).status_code == 200
+    session.refresh(user)
+    assert user.failed_logins == 6
+    assert dt.timedelta(minutes=1, seconds=50) < user.locked_until - dt.datetime.now(dt.UTC) <= dt.timedelta(minutes=2)
+    assert log_in(client).status_code == 401
 
 
 def test_an_admin_locked_account_is_refused_like_any_other_failure(client, session, user):
