@@ -181,6 +181,8 @@ def gene_coverage_backfill(context: JobContext) -> dict[str, Any]:
             if raw.id not in aligned:
                 continue
             sample = session.get(Sample, raw.id)
+            if sample is None:  # bị xoá trong lúc gióng lại (Phase 59): lần xoá không chờ job này
+                continue
             sample.meta = {**(sample.meta or {}), **_coverages(context, pathogen, name, raw.internal_id)}
             filled.append(raw.id)
         session.commit()
@@ -192,6 +194,8 @@ def gene_coverage_backfill(context: JobContext) -> dict[str, Any]:
             placed += len(place_sample(context, sample_id).placed)
         except Exception as error:
             session.rollback()
+            if session.scalar(select(Sample.id).where(Sample.id == sample_id)) is None:
+                continue  # bị xoá trước lần gắn tạm (Phase 59): không phải lỗi của job
             failures.append(f"sample {sample_id}: {type(error).__name__}: {str(error)[:200]}")
     if failures:
         raise PlacementFailed(len(filled), failures)

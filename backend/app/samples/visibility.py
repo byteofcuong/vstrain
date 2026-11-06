@@ -19,7 +19,7 @@ class WrongState(ValueError):
     """Mẫu không ở trạng thái cho phép việc này (chỉ `accepted` mới ẩn được, chỉ `hidden` mới hiện lại được)."""
 
 
-def change_visibility(session: Session, sample: Sample, *, hide: bool) -> list[str]:
+def change_visibility(session: Session, sample: Sample, *, hide: bool, reason: str | None = None) -> list[str]:
     """Ẩn (`hide`) hay hiện lại `sample`; trả về slug các dataset được xếp publish lại. Chỉ flush, không commit.
 
     Hiện lại thì giữ dấu rút: bản ghi đã rút mà admin cho hiện lại không bị lần nạp sau ẩn lại. Bên gọi nên lấy
@@ -33,6 +33,8 @@ def change_visibility(session: Session, sample: Sample, *, hide: bool) -> list[s
     if sample.status != current.value:
         raise WrongState(f"Only a sample that is {current.value} can become {wanted.value}")
     sample.status = wanted.value
+    # Lý do ẩn (Phase 59): chỉ phòng đã nộp và admin thấy; hiện lại thì xoá.
+    sample.hidden_reason = reason if hide else None
     if hide and WITHDRAWN in (sample.meta or {}):
         sample.meta = {key: value for key, value in sample.meta.items() if key != WITHDRAWN}
     session.flush()

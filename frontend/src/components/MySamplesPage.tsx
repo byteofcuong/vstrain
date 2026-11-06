@@ -1,18 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { listDatasets, listSubmissions, publishSample, setSampleHidden, type Submission } from "../api";
+import {
+  ApiError,
+  SUBMISSIONS_PER_PAGE,
+  deleteSubmission,
+  listDatasets,
+  listSubmissions,
+  publishSample,
+  setSampleHidden,
+  submissionsExportUrl,
+  type Submission,
+} from "../api";
 import { unitName, useProvinces } from "../data/provinces";
 import { datasetPath } from "../route";
 import { useAuth } from "../state/auth";
+import type { MessageKey } from "../i18n";
 import { useT, useUi } from "../state/store";
 import { useSubmissions } from "../state/submissions";
-import { canCorrect, canPublish, droppedReasonKey, kindLabel, rejectionMessage } from "../submit/form";
+import {
+  canCorrect,
+  canDelete,
+  canPublish,
+  deleteRefusal,
+  droppedReasonKey,
+  hideReasonTooLong,
+  kindLabel,
+  lastPageOffset,
+  offsetOf,
+  pagingKey,
+  rejectionMessage,
+  type Paging,
+} from "../submit/form";
 import { checkingIsSlow, nextRefresh } from "../submit/progress";
 import { Choice } from "./Choice";
 import { Link } from "./Link";
+import { useDebounced } from "./useDebounced";
 
 type Scope = "mine" | "all";
-type Loaded = { state: "loading" } | { state: "ready"; items: Submission[] } | { state: "error" };
+type Loaded = { state: "loading" } | { state: "ready"; items: Submission[]; total: number } | { state: "error" };
 
 function when(iso: string, lang: "vi" | "en"): string {
   return new Intl.DateTimeFormat(lang === "vi" ? "vi-VN" : "en-GB", { dateStyle: "short", timeStyle: "short" }).format(
@@ -40,8 +65,17 @@ export function MySamplesPage() {
     return () => controller.abort();
   }, []);
   const [scope, setScope] = useState<Scope>("mine");
+  // Ô tìm và trang (Phase 59): tìm sau khi ngừng gõ 300 ms; đổi phạm vi hay chuỗi tìm thì về trang đầu.
+  const [query, setQuery] = useState("");
+  const [search] = useDebounced(query, 300);
+  // Trang gắn với phạm vi và chuỗi tìm của nó: đổi một trong hai thì lần tải đầu đã là trang đầu (review P59 pha 2).
+  const pageKey = pagingKey(scope, search);
+  const [paging, setPaging] = useState<Paging>({ key: pageKey, offset: 0 });
+  const offset = offsetOf(paging, pageKey);
+  const setOffset = useCallback((value: number) => setPaging({ key: pageKey, offset: value }), [pageKey]);
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [actionFailed, setActionFailed] = useState(false);
+  const [refusal, setRefusal] = useState<MessageKey | null>(null);
   // Mẫu đang được công bố: mọi nút "Công bố" bị khoá cho tới khi xong.
   const [publishing, setPublishing] = useState<string | null>(null);
   // Trong lúc còn mẫu đang được kiểm tra, danh sách tự tải lại: nhanh lúc đầu, chậm dần, rồi thôi và nói ra
@@ -54,15 +88,20 @@ export function MySamplesPage() {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const page = await listSubmissions(scope, signal);
-        setLoaded({ state: "ready", items: page.items });
+        const page = await listSubmissions(scope, { q: search, offset }, signal);
+        if (page.items.length === 0 && page.total > 0 && offset > 0) {
+          // Trang đã trống (vừa xoá mẫu cuối của trang cuối): về trang cuối còn mẫu.
+          setOffset(lastPageOffset(page.total, SUBMISSIONS_PER_PAGE));
+          return;
+        }
+        setLoaded({ state: "ready", items: page.items, total: page.total });
       } catch (error) {
         if (signal?.aborted) return;
         console.error(error);
         setLoaded({ state: "error" });
       }
     },
-    [scope],
+    [scope, search, offset, setOffset],
   );
 
   useEffect(() => {
@@ -136,13 +175,37 @@ export function MySamplesPage() {
   };
 
   const setHidden = async (item: Submission, hidden: boolean) => {
+    // Ẩn thì hỏi lý do (Phase 59): phòng đã nộp thấy nó. Bấm "Huỷ" thì không ẩn.
+    const reason = hidden ? window.prompt(t("hideReasonPrompt", { name: item.displayName }), "") : "";
+    if (reason === null) return;
     setActionFailed(false);
+    setRefusal(null);
+    if (hideReasonTooLong(reason)) {
+      setRefusal("hideReasonTooLong");
+      return;
+    }
     try {
-      await setSampleHidden(item.internalId, hidden);
+      await setSampleHidden(item.internalId, hidden, reason.trim() || undefined);
       await load();
     } catch (error) {
       console.error(error);
       setActionFailed(true);
+    }
+  };
+
+  const remove = async (item: Submission) => {
+    if (!window.confirm(t("deleteConfirm", { name: item.displayName }))) return;
+    setActionFailed(false);
+    setRefusal(null);
+    try {
+      await deleteSubmission(item.internalId);
+      await load();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) setRefusal(deleteRefusal(error.code));
+      else {
+        console.error(error);
+        setActionFailed(true);
+      }
     }
   };
 
@@ -183,6 +246,28 @@ export function MySamplesPage() {
           {t("actionFailed")}
         </p>
       )}
+      {refusal !== null && (
+        <p className="notice" role="alert">
+          {t(refusal)}
+        </p>
+      )}
+
+      <div className="samples-tools">
+        <div className="field">
+          <label htmlFor="samples-search">{t("searchSamples")}</label>
+          <input
+            id="samples-search"
+            type="search"
+            maxLength={100}
+            placeholder={t("searchSamplesHint")}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        <a className="button" href={submissionsExportUrl(everyone ? "all" : "mine", search)} download>
+          {t("downloadSamples")}
+        </a>
+      </div>
 
       {checking && refreshStopped && (
         <div className="notice" role="status">
@@ -201,7 +286,9 @@ export function MySamplesPage() {
           </button>
         </div>
       )}
-      {loaded.state === "ready" && loaded.items.length === 0 && <p className="hint">{t("noSubmissions")}</p>}
+      {loaded.state === "ready" && loaded.items.length === 0 && (
+        <p className="hint">{t(search.trim() === "" ? "noSubmissions" : "noMatchingSamples")}</p>
+      )}
       {loaded.state === "ready" && loaded.items.length > 0 && (
         <table className="submissions">
           <thead>
@@ -220,22 +307,29 @@ export function MySamplesPage() {
           <tbody>
             {loaded.items.map((item) => (
               <tr key={item.internalId} data-stage={item.stage}>
-                <th scope="row">
+                <th scope="row" data-label={t("sampleName")}>
                   {item.displayName}
                   <small>{item.internalId}</small>
+                  {item.labCode && <small className="lab-code">{t("labCodeShort", { code: item.labCode })}</small>}
                 </th>
-                <td>{item.collectionDate}</td>
-                <td>{unitName(provinces.units, item.unitCode, lang)}</td>
-                <td>
-                  {item.lineage?.toUpperCase() ?? ""}
+                <td data-label={t("collectionDate")}>{item.collectionDate}</td>
+                <td data-label={t("adminUnit")}>
+                  {unitName(provinces.units, item.unitCode, lang)}
+                  {item.district && <small>{item.district}</small>}
+                </td>
+                <td data-label={t("serotype")}>
+                  {item.lineage?.toUpperCase()}
                   {item.kind !== null && (
                     <small className="kind" data-kind={item.kind}>
                       {t(kindLabel(item.kind).key, { gene: kindLabel(item.kind).gene ?? "" })}
                     </small>
                   )}
                 </td>
-                <td>
+                <td data-label={t("stageLabel")}>
                   <span className="stage">{t(`stage_${item.stage}`)}</span>
+                  {item.hiddenReason && (
+                    <small className="hidden-reason">{t("hiddenReasonNote", { reason: item.hiddenReason })}</small>
+                  )}
                   {item.publishedAt === null && <span className="tag tag--private">{t("unpublishedTag")}</span>}
                   {item.stage === "rejected" && <small>{t(rejectionMessage(item.rejectCode))}</small>}
                   {checkingIsSlow(item, Date.now()) && (
@@ -278,6 +372,16 @@ export function MySamplesPage() {
                       {t("publishSample")}
                     </button>
                   )}
+                  {canDelete(item) && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      aria-label={t("deleteSampleNamed", { name: item.displayName })}
+                      onClick={() => void remove(item)}
+                    >
+                      {t("deleteSample")}
+                    </button>
+                  )}
                   {admin && (item.status === "accepted" || item.status === "hidden") && (
                     <button
                       type="button"
@@ -288,13 +392,38 @@ export function MySamplesPage() {
                     </button>
                   )}
                 </td>
-                <td>{when(item.submittedAt, lang)}</td>
-                <td>{item.submitterName}</td>
-                {everyone && <td>{item.labName}</td>}
+                <td data-label={t("submittedAt")}>{when(item.submittedAt, lang)}</td>
+                <td data-label={t("submitter")}>{item.submitterName}</td>
+                {everyone && <td data-label={t("labColumn")}>{item.labName}</td>}
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {loaded.state === "ready" && loaded.total > SUBMISSIONS_PER_PAGE && (
+        <nav className="pager" aria-label={t("pagesOfSamples")}>
+          <button
+            type="button"
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - SUBMISSIONS_PER_PAGE))}
+          >
+            {t("previousPage")}
+          </button>
+          <span role="status">
+            {t("pageRange", {
+              first: String(offset + 1),
+              last: String(offset + loaded.items.length),
+              total: String(loaded.total),
+            })}
+          </span>
+          <button
+            type="button"
+            disabled={offset + SUBMISSIONS_PER_PAGE >= loaded.total}
+            onClick={() => setOffset(offset + SUBMISSIONS_PER_PAGE)}
+          >
+            {t("nextPage")}
+          </button>
+        </nav>
       )}
     </main>
   );

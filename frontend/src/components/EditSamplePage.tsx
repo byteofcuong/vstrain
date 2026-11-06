@@ -6,7 +6,14 @@ import { useAuth } from "../state/auth";
 import { useT } from "../state/store";
 import { useSubmissions } from "../state/submissions";
 import { canCorrect, correctionMessage, problemMessage, typedDate } from "../submit/form";
-import { METADATA_FIELDS, SampleFields, missingFields, useSampleFields, type MetadataField } from "./SampleFields";
+import {
+  METADATA_FIELDS,
+  SampleFields,
+  missingFields,
+  privateValue,
+  useSampleFields,
+  type MetadataField,
+} from "./SampleFields";
 import { Link } from "./Link";
 import { navigate } from "../route";
 
@@ -103,6 +110,9 @@ function EditForm({ submission }: { submission: Submission }) {
     dateText: typed?.text ?? "",
     unitCode: submission.unitCode ?? "",
     host: submission.host ?? "",
+    district: submission.district ?? "",
+    labCode: submission.labCode ?? "",
+    sentBy: submission.sentBy ?? "",
   });
   const [problems, setProblems] = useState<Problems>({});
   const [failure, setFailure] = useState<MessageKey | null>(null);
@@ -129,6 +139,9 @@ function EditForm({ submission }: { submission: Submission }) {
         collectionDate: fields.date.value,
         unitCode: fields.chosenUnit,
         host: fields.host || null,
+        district: privateValue(fields.district),
+        labCode: privateValue(fields.labCode),
+        sentBy: privateValue(fields.sentBy),
       });
       setJustCorrected(saved.displayName);
       navigate("/mine");

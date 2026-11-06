@@ -13,11 +13,12 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol, TypeVar
 
-from sqlalchemy import false, func, null, select
+from sqlalchemy import Select, delete, false, func, null, or_, select
 from sqlalchemy.orm import Session
 
 from app.accounts.service import record
 from app.config import settings
+from app.geo.normalize import place_key, strip_diacritics
 from app.jobs import queue
 from app.jobs.schedule import queue_republish
 from app.models import (
@@ -29,6 +30,7 @@ from app.models import (
     Job,
     JobStatus,
     Lab,
+    PlaceAlias,
     Sample,
     SampleAlignment,
     SamplePlacement,
@@ -41,13 +43,14 @@ from app.models import (
 )
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
-from app.samples.queries import public_or
+from app.samples.queries import lock_for_visibility_change, public_or
 from app.submissions.confidence import confidence
 from app.submissions.kinds import fits, kind_of, submission_min_length
 from app.submissions.ownership import of_lab
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
+    Details,
     InvalidSubmission,
     Problem,
     SequenceLimits,
@@ -55,6 +58,7 @@ from app.submissions.validate import (
     check_metadata,
     check_submission,
     clean_collection_date,
+    clean_details,
     pair_batch,
     read_fasta_records,
     read_metadata,
@@ -115,6 +119,10 @@ class NoLab(PermissionError):
 
 class BeingChecked(RuntimeError):
     """Việc kiểm tra của mẫu còn đang chờ hoặc đang chạy."""
+
+
+class InABuild(RuntimeError):
+    """Mẫu đã vào ít nhất một build, kể cả build cũ: nó nằm trong file bất biến của build đó (ADR-009)."""
 
 
 class NotEditable(RuntimeError):
@@ -189,6 +197,13 @@ def _province_named(
     key = unicodedata.normalize("NFC", text).casefold()
     named = [unit for unit in provinces if unicodedata.normalize("NFC", unit.name_vi).casefold() == key]
     if not named:
+        # Phase 59: tên như Excel hay ghi ("Ha Noi", "TP Hồ Chí Minh", "Saigon"), qua khoá so khớp và bảng tên thay thế
+        # của bộ phân giải địa danh dùng chung với GenBank (`app/geo`).
+        plain = place_key(text)
+        alias = session.scalar(select(PlaceAlias.unit_code).where(PlaceAlias.key == plain)) if plain else None
+        aliased = {place_key(unit.name_vi) for unit in provinces if unit.code == alias}
+        named = [unit for unit in provinces if plain and place_key(unit.name_vi) in {plain} | aliased]
+    if not named:
         raise InvalidSubmission([Problem("unitCode", "UNKNOWN_UNIT", "No province with this code or name")])
     if date is None:
         return named[0]
@@ -243,15 +258,22 @@ def _checked_with_unit(
     unit_code: str,
     today: dt.date,
     unit_of: Callable[[str, CollectionDate | None], AdminUnit] | None = None,
-) -> tuple[_Checked, AdminUnit]:
-    """Chạy phép kiểm tra các trường rồi xét tỉnh; ném `InvalidSubmission` kèm mọi lỗi của cả hai.
+    details: tuple[str | None, str | None, str | None] = (None, None, None),
+) -> tuple[_Checked, AdminUnit, Details]:
+    """Chạy phép kiểm tra các trường, ba trường riêng (quận/huyện, mã của phòng, đơn vị gửi) rồi xét tỉnh; ném
+    `InvalidSubmission` kèm mọi lỗi của cả ba.
 
     `unit_of` tìm tỉnh từ thứ người nộp ghi; mặc định là theo mã (form).
     """
     problems: list[Problem] = []
-    cleaned = unit = None
+    cleaned = unit = clean = None
     try:
         cleaned = check()
+    except InvalidSubmission as error:
+        problems.extend(error.problems)
+    try:
+        district, lab_code, sent_by = details
+        clean = clean_details(district=district, lab_code=lab_code, sent_by=sent_by)
     except InvalidSubmission as error:
         problems.extend(error.problems)
     # Tỉnh được xét cả khi trường khác sai, để form báo mọi lỗi trong một lượt.
@@ -263,9 +285,9 @@ def _checked_with_unit(
         unit = unit_of(unit_code, date) if unit_of else _unit_of(session, unit_code, date)
     except InvalidSubmission as error:
         problems.extend(error.problems)
-    if problems or cleaned is None or unit is None:
+    if problems or cleaned is None or unit is None or clean is None:
         raise InvalidSubmission(problems)
-    return cleaned, unit
+    return cleaned, unit, clean
 
 
 def submit(
@@ -280,6 +302,9 @@ def submit(
     today: dt.date,
     allow_identical: bool = False,
     publish: bool = False,
+    district: str | None = None,
+    lab_code: str | None = None,
+    sent_by: str | None = None,
 ) -> Sample:
     """Lưu một mẫu vừa nộp ở trạng thái `received` và xếp job kiểm tra nó.
 
@@ -290,7 +315,7 @@ def submit(
     """
     hold_limits(session, user, 1)
 
-    cleaned, unit = _checked_with_unit(
+    cleaned, unit, details = _checked_with_unit(
         session,
         lambda: check_submission(
             display_name=display_name,
@@ -303,13 +328,14 @@ def submit(
         collection_date=collection_date,
         unit_code=unit_code,
         today=today,
+        details=(district, lab_code, sent_by),
     )
     # Hai lần nộp cùng lúc của một tài khoản đi lần lượt nhờ khoá ở `hold_limits`, nên lần sau thấy mẫu của lần trước.
     sha256 = hashlib.sha256(cleaned.sequence.encode("ascii")).hexdigest()
     matches, identical_to = identical_samples(session, user, sha256)
     if identical_to and not allow_identical:
         raise IdenticalSequence(matches, identical_to)
-    return _store(session, user, cleaned, unit, sha256, identical_to, publish=publish)
+    return _store(session, user, cleaned, unit, sha256, identical_to, publish=publish, details=details)
 
 
 def hold_limits(session: Session, user: AppUser, count: int) -> int:
@@ -356,6 +382,7 @@ def _store(
     identical_to: int,
     *,
     publish: bool,
+    details: Details,
 ) -> Sample:
     """Lưu một mẫu đã qua kiểm tra ở trạng thái `received`, kèm chuỗi, lần nộp, job kiểm tra và dòng nhật ký.
 
@@ -393,7 +420,17 @@ def _store(
     # Đứng trước job dựng cây trong hàng đợi: người nộp đang chờ kết quả.
     job = queue.enqueue(session, INGEST_JOB, {"sample_id": sample.id}, priority=queue.INTERACTIVE)
     # Phòng là phòng `hold_limits` vừa đọc lại dưới khoá (Phase 58).
-    session.add(Submission(sample_id=sample.id, submitter_id=user.id, lab_id=user.lab_id, job_id=job.id))
+    session.add(
+        Submission(
+            sample_id=sample.id,
+            submitter_id=user.id,
+            lab_id=user.lab_id,
+            job_id=job.id,
+            district=details.district,
+            lab_code=details.lab_code,
+            sent_by=details.sent_by,
+        )
+    )
     # Mẫu được nộp dù đã được báo là giống hệt: nhật ký giữ lại số mẫu giống hệt lúc đó.
     noted = {"publish": publish} | ({"identical_to": identical_to} if identical_to else {})
     record(session, user.id, "sample_submitted", f"sample:{sample.internal_id}", **noted)
@@ -408,6 +445,9 @@ _BATCH_FIELDS = {
     "unitCode": "province",
     "host": "host",
     "fasta": "sequence",
+    "district": "district",
+    "labCode": "lab_code",
+    "sentBy": "sent_by",
 }
 
 
@@ -462,7 +502,9 @@ def submit_batch(
             items.append(BatchItem(paired.name, "invalid", problems=paired.problems))
             continue
         try:
-            cleaned, unit = _checked_row(session, paired.name, paired.record.text, paired.row, limits, today, provinces)
+            cleaned, unit, details = _checked_row(
+                session, paired.name, paired.record.text, paired.row, limits, today, provinces
+            )
         except InvalidSubmission as error:
             moved = [Problem(_BATCH_FIELDS.get(one.field, one.field), one.code, one.message) for one in error.problems]
             items.append(BatchItem(paired.name, "invalid", problems=moved))
@@ -477,7 +519,7 @@ def submit_batch(
             BatchItem(
                 paired.name,
                 "submitted",
-                sample=_store(session, user, cleaned, unit, sha256, identical_to, publish=publish),
+                sample=_store(session, user, cleaned, unit, sha256, identical_to, publish=publish, details=details),
             )
         )
 
@@ -495,7 +537,7 @@ def _checked_row(
     limits: SequenceLimits,
     today: dt.date,
     provinces: Sequence[AdminUnit],
-) -> tuple[CleanSubmission, AdminUnit]:
+) -> tuple[CleanSubmission, AdminUnit, Details]:
     """Một dòng của lô qua đúng các phép kiểm tra của nộp lẻ; tỉnh theo mã hoặc theo tên."""
     return _checked_with_unit(
         session,
@@ -511,6 +553,7 @@ def _checked_row(
         unit_code=row["province"],
         today=today,
         unit_of=lambda value, date: _province_named(session, value, date, provinces),
+        details=(row["district"], row["lab_code"], row["sent_by"]),
     )
 
 
@@ -524,8 +567,11 @@ def edit(
     unit_code: str,
     host: str | None,
     today: dt.date,
+    district: str | None = None,
+    lab_code: str | None = None,
+    sent_by: str | None = None,
 ) -> int:
-    """Sửa tên, ngày, tỉnh và vật chủ của một mẫu đã được nhận; trả về id của mẫu. Chỉ flush.
+    """Sửa tên, ngày, tỉnh, vật chủ và ba trường riêng của một mẫu đã được nhận; trả về id của mẫu. Chỉ flush.
 
     Chỉ người thuộc phòng đã nộp mẫu sửa được (Phase 58). Chuỗi không sửa được: chuỗi khác là mẫu khác. Mẫu đang là
     tip chính thức của một cây thì cây đó được publish lại (các cột viết lại từ database, cây không bị dựng lại).
@@ -533,14 +579,14 @@ def edit(
     gì được ghi.
     """
     found = session.execute(
-        select(Sample, func.coalesce(of_lab(user), false()), Job.status)
+        select(Sample, func.coalesce(of_lab(user), false()), Job.status, Submission)
         .join(Submission, Submission.sample_id == Sample.id)
         .outerjoin(Job, Job.id == Submission.job_id)
         .where(Sample.internal_id == internal_id)
     ).one_or_none()
     if found is None:
         raise LookupError(f"No submission with id {internal_id}")
-    sample, mine, job_status = found
+    sample, mine, job_status, submission = found
     if not mine:
         # Admin xem được mẫu này nên được nói rõ lý do; phòng khác thì không được biết là có nó.
         if user.role == UserRole.ADMIN.value:
@@ -551,9 +597,10 @@ def edit(
     if sample.status != SampleStatus.ACCEPTED.value:
         raise NotEditable(f"Sample {internal_id} is {sample.status}")
 
-    cleaned, unit = _checked_with_unit(
+    cleaned, unit, details = _checked_with_unit(
         session,
         lambda: check_metadata(display_name=display_name, collection_date=collection_date, host=host, today=today),
+        details=(district, lab_code, sent_by),
         collection_date=collection_date,
         unit_code=unit_code,
         today=today,
@@ -575,10 +622,17 @@ def edit(
     if cleaned.host != sample.host:
         changed.append("host")
         sample.host = cleaned.host
+    # Ba trường riêng không có ở bản publish: đổi chúng không cần publish lại (Phase 59).
+    private = []
+    for name, attribute in (("district", "district"), ("labCode", "lab_code"), ("sentBy", "sent_by")):
+        if getattr(details, attribute) != getattr(submission, attribute):
+            private.append(name)
+            setattr(submission, attribute, getattr(details, attribute))
     if changed:
         session.flush()
         queue_republish(session, [sample.id])
-        record(session, user.id, "sample_edited", f"sample:{sample.internal_id}", fields=sorted(changed))
+    if changed or private:
+        record(session, user.id, "sample_edited", f"sample:{sample.internal_id}", fields=sorted(changed + private))
         session.flush()
     return sample.id
 
@@ -614,6 +668,42 @@ def publish(session: Session, user: AppUser, internal_id: str) -> int:
     record(session, user.id, "sample_published", f"sample:{sample.internal_id}", by=by)
     session.flush()
     return sample.id
+
+
+def delete_submission(session: Session, user: AppUser, internal_id: str) -> None:
+    """Xoá hẳn một mẫu nộp chưa từng vào build nào (Phase 59); chỉ flush.
+
+    Người của phòng đã nộp mẫu hoặc admin. Ném `LookupError` (không có, mẫu GenBank, phòng khác), `BeingChecked`
+    (một job còn chờ hay đang chạy nói tới mẫu) hoặc `InABuild`; khi đó chưa có gì bị xoá. Khoá ngoại kéo theo chuỗi,
+    kết quả gióng, chỗ gắn tạm, lần nộp, ghi chú bị loại; job ở lại (`submission.job_id` là SET NULL).
+
+    Thứ tự khoá như ẩn, hiện: khoá advisory loại trừ trước, rồi dòng mẫu. Bước chọn mẫu của build giữ cùng khoá ở chế
+    độ chia sẻ tới khi ghi xong `build_sample` (`lock_for_selection`), nên việc xét `build_sample` dưới đây không chạy
+    đua với nó.
+    """
+    lock_for_visibility_change(session)
+    found = session.execute(
+        select(Sample, func.coalesce(of_lab(user), false()), Submission.lab_id)
+        .join(Submission, Submission.sample_id == Sample.id)
+        .where(Sample.internal_id == internal_id)
+        .with_for_update(of=Sample)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if found is None:
+        raise LookupError(f"No submission with id {internal_id}")
+    sample, mine, lab_id = found
+    if not mine and user.role != UserRole.ADMIN.value:
+        raise LookupError(f"No submission with id {internal_id}")
+    waiting = select(Job.id).where(Job.status.in_(_WAITING), Job.params.contains({"sample_id": sample.id}))
+    if session.scalar(waiting.limit(1)) is not None:
+        raise BeingChecked(f"Sample {internal_id} is still being checked")
+    if session.scalar(select(BuildSample.build_id).where(BuildSample.sample_id == sample.id).limit(1)) is not None:
+        raise InABuild(f"Sample {internal_id} is part of a build")
+    session.execute(delete(Sample).where(Sample.id == sample.id))
+    session.expunge(sample)
+    # Không ghi tên mẫu hay metadata: chỉ ai xoá và mẫu của phòng nào.
+    record(session, user.id, "sample_deleted", f"sample:{internal_id}", by="lab" if mine else "admin", lab_id=lab_id)
+    session.flush()
 
 
 def _stage(status: str, job_status: str | None, in_tree: bool, placed: bool) -> str:
@@ -740,6 +830,10 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "submitted_at": submission.created_at,
             "submitter_name": submitter,
             "lab_name": lab_name,
+            "district": submission.district,
+            "lab_code": submission.lab_code,
+            "sent_by": submission.sent_by,
+            "hidden_reason": sample.hidden_reason if sample.status == SampleStatus.HIDDEN.value else None,
             "in_datasets": member_of[sample.id],
             "placements": placed_on[sample.id],
             "dropped_from": dropped_from[sample.id],
@@ -747,15 +841,64 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
     return [described[sample_id] for sample_id in sample_ids if sample_id in described]
 
 
+def _marks() -> tuple[str, str]:
+    """Hai chuỗi cho `translate` của PostgreSQL: mọi chữ Latin có dấu (cả hoa lẫn thường) và chữ không dấu của nó."""
+    marked, plain = [], []
+    for code in range(0xC0, 0x1EFA):
+        letter = chr(code)
+        bare = strip_diacritics(letter).lower()
+        if len(bare) == 1 and bare.isascii() and bare.isalpha() and bare != letter.lower():
+            marked.append(letter)
+            plain.append(bare)
+    return "".join(marked), "".join(plain)
+
+
+_MARKED, _PLAIN = _marks()
+
+
+def _folded(column: Any) -> Any:
+    """Cột ở dạng không dấu, chữ thường, như `fold_search` làm với chuỗi tìm."""
+    return func.translate(func.lower(column), _MARKED, _PLAIN)
+
+
+def fold_search(text: str) -> str:
+    """Chuỗi tìm ở dạng không dấu, chữ thường; `\\`, `%`, `_` được thoát để là chữ trong LIKE."""
+    plain = strip_diacritics(unicodedata.normalize("NFC", text)).lower()
+    return plain.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def matching(q: str | None) -> tuple[Any, ...]:
+    """Điều kiện tìm (Phase 59): chuỗi con, không phân biệt hoa thường và dấu, trong tên mẫu, mã nội bộ, mã phòng."""
+    if not q or not q.strip():
+        return ()
+    pattern = f"%{fold_search(q.strip())}%"
+    return (
+        or_(
+            _folded(Sample.display_name).like(pattern, escape="\\"),
+            func.lower(Sample.internal_id).like(pattern, escape="\\"),
+            _folded(Submission.lab_code).like(pattern, escape="\\"),
+        ),
+    )
+
+
+def submission_ids(session: Session, *, viewer: AppUser | None, q: str | None = None) -> Select:
+    """Mã các mẫu đã nộp mà `viewer` được thấy (`None`: mọi phòng, cho admin), khớp `q`, mới nhất trước."""
+    mine = () if viewer is None else (of_lab(viewer),)
+    return (
+        select(Submission.sample_id)
+        .join(Sample, Sample.id == Submission.sample_id)
+        .where(*mine, *matching(q))
+        .order_by(Submission.sample_id.desc())
+    )
+
+
 def list_submissions(
-    session: Session, *, viewer: AppUser | None, limit: int, offset: int
+    session: Session, *, viewer: AppUser | None, limit: int, offset: int, q: str | None = None
 ) -> tuple[list[dict[str, Any]], int]:
     """Một trang mẫu đã nộp, mới nhất trước: của phòng của `viewer`, hay của mọi phòng khi `viewer` là `None`."""
-    mine = () if viewer is None else (of_lab(viewer),)
-    total = session.scalar(select(func.count()).select_from(Submission).where(*mine)) or 0
-    sample_ids = session.scalars(
-        select(Submission.sample_id).where(*mine).order_by(Submission.sample_id.desc()).limit(limit).offset(offset)
-    ).all()
+    found = submission_ids(session, viewer=viewer, q=q)
+    total = session.scalar(select(func.count()).select_from(found.order_by(None).subquery())) or 0
+    sample_ids = session.scalars(found.limit(limit).offset(offset)).all()
     return describe(session, sample_ids), total
 
 

@@ -4,10 +4,11 @@ import datetime as dt
 import functools
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
 from sqlalchemy import and_, false, select
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.build.publish import build_folder, builds_root
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError
 from app.models import (
+    AdminUnit,
     AppUser,
     Build,
     BuildSample,
@@ -36,6 +38,8 @@ from app.samples.visibility import WrongState, change_visibility
 from app.submissions import service
 from app.submissions.attributes import provisional_attributes
 from app.submissions.confidence import confidence
+from app.submissions.export import MAX_ROWS as MAX_EXPORT_ROWS
+from app.submissions.export import submissions_tsv
 from app.submissions.ownership import of_lab
 from app.submissions.validate import (
     MAX_BATCH,
@@ -50,6 +54,8 @@ placements_router = APIRouter(prefix="/api/datasets", tags=["submissions"])
 admin_router = APIRouter(prefix="/api/admin/samples", tags=["admin"])
 
 MAX_PAGE_SIZE = 200
+# Độ dài tối đa của lý do ẩn một mẫu (Phase 59).
+MAX_HIDE_REASON = 500
 # Mã nội bộ do database sinh ra: chữ S và ít nhất bảy chữ số. Thứ gì khác không được đi tới câu truy vấn.
 _INTERNAL_ID = re.compile(r"S[0-9]{7,18}")
 
@@ -68,6 +74,10 @@ class SubmissionIn(ApiModel):
     allow_identical: bool = False
     # Công bố ngay khi mẫu đạt kiểm tra (Phase 38). Mặc định là chưa công bố: chỉ người nộp và admin thấy mẫu.
     publish: bool = False
+    # Metadata riêng của phòng (Phase 59): chỉ phòng đã nộp và admin thấy, không vào bản publish.
+    district: str | None = Field(default=None, max_length=4000)
+    lab_code: str | None = Field(default=None, max_length=4000)
+    sent_by: str | None = Field(default=None, max_length=4000)
 
 
 class BatchIn(ApiModel):
@@ -91,6 +101,16 @@ class CorrectionIn(ApiModel):
     collection_date: str = Field(max_length=100)
     unit_code: str = Field(max_length=100)
     host: str | None = Field(max_length=4000)
+    # Metadata riêng của phòng (Phase 59): chỉ phòng đã nộp và admin thấy, không vào bản publish.
+    district: str | None = Field(default=None, max_length=4000)
+    lab_code: str | None = Field(default=None, max_length=4000)
+    sent_by: str | None = Field(default=None, max_length=4000)
+
+
+class HideIn(ApiModel):
+    """Lý do admin ẩn một mẫu (Phase 59); phòng đã nộp thấy nó."""
+
+    reason: str | None = Field(default=None, max_length=4000)
 
 
 class IdenticalMatch(ApiModel):
@@ -145,6 +165,10 @@ class SubmissionOut(ApiModel):
     submitted_at: dt.datetime
     submitter_name: str
     lab_name: str  # phòng sở hữu mẫu (Phase 58)
+    district: str | None  # ba trường riêng của phòng (Phase 59)
+    lab_code: str | None
+    sent_by: str | None
+    hidden_reason: str | None  # lý do admin ẩn, khi mẫu đang bị ẩn (Phase 59)
     in_datasets: list[DatasetRef]
     placements: list[PlacedOn]
     dropped_from: list[DroppedFrom]  # các dataset mà lần dựng gần nhất không có mẫu này, và vì sao
@@ -282,6 +306,9 @@ def submit(body: SubmissionIn, user: CurrentUser, session: SessionDep) -> Submis
             today=service.today_in_vietnam(),
             allow_identical=body.allow_identical,
             publish=body.publish,
+            district=body.district,
+            lab_code=body.lab_code,
+            sent_by=body.sent_by,
         )
     except InvalidSubmission as error:
         raise _invalid(error) from None
@@ -362,15 +389,42 @@ def list_submissions(
     scope: Annotated[Literal["mine", "all"], Query(description="'all' chỉ dành cho admin")] = "mine",
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    q: Annotated[str | None, Query(max_length=100, description="tìm trong tên, mã nội bộ, mã của phòng")] = None,
 ) -> SubmissionPage:
     """Các mẫu của phòng của người đang đăng nhập, mới nhất trước. Admin xem được của mọi phòng với `scope=all`."""
     if scope == "all" and user.role != UserRole.ADMIN.value:
         raise ApiError(403, "FORBIDDEN", "Only an administrator can list everyone's submissions")
     items, total = service.list_submissions(
-        session, viewer=None if scope == "all" else user, limit=limit, offset=offset
+        session, viewer=None if scope == "all" else user, limit=limit, offset=offset, q=q
     )
     return SubmissionPage(
         items=[SubmissionOut.model_validate(item) for item in items], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get("/export")
+def export_submissions(
+    user: CurrentUser,
+    session: SessionDep,
+    scope: Annotated[Literal["mine", "all"], Query(description="'all' chỉ dành cho admin")] = "mine",
+    q: Annotated[str | None, Query(max_length=100)] = None,
+) -> Response:
+    """Các mẫu của phòng (admin: của mọi phòng với `scope=all`) khớp `q`, dạng TSV để mở bằng bảng tính (Phase 59)."""
+    if scope == "all" and user.role != UserRole.ADMIN.value:
+        raise ApiError(403, "FORBIDDEN", "Only an administrator can download everyone's submissions")
+    found = service.submission_ids(session, viewer=None if scope == "all" else user, q=q)
+    sample_ids = session.scalars(found.limit(MAX_EXPORT_ROWS + 1)).all()
+    if len(sample_ids) > MAX_EXPORT_ROWS:
+        raise ApiError(
+            422, "TOO_MANY_ROWS", f"More than {MAX_EXPORT_ROWS} samples; narrow them down with a search first"
+        )
+    unit_names = dict(session.execute(select(AdminUnit.code, AdminUnit.name_vi)).all())
+    content = submissions_tsv(service.describe(session, sample_ids), unit_names)
+    return Response(
+        content,
+        media_type="text/tab-separated-values; charset=utf-8",
+        # Tên file cố định: không mang dữ liệu của người dùng vào header.
+        headers={"Content-Disposition": 'attachment; filename="vstrain-samples.tsv"'},
     )
 
 
@@ -401,6 +455,9 @@ def correct_submission(internal_id: str, body: CorrectionIn, user: CurrentUser, 
             unit_code=body.unit_code,
             host=body.host,
             today=service.today_in_vietnam(),
+            district=body.district,
+            lab_code=body.lab_code,
+            sent_by=body.sent_by,
         )
     except LookupError:
         raise _not_found(internal_id) from None
@@ -414,6 +471,24 @@ def correct_submission(internal_id: str, body: CorrectionIn, user: CurrentUser, 
         raise _invalid(error) from None
     session.commit()
     return SubmissionOut.model_validate(service.describe(session, [sample_id])[0])
+
+
+@router.delete("/{internal_id}", status_code=204)
+def delete_submission(internal_id: str, user: CurrentUser, session: SessionDep) -> None:
+    """Xoá hẳn một mẫu nộp chưa từng vào build nào (Phase 59). Người của phòng đã nộp hoặc admin."""
+    if not _INTERNAL_ID.fullmatch(internal_id):
+        raise _not_found(internal_id)
+    try:
+        service.delete_submission(session, user, internal_id)
+    except LookupError:
+        raise _not_found(internal_id) from None
+    except service.BeingChecked:
+        raise ApiError(409, "SAMPLE_BEING_CHECKED", "This sample is still being checked; try again shortly") from None
+    except service.InABuild:
+        raise ApiError(
+            409, "SAMPLE_IN_A_BUILD", "This sample is part of a built tree; an administrator can hide it instead"
+        ) from None
+    session.commit()
 
 
 @router.post("/{internal_id}/publish", status_code=204)
@@ -525,7 +600,30 @@ def list_placements(
     return PlacementList(build_id=build_id, items=items, total=len(drawable), limit=limit, offset=offset)
 
 
-def _set_visibility(session: Session, admin: AppUser, internal_id: str, *, hide: bool) -> None:
+def _reason(body: HideIn | None) -> str | None:
+    """Lý do ẩn đã chuẩn hoá: NFC, bỏ khoảng trắng hai đầu, tối đa 500 ký tự in được (được xuống dòng)."""
+    text = unicodedata.normalize("NFC", (body.reason if body else None) or "").strip().replace("\r\n", "\n")
+    if len(text) > MAX_HIDE_REASON or any(
+        unicodedata.category(character).startswith(("C", "Zl", "Zp")) for character in text.replace("\n", "")
+    ):
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            INVALID_PARAMETERS,
+            [
+                {
+                    "field": "reason",
+                    "code": "INVALID_REASON",
+                    "message": f"At most {MAX_HIDE_REASON} readable characters",
+                }
+            ],
+        )
+    return text or None
+
+
+def _set_visibility(
+    session: Session, admin: AppUser, internal_id: str, *, hide: bool, reason: str | None = None
+) -> None:
     lock_for_visibility_change(session)  # trước khoá dòng của mẫu (`samples.queries.VISIBILITY_LOCK`)
     sample = (
         session.scalars(select(Sample).where(Sample.internal_id == internal_id).with_for_update()).one_or_none()
@@ -535,18 +633,19 @@ def _set_visibility(session: Session, admin: AppUser, internal_id: str, *, hide:
     if sample is None:
         raise ApiError(404, "SAMPLE_NOT_FOUND", f"No sample with id {internal_id[:40]}")
     try:
-        change_visibility(session, sample, hide=hide)
+        change_visibility(session, sample, hide=hide, reason=reason)
     except WrongState as error:
         raise ApiError(409, "INVALID_STATE", str(error)) from None
-    record(session, admin.id, "sample_hidden" if hide else "sample_unhidden", f"sample:{sample.internal_id}")
+    noted = {"reason": reason} if reason else {}
+    record(session, admin.id, "sample_hidden" if hide else "sample_unhidden", f"sample:{sample.internal_id}", **noted)
     session.commit()
 
 
 @admin_router.post("/{internal_id}/hide", status_code=204)
-def hide_sample(internal_id: str, admin: AdminUser, session: SessionDep) -> None:
+def hide_sample(internal_id: str, admin: AdminUser, session: SessionDep, body: HideIn | None = None) -> None:
     """Ẩn một mẫu: nó rời API mẫu và các tip tạm ngay, không vào build kế tiếp, và rời cây đã publish khi job
     publish lại (xếp cùng lúc, chạy trong vài giây) xong. Bản publish cũ vẫn còn ở URL cũ của nó tới lần dọn kế tiếp."""
-    _set_visibility(session, admin, internal_id, hide=True)
+    _set_visibility(session, admin, internal_id, hide=True, reason=_reason(body))
 
 
 @admin_router.post("/{internal_id}/unhide", status_code=204)

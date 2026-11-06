@@ -224,7 +224,7 @@ def test_a_sequence_of_one_thousand_nucleotides_is_taken_in_for_the_check(sessio
         ({"fasta": ">mau\n" + "A" * (MAX_FASTA_CHARS + 10)}, ("fasta", "FASTA_TOO_LARGE")),
         ({"displayName": "hai\ndòng"}, ("displayName", "INVALID_NAME")),
         ({"collectionDate": "2099-01-01"}, ("collectionDate", "DATE_IN_FUTURE")),
-        ({"collectionDate": "15/01/2024"}, ("collectionDate", "INVALID_DATE")),
+        ({"collectionDate": "15-01-2024"}, ("collectionDate", "INVALID_DATE")),
         ({"host": "Homo\nsapiens"}, ("host", "INVALID_HOST")),
         ({"unitCode": "vn63:atlantis"}, ("unitCode", "UNKNOWN_UNIT")),
         ({"unitCode": "vnr:red-river-delta"}, ("unitCode", "UNKNOWN_UNIT")),  # một vùng, không phải tỉnh
@@ -1691,7 +1691,7 @@ def test_only_the_lab_that_submitted_a_sample_can_correct_it(session, client, la
     [
         ({"displayName": "   "}, [("displayName", "INVALID_NAME")]),
         ({"displayName": "hai\ndòng"}, [("displayName", "INVALID_NAME")]),
-        ({"collectionDate": "15/01/2024"}, [("collectionDate", "INVALID_DATE")]),
+        ({"collectionDate": "15-01-2024"}, [("collectionDate", "INVALID_DATE")]),
         ({"collectionDate": "2099-01-01"}, [("collectionDate", "DATE_IN_FUTURE")]),
         ({"host": "Homo\nsapiens"}, [("host", "INVALID_HOST")]),
         ({"unitCode": "vn63:atlantis"}, [("unitCode", "UNKNOWN_UNIT")]),
@@ -1958,7 +1958,7 @@ def test_every_rule_of_a_single_submission_holds_for_each_row(session, client, l
         [(f"m{number}", fresh_genome()) for number in range(6)] + [("m6", fresh_genome().lower().replace("t", "u"))],
         [
             "m0\t2099-01-01\tvn63:ha-noi\t",
-            "m1\t15/01/2024\tvn63:ha-noi\t",
+            "m1\t15-01-2024\tvn63:ha-noi\t",
             "m2\t2024\tvn63:khong-co\t",
             "m3\t2026-01-01\tvn63:ha-noi\t",  # bộ 63 đã hết hiệu lực từ 2025-07-01
             "m4\t2024\tvn63:ha-noi\t" + "x" * 200,
@@ -2002,7 +2002,7 @@ def test_a_province_is_found_by_its_code_or_its_vietnamese_name(session, client,
             "m1\t2024-01-15\t  hà nội \t",  # không phân biệt hoa thường, bỏ khoảng trắng hai đầu
             "m2\t2025-08-01\tHà Nội\t",  # sau ngày sáp nhập: Hà Nội của bộ 34
             "m3\t2025\tHà Nội\t",  # năm 2025 có cả hai bộ: phải ghi mã
-            "m4\t2024\tHa Noi\t",  # không bỏ dấu: tên phải đúng như trong danh mục
+            "m4\t2024\tHa Noi\t",  # không dấu: được nhận từ Phase 59
             "m5\t2025\tvn34:ha-noi\t",  # mã thì không bao giờ mơ hồ
             "m6\t2024\tHa\u0300 No\u0302\u0323i\t",  # gõ dạng tổ hợp
         ],
@@ -2013,15 +2013,16 @@ def test_a_province_is_found_by_its_code_or_its_vietnamese_name(session, client,
         ("m1", "submitted", []),
         ("m2", "submitted", []),
         ("m3", "invalid", [("province", "AMBIGUOUS_UNIT")]),
-        ("m4", "invalid", [("province", "UNKNOWN_UNIT")]),
+        ("m4", "submitted", []),
         ("m5", "submitted", []),
         ("m6", "submitted", []),
     ]
     items = response.json()["items"]
-    assert [items[k]["submission"]["unitCode"] for k in (0, 1, 2, 5, 6)] == [
+    assert [items[k]["submission"]["unitCode"] for k in (0, 1, 2, 4, 5, 6)] == [
         "vn63:ha-noi",
         "vn63:ha-noi",
         "vn34:ha-noi",
+        "vn63:ha-noi",
         "vn34:ha-noi",
         "vn63:ha-noi",
     ]

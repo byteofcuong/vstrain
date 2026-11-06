@@ -141,6 +141,8 @@ class Sample(Base):
 
     host: Mapped[str | None] = mapped_column(String(100))
     meta: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))  # các trường gốc còn lại
+    # Lý do admin ẩn mẫu (Phase 59); chỉ phòng đã nộp và admin thấy; xoá khi hiện lại.
+    hidden_reason: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -404,6 +406,11 @@ class Submission(Base):
     # Vì sao mẫu không qua kiểm tra chất lượng: một mã để giao diện dịch, và một câu cho người đọc log.
     reject_code: Mapped[str | None] = mapped_column(String(40))
     reject_message: Mapped[str | None] = mapped_column(Text)
+    # Metadata riêng của phòng (Phase 59): ở bảng này, không ở `sample`, nên không bao giờ vào bản publish, file
+    # metadata của workflow hay hash đầu vào; chỉ phòng đã nộp và admin thấy.
+    district: Mapped[str | None] = mapped_column(String(100))  # quận, huyện
+    lab_code: Mapped[str | None] = mapped_column(String(60))  # mã mẫu của phòng
+    sent_by: Mapped[str | None] = mapped_column(String(200))  # đơn vị gửi mẫu
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

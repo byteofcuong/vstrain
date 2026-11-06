@@ -24,6 +24,8 @@ OLDEST_YEAR = 1900
 _NUCLEOTIDES = frozenset("ACGTRYKMSWBDHVN")
 _KNOWN_BASES = "ACGT"
 _DATE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
+# Ngày viết ngày trước tháng như ở Việt Nam (Phase 59): "15/01/2024", "5.1.2024", "01/2024". Năm luôn đủ bốn chữ số.
+_DAY_FIRST = re.compile(r"(?:(\d{1,2})[/.])?(\d{1,2})[/.](\d{4})")
 # Ký tự điều khiển, ký tự định dạng vô hình (kể cả ký tự đổi chiều chữ), vùng dùng riêng, mã chưa gán, và hai
 # ký tự ngắt dòng của Unicode.
 _UNPRINTABLE_CATEGORIES = ("C", "Zl", "Zp")
@@ -66,6 +68,37 @@ class CleanMetadata:
     display_name: str
     date: CollectionDate
     host: str | None
+
+
+@dataclass(frozen=True)
+class Details:
+    """Metadata riêng của phòng (Phase 59): chỉ phòng đã nộp và admin thấy; `None` là không có."""
+
+    district: str | None = None
+    lab_code: str | None = None
+    sent_by: str | None = None
+
+
+# Trường (tên của API), độ dài tối đa, mã lỗi.
+_DETAILS = (
+    ("district", 100, "INVALID_DISTRICT"),
+    ("labCode", 60, "INVALID_LAB_CODE"),
+    ("sentBy", 200, "INVALID_SENT_BY"),
+)
+
+
+def clean_details(*, district: str | None, lab_code: str | None, sent_by: str | None) -> Details:
+    """Ba trường riêng đã chuẩn hoá NFC, cắt khoảng trắng hai đầu; ô trống là `None`. Gom mọi lỗi lại."""
+    problems: list[Problem] = []
+    values: list[str | None] = []
+    for (field, limit, code), raw in zip(_DETAILS, (district, lab_code, sent_by), strict=True):
+        text = unicodedata.normalize("NFC", raw or "").strip()
+        if text and (len(text) > limit or not _readable(text)):
+            problems.append(Problem(field, code, f"At most {limit} characters on one line, without control characters"))
+        values.append(text or None)
+    if problems:
+        raise InvalidSubmission(problems)
+    return Details(*values)
 
 
 @dataclass(frozen=True)
@@ -134,7 +167,8 @@ def read_single_fasta(text: str, limits: SequenceLimits) -> str:
 MAX_BATCH = 20
 MAX_METADATA_CHARS = 256 * 1024
 METADATA_COLUMNS = ("name", "collection_date", "province")
-OPTIONAL_METADATA_COLUMNS = ("host",)
+# Phase 59: ba cột riêng của phòng (`clean_details`).
+OPTIONAL_METADATA_COLUMNS = ("host", "district", "lab_code", "sent_by")
 # Tên của một bản ghi: mọi thứ sau `>` tới khoảng trắng đầu tiên; `> mô tả` là một bản ghi không tên.
 _RECORD_NAME = re.compile(r"\S*")
 
@@ -231,7 +265,7 @@ def read_metadata(text: str) -> list[dict[str, str]]:
         if not any(cell.strip() for cell in cells):
             continue
         row = {column: cells[at].strip() if at < len(cells) else "" for column, at in position.items()}
-        rows.append({"host": "", **row})
+        rows.append(dict.fromkeys(OPTIONAL_METADATA_COLUMNS, "") | row)
     if not rows:
         raise _refuse("metadata", "EMPTY_METADATA", "The metadata has a header line but no sample")
     return rows
@@ -304,13 +338,23 @@ def clean_host(raw: str | None) -> str | None:
 def clean_collection_date(raw: str, *, today: dt.date) -> CollectionDate:
     """Ngày lấy mẫu ở mức người nộp biết: một ngày ("2024-01-15"), một tháng ("2024-01") hoặc một năm ("2024").
 
+    Từ Phase 59 nhận cả ngày viết ngày trước tháng ("15/01/2024", "15.01.2024", "01/2024"), như Excel ở Việt Nam ghi.
     Ngày không trọn vẹn thành một khoảng. Khoảng đó không vượt quá hôm nay: mẫu không thể được lấy ở tương lai.
     """
-    match = _DATE.fullmatch(raw.strip())
-    invalid = _refuse("collectionDate", "INVALID_DATE", "The collection date must be YYYY, YYYY-MM or YYYY-MM-DD")
-    if match is None:
-        raise invalid
-    year, month, day = (int(part) if part else None for part in match.groups())
+    text = raw.strip()
+    invalid = _refuse(
+        "collectionDate",
+        "INVALID_DATE",
+        "The collection date must be YYYY, YYYY-MM, YYYY-MM-DD, DD/MM/YYYY or MM/YYYY",
+    )
+    match = _DATE.fullmatch(text)
+    if match is not None:
+        year, month, day = (int(part) if part else None for part in match.groups())
+    else:
+        day_first = _DAY_FIRST.fullmatch(text)
+        if day_first is None:
+            raise invalid
+        day, month, year = (int(part) if part else None for part in day_first.groups())
     if year < OLDEST_YEAR:
         raise invalid
     try:

@@ -67,6 +67,12 @@ def lock_for_publish(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock_shared(VISIBILITY_LOCK)))
 
 
+def lock_for_selection(session: Session) -> None:
+    """Khoá chia sẻ cho bước chọn mẫu của một build (Phase 59): giữ tới khi `build_sample` được ghi và commit, để lần
+    xoá mẫu (khoá loại trừ) hoặc thấy mẫu đã vào build, hoặc xoá xong trước khi bước chọn mẫu đọc."""
+    session.execute(select(func.pg_advisory_xact_lock_shared(VISIBILITY_LOCK)))
+
+
 def lock_for_visibility_change(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock(VISIBILITY_LOCK)))
 

@@ -210,7 +210,7 @@ def test_the_current_month_and_year_end_today_not_in_the_future():
     [
         "",
         "hôm qua",
-        "15/01/2024",
+        "15/01/24",  # Phase 59 nhận dd/mm/yyyy; năm hai chữ số thì không đoán
         "2024-13",
         "2024-02-30",
         "2024-1-5",
@@ -329,15 +329,39 @@ def test_the_metadata_columns_are_found_by_their_header_in_any_order_and_case():
     )
 
     assert rows == [
-        {"name": "Hà_Nội/01/2024", "collection_date": "2024-01-15", "province": "vn63:ha-noi", "host": "Homo sapiens"},
+        {
+            "name": "Hà_Nội/01/2024",
+            "collection_date": "2024-01-15",
+            "province": "vn63:ha-noi",
+            "host": "Homo sapiens",
+            "district": "",
+            "lab_code": "",
+            "sent_by": "",
+        },
         # Ô thiếu ở cuối dòng là ô trống.
-        {"name": "", "collection_date": "2024", "province": "Đà Nẵng", "host": ""},
+        {
+            "name": "",
+            "collection_date": "2024",
+            "province": "Đà Nẵng",
+            "host": "",
+            "district": "",
+            "lab_code": "",
+            "sent_by": "",
+        },
     ]
 
 
 def test_the_metadata_without_host_column_has_no_host():
     assert read_metadata("name\tcollection_date\tprovince\nmau\t2024\tvn63:ha-noi\n") == [
-        {"name": "mau", "collection_date": "2024", "province": "vn63:ha-noi", "host": ""}
+        {
+            "name": "mau",
+            "collection_date": "2024",
+            "province": "vn63:ha-noi",
+            "host": "",
+            "district": "",
+            "lab_code": "",
+            "sent_by": "",
+        }
     ]
 
 
@@ -440,4 +464,37 @@ def test_a_column_named_twice_in_the_header_is_refused():
 def test_old_mac_line_breaks_and_quotes_are_read_as_they_are():
     rows = read_metadata('name\tcollection_date\tprovince\r"a"\t2024\tx\r')
 
-    assert rows == [{"name": '"a"', "collection_date": "2024", "province": "x", "host": ""}]
+    assert rows == [
+        {
+            "name": '"a"',
+            "collection_date": "2024",
+            "province": "x",
+            "host": "",
+            "district": "",
+            "lab_code": "",
+            "sent_by": "",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("15/01/2024", "2024-01-15"),
+        ("5/1/2024", "2024-01-05"),
+        ("15.01.2024", "2024-01-15"),
+        ("01/2024", "2024-01-XX"),
+        ("1.2024", "2024-01-XX"),
+        (" 15/01/2024 ", "2024-01-15"),
+    ],
+)
+def test_a_date_written_day_first_as_in_vietnam_is_read(typed, stored):
+    # Phase 59 (C7): ngày từ Excel ở Việt Nam viết ngày trước tháng.
+    assert clean_collection_date(typed, today=TODAY).raw == stored
+
+
+@pytest.mark.parametrize(
+    "typed", ["31/02/2024", "13/2024", "15/13/2024", "15/01/24", "2024/01/15", "15-01-2024", "1/1/1899"]
+)
+def test_a_day_first_date_that_cannot_be_is_refused(typed):
+    assert problem(clean_collection_date, typed, today=TODAY) == ("collectionDate", "INVALID_DATE")

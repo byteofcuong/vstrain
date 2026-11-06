@@ -246,6 +246,8 @@ def retry_job(job_id: JobId, admin: AdminUser, session: SessionDep) -> JobRef:
         raise ApiError(409, "JOB_NOT_FAILED", "Only a failed or cancelled job can be retried") from None
     except jobs.AlreadyRetried:
         raise ApiError(409, "JOB_ALREADY_RETRIED", "This job has already been retried") from None
+    except jobs.SampleGone:
+        raise ApiError(409, "SAMPLE_GONE", "The sample of this job has been deleted") from None
     except BuildAlreadyWaiting:
         raise _build_waiting() from None
     except NotBuildable:

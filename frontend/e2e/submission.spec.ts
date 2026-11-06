@@ -669,3 +669,71 @@ test("two people of one lab see the unpublished samples of each other; another l
     removeLab(labName);
   }
 });
+
+test("a lab finds, downloads and deletes its samples, and sends a batch written as Excel writes it (Phase 59)", async ({
+  page,
+}) => {
+  const account = createAccount();
+  try {
+    const genomes = genomesOutsideBuild(SLUG, 4).slice(2);
+    await logIn(page, account);
+    const headers = { "X-Requested-With": "vstrain" };
+    // Lô như Excel ghi: ngày viết ngày trước tháng, tên tỉnh không dấu, ba cột riêng của phòng.
+    const fasta = genomes.map((genome, index) => `>excel${index}\n${genome.sequence}\n`).join("");
+    const [day0, day1] = genomes.map((genome) => genome.date.split("-").reverse().join("/"));
+    const metadata =
+      "name\tcollection_date\tprovince\tdistrict\tlab_code\tsent_by\n" +
+      `excel0\t${day0}\tKhanh Hoa\tHuyện Diên Khánh\tKH-P59-1\tBV Khánh Hòa\n` +
+      `excel1\t${day1}\tHa Noi\t\tHN-P59-2\t\n`;
+    const sent = await page.request.post("/api/submissions/batch", {
+      headers,
+      data: { fasta, metadata, publish: false, allowIdentical: ["excel0", "excel1"] },
+    });
+    const batch = (await sent.json()) as { submitted: number; items: { submission: { internalId: string } }[] };
+    expect(batch.submitted).toBe(2);
+    const [first, second] = batch.items.map((item) => item.submission.internalId);
+
+    await page.goto("/mine");
+    // Chờ việc kiểm tra xong: mẫu đang kiểm tra thì chưa xoá được.
+    await expect(page.getByRole("row", { name: new RegExp(first) })).not.toContainText("Đang kiểm tra", {
+      timeout: 60_000,
+    });
+    await expect(page.getByRole("row", { name: new RegExp(second) })).not.toContainText("Đang kiểm tra", {
+      timeout: 60_000,
+    });
+    await expect(page.getByRole("row", { name: new RegExp(first) })).toContainText("Mã của phòng: KH-P59-1");
+    await expect(page.getByRole("row", { name: new RegExp(first) })).toContainText("Huyện Diên Khánh");
+
+    // Tìm theo mã của phòng.
+    await page.getByLabel("Tìm mẫu").fill("hn-p59");
+    await expect(page.locator("table.submissions tbody tr")).toHaveCount(1);
+    await expect(page.locator("table.submissions tbody tr")).toContainText(second);
+
+    // Tải TSV đúng những mẫu khớp ô tìm.
+    const href = await page.getByRole("link", { name: "Tải danh sách (TSV)" }).getAttribute("href");
+    const download = await page.request.get(href ?? "");
+    expect(download.headers()["content-type"]).toContain("text/tab-separated-values");
+    const lines = (await download.text()).trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(second);
+    expect(lines[1]).toContain("HN-P59-2");
+
+    // Xoá: hỏi xác nhận, rồi mẫu rời danh sách và API.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: `Xoá mẫu excel1` }).click();
+    await expect(page.getByRole("main")).toContainText("Không có mẫu nào khớp ô tìm.");
+    expect((await page.request.get(`/api/submissions/${second}`)).status()).toBe(404);
+
+    // Màn hình hẹp: không gì rộng hơn màn hình, kể cả bảng (thẻ thay cho cột).
+    await page.getByLabel("Tìm mẫu").fill("");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("table.submissions tbody tr")).toHaveCount(1);
+    const overflow = await page.evaluate(() => ({
+      page: document.documentElement.scrollWidth - window.innerWidth,
+      table: Math.max(...[...document.querySelectorAll("table.submissions")].map((t) => t.scrollWidth - t.clientWidth)),
+    }));
+    expect(overflow).toEqual({ page: 0, table: 0 });
+  } finally {
+    removeAccount(account.email);
+  }
+});

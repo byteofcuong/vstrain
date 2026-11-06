@@ -17,7 +17,15 @@ import {
   problemMessage,
   type IdenticalSamples,
 } from "../submit/form";
-import { METADATA_FIELDS, SampleFields, missingFields, useSampleFields, type MetadataField } from "./SampleFields";
+import { readText } from "../submit/encoding";
+import {
+  METADATA_FIELDS,
+  SampleFields,
+  missingFields,
+  privateValue,
+  useSampleFields,
+  type MetadataField,
+} from "./SampleFields";
 import { Link } from "./Link";
 import { navigate } from "../route";
 
@@ -81,6 +89,9 @@ function SingleSubmit() {
     fields.date?.value,
     fields.chosenUnit,
     fields.host,
+    fields.district,
+    fields.labCode,
+    fields.sentBy,
     file && [file.name, file.size, file.lastModified],
   ]);
   const asked = identical !== null && identical.content === content ? identical.found : null;
@@ -118,7 +129,10 @@ function SingleSubmit() {
           collectionDate: fields.date.value,
           unitCode: fields.chosenUnit,
           host: fields.host || null,
-          fasta: await file.text(),
+          fasta: await readText(file),
+          district: privateValue(fields.district),
+          labCode: privateValue(fields.labCode),
+          sentBy: privateValue(fields.sentBy),
         },
         { allowIdentical, publish: visibility === "public" },
       );

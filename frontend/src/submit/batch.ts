@@ -11,9 +11,14 @@ import { problemMessage } from "./form";
 export const MAX_BATCH = 20;
 export const MAX_METADATA_BYTES = 256 * 1024;
 
-/** File TSV mẫu: các cột server đọc, và một dòng ví dụ. */
+/**
+ * File TSV mẫu: các cột server đọc, và hai dòng ví dụ: ngày ISO và ngày viết ngày trước tháng, tên tỉnh có dấu và
+ * không dấu (Phase 59). Ba cột cuối chỉ phòng đã nộp và admin thấy.
+ */
 export const BATCH_TEMPLATE =
-  "name\tcollection_date\tprovince\thost\nHà_Nội/01/2024\t2024-01-15\tHà Nội\tHomo sapiens\n";
+  "name\tcollection_date\tprovince\thost\tdistrict\tlab_code\tsent_by\n" +
+  "Hà_Nội/01/2024\t2024-01-15\tHà Nội\tHomo sapiens\tQuận Đống Đa\tHN-0001\tBệnh viện Bạch Mai\n" +
+  "KH/02/2024\t20/02/2024\tKhanh Hoa\tHomo sapiens\t\t\t\n";
 
 /** Mã lỗi chỉ lô mới có, hoặc cần lời khác với form một mẫu (tỉnh ghi bằng chữ thay vì chọn trong danh sách). */
 const BATCH_PROBLEMS = new Set<string>([

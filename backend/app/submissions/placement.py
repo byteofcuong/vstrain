@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from app.build.align import RawSequence, is_nucleotide_text, raw_sequences
 from app.build.deep_json import load_json
@@ -317,6 +318,11 @@ def place_sample(context: JobContext, sample_id: int) -> PlacedOn:
     return PlacedOn(placed=placed, full=full)
 
 
+def _still_there(session: Session, sample_id: int) -> bool:
+    """Mẫu còn trong database không (không khoá dòng); một lần xoá đã commit thì không."""
+    return session.scalar(select(Sample.id).where(Sample.id == sample_id)) is not None
+
+
 def _failure(what: str, error: Exception) -> str:
     first_line = next(iter(str(error).splitlines()), "")
     return f"{what}: {type(error).__name__}: {first_line[:200]}"
@@ -346,7 +352,7 @@ def place_pending(context: JobContext) -> dict[str, Any]:
     lineage = pathogen.lineages.get(dataset.serotype) if pathogen else None
     current = _current_builds(context, lineage, dataset.slug) if lineage else []
     if not current:
-        return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0, "skipped": 0}
+        return {"dataset": dataset.slug, "build_id": None, "placed": 0, "unplaced": 0, "skipped": 0, "gone": 0}
     _, build = current[0]
 
     in_build = select(BuildSample.sample_id).where(BuildSample.build_id == build.id)
@@ -385,8 +391,15 @@ def place_pending(context: JobContext) -> dict[str, Any]:
             trying.append(sample_id)
 
     placed = 0
+    gone = 0
     failures: list[str] = []
     for number, sample in enumerate(raw_sequences(session, trying), start=1):
+        # Mẫu bị xoá sau khi danh sách được đọc (Phase 59) thì bỏ qua. Không khoá dòng mẫu suốt lần chạy Nextclade: ẩn,
+        # hiện, xoá mẫu không phải chờ nó (review P59 pha 2, phát hiện 2). Mẫu bị xoá trong lúc chạy thì lần ghi chỗ gắn
+        # hỏng vì khoá ngoại; mẫu không còn thì đó không phải lỗi của job.
+        if not _still_there(session, sample.id):
+            gone += 1
+            continue
         # Mỗi mẫu một lần chạy: đặt cả lô thì Nextclade gắn các mẫu mới vào nhau, không còn là vị trí so với build.
         try:
             if place_on_build(context, lineage, dataset, build, sample, name=f"place-{number:04d}") is not None:
@@ -394,6 +407,9 @@ def place_pending(context: JobContext) -> dict[str, Any]:
             session.commit()
         except Exception as error:
             session.rollback()  # bỏ phần ghi dở của mẫu hỏng; các mẫu trước đã commit
+            if not _still_there(session, sample.id):
+                gone += 1
+                continue
             failures.append(_failure(sample.internal_id, error))
     if failures:
         raise PlacementFailed(len(trying), failures)
@@ -401,6 +417,7 @@ def place_pending(context: JobContext) -> dict[str, Any]:
         "dataset": dataset.slug,
         "build_id": build.id,
         "placed": placed,
-        "unplaced": len(trying) - placed,
+        "unplaced": len(trying) - placed - gone,
         "skipped": len(waiting) - len(trying),
+        "gone": gone,
     }

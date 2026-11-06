@@ -1968,6 +1968,11 @@ div.notice {
   overflow-wrap: anywhere;
 }
 
+/* Cột "Tình trạng" dài (lý do bị loại, các cây) không được ép tên mẫu vỡ ra từng ký tự. */
+.submissions tbody th {
+  min-width: 9rem;
+}
+
 :is(.submissions, .records) small {
   display: block;
   color: var(--ink-faint);
@@ -1995,6 +2000,47 @@ div.notice {
   :is(.submissions, .records) {
     display: block;
     overflow-x: auto;
+  }
+
+  /*
+   * "Mẫu của phòng" và bảng tài khoản thành thẻ (Phase 59): mỗi dòng một khối, mỗi ô một dòng có nhãn của cột
+   * (`data-label`), nên không có gì phải cuộn ngang mới thấy.
+   */
+  :is(.submissions, .records--people) {
+    overflow-x: visible;
+  }
+
+  :is(.submissions, .records--people) thead {
+    display: none;
+  }
+
+  :is(.submissions, .records--people) :is(tbody, tr, th, td) {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+
+  :is(.submissions, .records--people) tr {
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+  }
+
+  :is(.submissions, .records--people) :is(tbody th, td) {
+    padding: 0.2rem 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Ô trống (chưa có serotype khi đang kiểm tra) không để lại một nhãn đứng một mình. */
+  :is(.submissions, .records--people) td:empty {
+    display: none;
+  }
+
+  :is(.submissions, .records--people) td[data-label]::before {
+    display: block;
+    color: var(--ink-soft);
+    font-size: var(--step--1);
+    content: attr(data-label);
   }
 
   /* Bảng đã cuộn ngang được, nên cột tên người giữ đủ rộng để đọc thay vì vỡ ra từng âm tiết. */
@@ -2350,6 +2396,46 @@ div.notice {
 .facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* Ô tìm và nút tải danh sách ở "Mẫu của phòng"; thanh chuyển trang dưới bảng (Phase 59). */
+.samples-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: end;
+  margin: 1rem 0;
+}
+
+.samples-tools .field {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.samples-tools input {
+  width: 100%;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.hidden-reason {
+  white-space: pre-line;
+}
+
+.private-fields {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.private-fields legend {
+  font-weight: 650;
 }
 
 /* Form thêm phòng xét nghiệm, dưới bảng các phòng (Phase 58). */

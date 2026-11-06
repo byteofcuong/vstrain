@@ -7,9 +7,26 @@ import { useT, useUi } from "../state/store";
 import { provincesOn, readCollectionDate, type CollectionDate, type Precision } from "../submit/form";
 import { Choice } from "./Choice";
 
-/** Bốn trường người nộp khai về một mẫu. Form nộp và form sửa dùng chung, nên hai nơi cùng một cách nhập. */
-export type MetadataField = "displayName" | "collectionDate" | "unitCode" | "host";
-export const METADATA_FIELDS: readonly MetadataField[] = ["displayName", "collectionDate", "unitCode", "host"];
+/**
+ * Các trường người nộp khai về một mẫu. Form nộp và form sửa dùng chung, nên hai nơi cùng một cách nhập. Ba trường
+ * cuối chỉ phòng đã nộp và admin thấy (Phase 59).
+ */
+export type MetadataField = "displayName" | "collectionDate" | "unitCode" | "host" | "district" | "labCode" | "sentBy";
+export const METADATA_FIELDS: readonly MetadataField[] = [
+  "displayName",
+  "collectionDate",
+  "unitCode",
+  "host",
+  "district",
+  "labCode",
+  "sentBy",
+];
+/** Ba trường riêng: tên trường, nhãn, độ dài tối đa (như server). */
+const PRIVATE_FIELDS: [Extract<MetadataField, "district" | "labCode" | "sentBy">, MessageKey, number][] = [
+  ["labCode", "labCodeField", 60],
+  ["district", "districtField", 100],
+  ["sentBy", "sentByField", 200],
+];
 
 /** Loại ô nhập của trình duyệt cho từng mức biết ngày. */
 const DATE_INPUT: Record<Precision, { type: string; placeholder: string }> = {
@@ -31,9 +48,26 @@ export interface SampleFieldValues {
   dateText: string;
   unitCode: string;
   host: string;
+  district: string;
+  labCode: string;
+  sentBy: string;
 }
 
-const EMPTY: SampleFieldValues = { name: "", precision: "day", dateText: "", unitCode: "", host: HOSTS[0][0] };
+const EMPTY: SampleFieldValues = {
+  name: "",
+  precision: "day",
+  dateText: "",
+  unitCode: "",
+  host: HOSTS[0][0],
+  district: "",
+  labCode: "",
+  sentBy: "",
+};
+
+/** Giá trị gửi đi của một trường riêng: chuỗi đã cắt khoảng trắng, hoặc `null` khi trống. */
+export function privateValue(text: string): string | null {
+  return text.trim() === "" ? null : text.trim();
+}
 
 export interface SampleFieldsState extends SampleFieldValues {
   setName(name: string): void;
@@ -41,6 +75,7 @@ export interface SampleFieldsState extends SampleFieldValues {
   setDateText(text: string): void;
   setUnitCode(code: string): void;
   setHost(host: string): void;
+  setPrivate(field: "district" | "labCode" | "sentBy", value: string): void;
   /** Ngày đã nhập, hoặc `null` khi chưa ra một ngày có thật. */
   date: CollectionDate | null;
   /** Các tỉnh hợp lệ vào ngày đó. */
@@ -57,6 +92,11 @@ export function useSampleFields(initial: SampleFieldValues = EMPTY): SampleField
   const [dateText, setDateText] = useState(initial.dateText);
   const [unitCode, setUnitCode] = useState(initial.unitCode);
   const [host, setHost] = useState(initial.host);
+  const [details, setDetails] = useState({
+    district: initial.district,
+    labCode: initial.labCode,
+    sentBy: initial.sentBy,
+  });
 
   const date = useMemo(() => readCollectionDate(precision, dateText), [precision, dateText]);
   const choices = useMemo(() => (date ? provincesOn(provinces.units, date) : []), [provinces.units, date]);
@@ -74,6 +114,8 @@ export function useSampleFields(initial: SampleFieldValues = EMPTY): SampleField
     setUnitCode,
     host,
     setHost,
+    ...details,
+    setPrivate: (field, value) => setDetails((current) => ({ ...current, [field]: value })),
     date,
     choices,
     chosenUnit,
@@ -208,6 +250,25 @@ export function SampleFields({ fields, problems }: Props) {
         </select>
         {note("host", ids.host)}
       </div>
+
+      <fieldset className="private-fields">
+        <legend>{t("privateFieldsLegend")}</legend>
+        <p className="hint">{t("privateFieldsHint")}</p>
+        {PRIVATE_FIELDS.map(([field, label, limit]) => (
+          <div className="field" key={field}>
+            <label htmlFor={`${ids.host}-${field}`}>{t(label)}</label>
+            <input
+              {...state(field, `${ids.host}-${field}`)}
+              type="text"
+              maxLength={limit}
+              autoComplete="off"
+              value={fields[field]}
+              onChange={(event) => fields.setPrivate(field, event.target.value)}
+            />
+            {note(field, `${ids.host}-${field}`)}
+          </div>
+        ))}
+      </fieldset>
     </>
   );
 }

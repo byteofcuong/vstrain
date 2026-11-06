@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.accounts.service import record
 from app.jobs import queue
 from app.jobs.schedule import BUILD_JOB, request_build
-from app.models import AppUser, Job, JobStatus, Submission
+from app.models import AppUser, Job, JobStatus, Sample, Submission
 
 INGEST_JOB = "ingest_sample"
 
@@ -35,6 +35,10 @@ class AlreadyRetried(RuntimeError):
     """Job này đã được chạy lại; muốn chạy lại nữa thì chạy lại job mới."""
 
 
+class SampleGone(LookupError):
+    """Job kiểm tra của một mẫu đã bị xoá (Phase 59): không có gì để chạy lại."""
+
+
 def retry(session: Session, actor: AppUser, job_id: int) -> Job:
     """Xếp một job mới cùng loại, cùng tham số, cùng độ ưu tiên với job hỏng (hoặc đã huỷ) `job_id`. Chỉ flush.
 
@@ -50,6 +54,13 @@ def retry(session: Session, actor: AppUser, job_id: int) -> Job:
     if session.scalar(select(Job.id).where(Job.retry_of == failed.id)) is not None:
         raise AlreadyRetried(f"Job {job_id} has already been retried")
 
+    if failed.kind == INGEST_JOB:
+        # Mẫu đã bị xoá (Phase 59) thì không có gì để kiểm tra lại. Khoá KEY SHARE: lần xoá chạy cùng lúc chờ tới khi
+        # job mới được ghi, rồi thấy nó còn chờ và từ chối xoá.
+        sample_id = failed.params.get("sample_id")
+        still_there = select(Sample.id).where(Sample.id == sample_id).with_for_update(read=True, key_share=True)
+        if not isinstance(sample_id, int) or session.scalar(still_there) is None:
+            raise SampleGone(f"The sample of job {job_id} no longer exists")
     if failed.kind == BUILD_JOB:
         # Cùng một quy tắc với nút "Dựng ngay": mỗi dataset chỉ có một job dựng cây chưa xong.
         new = request_build(session, str(failed.params.get("dataset")))

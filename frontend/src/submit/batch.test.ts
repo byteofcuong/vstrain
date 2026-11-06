@@ -89,6 +89,19 @@ describe("batchProblemMessage", () => {
 
 describe("BATCH_TEMPLATE", () => {
   it("has the columns the server reads, tab separated", () => {
-    expect(BATCH_TEMPLATE.split("\n")[0].split("\t")).toEqual(["name", "collection_date", "province", "host"]);
+    // Cùng các cột `METADATA_COLUMNS` và `OPTIONAL_METADATA_COLUMNS` của `validate.py` (Phase 59: ba cột riêng).
+    const [header, ...rows] = BATCH_TEMPLATE.split("\n").filter((line) => line !== "");
+    expect(header.split("\t")).toEqual([
+      "name",
+      "collection_date",
+      "province",
+      "host",
+      "district",
+      "lab_code",
+      "sent_by",
+    ]);
+    for (const row of rows) expect(row.split("\t")).toHaveLength(7);
+    // Không ô nào mở đầu như một công thức bảng tính.
+    expect(BATCH_TEMPLATE.split(/[\t\n]/).filter((cell) => /^[=+\-@]/.test(cell))).toEqual([]);
   });
 });

@@ -256,6 +256,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "placed": 0,
         "unplaced": 0,
         "skipped": 0,
+        "gone": 0,
     }
 
     # --- Nộp và kiểm tra ---
@@ -319,6 +320,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "placed": 1,
         "unplaced": 0,
         "skipped": 0,
+        "gone": 0,
     }
     # Mẫu đã có chỗ trên build này thì lần chạy sau không gắn lại.
     assert run_job(session, tmp_path / "place-again", "place_pending", {"dataset": "dengue-denv1"})["placed"] == 0
@@ -383,7 +385,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "succeeded",
     )
     assert placed_after_build == [
-        {"dataset": "dengue-denv1", "build_id": second_build.id, "placed": 0, "unplaced": 0, "skipped": 0}
+        {"dataset": "dengue-denv1", "build_id": second_build.id, "placed": 0, "unplaced": 0, "skipped": 0, "gone": 0}
     ]
     # Một tuần sau vẫn không có gì để dựng lại: cây sẽ được dựng từ đúng những mẫu đó.
     assert enqueue_due_builds(session, tomorrow + dt.timedelta(days=7)) == []
@@ -441,6 +443,7 @@ def test_a_sequence_of_only_the_e_gene_becomes_a_provisional_tip_of_the_e_tree_o
         "placed": 0,
         "unplaced": 0,
         "skipped": 0,
+        "gone": 0,
     }
     tree_path = tmp_path / "data" / "builds" / "dengue-denv1-e" / f"b{build.id:06d}" / "auspice.json"
     tree = json.loads(tree_path.read_text())
@@ -599,3 +602,36 @@ def test_the_backfill_goes_on_past_a_sample_it_cannot_place_or_align_again(sessi
     assert placed == [fine.id]
     assert unplaceable.meta["E_coverage"] == "0.0" and fine.meta["E_coverage"] == "0.0"
     assert "E_coverage" not in (realign_fails.meta or {})
+
+
+def test_the_backfill_skips_a_sample_deleted_while_it_runs(session, lab, tmp_path, monkeypatch):
+    # Review P59 pha 2, phát hiện 4: job tính bù không nói tới mẫu nào trong `params`, nên lần xoá mẫu không chờ nó. Mẫu
+    # bị xoá lúc đang gióng lại hay lúc sắp gắn tạm thì bỏ qua; job không hỏng và các mẫu khác vẫn được tính.
+    from app.submissions import ingest as module
+    from app.submissions.placement import PlacedOn
+
+    early, late, fine = (kept_submission(session, lab, key) for key in ("denv1", "denv2", "denv3"))
+    early_id, late_id = early.id, late.id
+
+    def align(context, lineage, samples, *, name, translations):
+        if any(one.id == early_id for one in samples):
+            session.execute(delete(Sample).where(Sample.id == early_id))
+        return [{"sample_id": one.id, "status": "aligned"} for one in samples]
+
+    placed: list[int] = []
+
+    def place(context, sample_id):
+        if sample_id == late_id:
+            session.execute(delete(Sample).where(Sample.id == late_id))
+            session.commit()  # xoá bởi một request khác, đã commit
+            raise ValueError("not enough values to unpack (expected 1, got 0)")  # như `raw_sequences` của mẫu đã xoá
+        placed.append(sample_id)
+        return PlacedOn(placed=["x"], full=[])
+
+    monkeypatch.setattr(module, "align_sequences", align)
+    monkeypatch.setattr(module, "read_translations", lambda context, name, gene: {})
+    monkeypatch.setattr(module, "place_sample", place)
+    queue.enqueue(session, GENE_COVERAGE_JOB, {}, priority=100)
+
+    assert HANDLERS[GENE_COVERAGE_JOB](claimed(session, tmp_path)) == {"filled": 2, "placed": 1}
+    assert placed == [fine.id]

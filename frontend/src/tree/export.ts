@@ -125,11 +125,29 @@ export function toNexus(
   return newick === null ? null : ["#nexus", "begin trees;", `  tree one = ${newick}`, "end;"].join("\n");
 }
 
-function cell(value: string): string {
+/** Ký tự mà bảng tính coi là mở đầu một công thức, cả dạng full-width (OWASP "CSV injection"). */
+const FORMULA_START = /^[=+\-@\uff1d\uff0b\uff0d\uff20]/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Ô mà bảng tính không chạy như công thức (Phase 59, C5): thêm `'` ở đầu nếu ô (bỏ khoảng trắng đầu) mở đầu bằng
+ * `=`, `+`, `-`, `@` hay dạng full-width của chúng, hoặc ô mở đầu bằng tab, CR; trừ khi cả ô là một số. Cùng luật với
+ * `app/submissions/export.py` của server.
+ */
+export function spreadsheetSafe(value: string): string {
+  if (value === "" || NUMBER.test(value)) return value;
+  return FORMULA_START.test(value.replace(/^ +/, "")) || /^[\t\r]/.test(value) ? `'${value}` : value;
+}
+
+function cell(raw: string): string {
+  const value = spreadsheetSafe(raw);
   return /[\t\n\r"]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
-/** Bảng TSV như `Papa.unparse` với dấu tab: ô có tab, xuống dòng hay nháy kép thì đặt trong nháy kép. */
+/**
+ * Bảng TSV như `Papa.unparse` với dấu tab: ô có tab, xuống dòng hay nháy kép thì đặt trong nháy kép; ô có thể bị bảng
+ * tính chạy như công thức thì bị vô hiệu (`spreadsheetSafe`).
+ */
 export function tsv(header: readonly string[], rows: readonly (readonly string[])[]): string {
   return [header, ...rows].map((row) => row.map(cell).join("\t")).join("\n") + "\n";
 }

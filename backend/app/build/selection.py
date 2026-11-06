@@ -20,7 +20,7 @@ from app.build.workflow import overlay
 from app.models import DatasetDef, Sample, SampleAlignment, SampleSequence
 from app.pathogens import Pathogen
 from app.pathogens.registry import GENOME, PATHOGENS
-from app.samples.queries import is_public
+from app.samples.queries import is_public, lock_for_selection
 
 ALL_SEROTYPES = "all"  # đích của workflow gộp mọi serotype
 SUBMISSION = "submission"  # `sample.source` của mẫu nộp
@@ -126,13 +126,20 @@ def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
     return conditions
 
 
-def choose(session: Session, dataset: DatasetDef) -> Selection:
+def choose(session: Session, dataset: DatasetDef, *, lock: bool = True) -> Selection:
     """Mẫu cho một lần build, cùng mẫu nộp không còn chỗ; `NotBuildable` nếu workflow không có đích cho dataset.
 
     Mẫu nộp đủ điều kiện luôn được chọn trước, theo thứ tự công bố (`published_at`, rồi `id`), tới hết phần của mẫu
     trong nước (`specs/SPEC-mau-nop-vao-cay.md`); phần còn lại chia vòng xoay cho mẫu GenBank trong nước.
+
+    Với `lock` (bước chọn mẫu của job dựng cây), lấy khoá chia sẻ `lock_for_selection` tới hết transaction của bên gọi
+    (Phase 59): lần xoá mẫu chạy cùng lúc chờ tới khi `build_sample` được ghi và commit, rồi thấy mẫu đã vào build; mẫu
+    đã bị xoá thì không còn ở đây. Lượt xét lịch chỉ tính hash nên không lấy khoá: nó chọn mẫu cho mọi dataset trong một
+    transaction, và giữ khoá cả lượt thì ẩn, hiện, xoá mẫu phải chờ (review P59 pha 2, phát hiện 1).
     """
     pathogen = require_buildable(dataset)
+    if lock:
+        lock_for_selection(session)
     candidates = session.execute(
         select(
             Sample.id,
@@ -172,8 +179,9 @@ def choose(session: Session, dataset: DatasetDef) -> Selection:
 
 
 def select_samples(session: Session, dataset: DatasetDef) -> list[Choice]:
-    """Mẫu cho một lần build (`choose` mà không có danh sách mẫu nộp không còn chỗ)."""
-    return choose(session, dataset).choices
+    """Mẫu cho một lần build (`choose` mà không có danh sách mẫu nộp không còn chỗ), không lấy khoá chọn mẫu: cho lượt
+    xét lịch và các phép đo, không cho job dựng cây."""
+    return choose(session, dataset, lock=False).choices
 
 
 def _required(session: Session, dataset: DatasetDef, pathogen: Pathogen, chosen: set[int]) -> list[Choice]:

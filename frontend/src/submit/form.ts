@@ -90,6 +90,9 @@ const KNOWN_PROBLEMS = new Set<string>([
   "INVALID_HOST",
   "UNKNOWN_UNIT",
   "UNIT_NOT_VALID_ON_DATE",
+  "INVALID_DISTRICT",
+  "INVALID_LAB_CODE",
+  "INVALID_SENT_BY",
 ]);
 
 /** Lời báo cho một mã lỗi của server; mã chưa biết (server mới hơn giao diện) dùng lời chung. */
@@ -140,6 +143,49 @@ export function canCorrect(item: Pick<Submission, "status" | "stage">): boolean 
 /** Mẫu chưa công bố đã có kết luận đạt (hay đang bị ẩn) thì công bố được (Phase 38). Server xét lại điều này. */
 export function canPublish(item: Pick<Submission, "publishedAt" | "status">): boolean {
   return item.publishedAt === null && (item.status === "accepted" || item.status === "hidden");
+}
+
+/**
+ * Hiện nút "Xoá" cho mẫu không còn đang được kiểm tra và không nằm trong cây hiện hành nào (Phase 59). Server vẫn là
+ * nơi quyết định: mẫu đã vào một cây cũ bị từ chối với `SAMPLE_IN_A_BUILD`.
+ */
+export function canDelete(item: Pick<Submission, "stage" | "inDatasets">): boolean {
+  return item.stage !== "processing" && item.inDatasets.length === 0;
+}
+
+const DELETE_REFUSALS: ReadonlyMap<string, MessageKey> = new Map([
+  ["SAMPLE_BEING_CHECKED", "deleteBeingChecked"],
+  ["SAMPLE_IN_A_BUILD", "deleteInABuild"],
+]);
+
+/** Lời báo khi server không xoá một mẫu; mã chưa biết dùng lời chung. */
+export function deleteRefusal(code: string): MessageKey {
+  return DELETE_REFUSALS.get(code) ?? "actionFailed";
+}
+
+/** Vị trí trang của "Mẫu của phòng", gắn với phạm vi và chuỗi tìm nó được chọn cho (Phase 59). */
+export type Paging = { key: string; offset: number };
+
+export function pagingKey(scope: string, search: string): string {
+  return JSON.stringify([scope, search]);
+}
+
+/** Đổi phạm vi hay chuỗi tìm thì về trang đầu ngay ở lần tải đầu, không tải trước trang cũ với chuỗi tìm mới. */
+export function offsetOf(paging: Paging, key: string): number {
+  return paging.key === key ? paging.offset : 0;
+}
+
+/** Trang cuối còn mẫu, khi trang đang xem đã trống (vừa xoá mẫu cuối của trang cuối). */
+export function lastPageOffset(total: number, perPage: number): number {
+  return total <= 0 ? 0 : Math.floor((total - 1) / perPage) * perPage;
+}
+
+/** Lý do ẩn dài nhất server nhận (`MAX_HIDE_REASON` của `submissions/api.py`). */
+export const MAX_HIDE_REASON = 500;
+
+export function hideReasonTooLong(reason: string): boolean {
+  // Server đếm sau NFC; ký tự ngoài BMP ở đây đếm hai lần, nên chặt hơn server chứ không lỏng hơn.
+  return reason.trim().normalize("NFC").length > MAX_HIDE_REASON;
 }
 
 const CORRECTION_REFUSALS: ReadonlyMap<string, MessageKey> = new Map([

@@ -334,9 +334,11 @@ export function UsersPanel() {
                       {account.displayName}
                       {mine && <small>{t("accountIsYou")}</small>}
                     </th>
-                    <td>{account.email}</td>
-                    <td>{t(account.role === "admin" ? "role_admin" : "role_submitter")}</td>
-                    <td>
+                    <td data-label={t("email")}>{account.email}</td>
+                    <td data-label={t("accountRole")}>
+                      {t(account.role === "admin" ? "role_admin" : "role_submitter")}
+                    </td>
+                    <td data-label={t("accountLab")}>
                       <select
                         aria-label={t("labFor", { email: account.email })}
                         value={account.labId ?? ""}
@@ -354,7 +356,7 @@ export function UsersPanel() {
                         ))}
                       </select>
                     </td>
-                    <td>
+                    <td data-label={t("accountState")}>
                       {t(state.key, state.values)}
                       {state.waiting && !mine && (
                         <button
@@ -368,7 +370,7 @@ export function UsersPanel() {
                         </button>
                       )}
                     </td>
-                    <td>{when(account.createdAt, lang)}</td>
+                    <td data-label={t("accountSince")}>{when(account.createdAt, lang)}</td>
                     <td>
                       {/* Tài khoản của chính mình: không tự khoá được, và mật khẩu đổi ở trang Tài khoản. */}
                       {mine ? (

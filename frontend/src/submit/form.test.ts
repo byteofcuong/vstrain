@@ -4,8 +4,15 @@ import type { AdminUnit, SubmissionStage } from "../api";
 import { translate, type MessageKey } from "../i18n";
 import { ApiError } from "../api";
 import {
+  MAX_HIDE_REASON,
   canCorrect,
+  canDelete,
   canPublish,
+  deleteRefusal,
+  hideReasonTooLong,
+  lastPageOffset,
+  offsetOf,
+  pagingKey,
   correctionMessage,
   droppedReasonKey,
   identicalSamples,
@@ -326,5 +333,48 @@ describe("canPublish", () => {
     expect(canPublish({ publishedAt: "2026-10-27T00:00:00Z", status: "accepted" })).toBe(false);
     for (const status of ["received", "rejected", "something_new"])
       expect(canPublish({ publishedAt: null, status }), status).toBe(false);
+  });
+});
+
+describe("deleting a sample (Phase 59)", () => {
+  it("is offered only for a sample neither being checked nor in a tree", () => {
+    expect(canDelete({ stage: "placed", inDatasets: [] })).toBe(true);
+    expect(canDelete({ stage: "rejected", inDatasets: [] })).toBe(true);
+    expect(canDelete({ stage: "processing", inDatasets: [] })).toBe(false);
+    expect(canDelete({ stage: "in_tree", inDatasets: [{ dataset: "dengue-denv1", title: "DENV1" }] })).toBe(false);
+  });
+
+  it("says why the server refused, and a general message for a code it does not know", () => {
+    expect(deleteRefusal("SAMPLE_BEING_CHECKED")).toBe("deleteBeingChecked");
+    expect(deleteRefusal("SAMPLE_IN_A_BUILD")).toBe("deleteInABuild");
+    expect(deleteRefusal("A_NEW_CODE")).toBe("actionFailed");
+  });
+});
+
+describe("pages of the sample list (Phase 59, review phase 2)", () => {
+  it("keeps the page only for the scope and search it was chosen for", () => {
+    const paging = { key: pagingKey("mine", "kh"), offset: 50 };
+    expect(offsetOf(paging, pagingKey("mine", "kh"))).toBe(50);
+    // Đổi chuỗi tìm hay phạm vi: trang đầu ngay ở lần tải đầu, không tải trang 2 của chuỗi tìm mới trước.
+    expect(offsetOf(paging, pagingKey("mine", "kh0"))).toBe(0);
+    expect(offsetOf(paging, pagingKey("all", "kh"))).toBe(0);
+    expect(pagingKey("mine", "a\nb")).not.toBe(pagingKey("mine\na", "b"));
+  });
+
+  it("goes back to the last page that still has samples", () => {
+    // Xoá mẫu cuối của trang cuối: 50 mẫu còn lại nằm ở trang đầu.
+    expect(lastPageOffset(50, 50)).toBe(0);
+    expect(lastPageOffset(51, 50)).toBe(50);
+    expect(lastPageOffset(100, 50)).toBe(50);
+    expect(lastPageOffset(0, 50)).toBe(0);
+  });
+});
+
+describe("the reason for hiding (Phase 59, review phase 2)", () => {
+  it("is refused before sending when longer than the server takes", () => {
+    expect(MAX_HIDE_REASON).toBe(500);
+    expect(hideReasonTooLong("x".repeat(500))).toBe(false);
+    expect(hideReasonTooLong(`  ${"x".repeat(500)}  `)).toBe(false);
+    expect(hideReasonTooLong("x".repeat(501))).toBe(true);
   });
 });

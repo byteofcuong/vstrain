@@ -118,6 +118,7 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
     pathogen = require_buildable(dataset)
 
     with context.step("select"):
+        # `choose` giữ khoá chọn mẫu tới commit bên dưới: lần xoá mẫu chạy cùng lúc chờ, rồi thấy mẫu đã vào build.
         selection = choose(session, dataset)
         build = start_build(session, dataset, context.job.id, selection)
         build_id = build.id

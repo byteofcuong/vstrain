@@ -194,6 +194,10 @@ export interface SubmissionInput {
   unitCode: string;
   host: string | null;
   fasta: string;
+  /** Ba trường riêng của phòng (Phase 59): chỉ phòng đã nộp và admin thấy. */
+  district?: string | null;
+  labCode?: string | null;
+  sentBy?: string | null;
 }
 
 /** Mẫu đang ở đâu trên đường từ lúc nộp tới cây. */
@@ -224,6 +228,12 @@ export interface Submission {
   submitterName: string;
   /** Phòng sở hữu mẫu (Phase 58): mọi người của phòng thấy, sửa và công bố được nó. */
   labName: string;
+  /** Ba trường riêng của phòng (Phase 59); không vào bản publish. */
+  district: string | null;
+  labCode: string | null;
+  sentBy: string | null;
+  /** Lý do admin ẩn mẫu, khi mẫu đang bị ẩn (Phase 59). */
+  hiddenReason: string | null;
   /** Dataset mà build hiện hành đã có mẫu này như một tip chính thức. */
   inDatasets: { dataset: string; title: string }[];
   /** Dataset mà mẫu đang là tip tạm trên cây của build hiện hành. */
@@ -317,8 +327,36 @@ export function correctSubmission(internalId: string, input: CorrectionInput): P
   return send<Submission>("PATCH", `/api/submissions/${encodeURIComponent(internalId)}`, input);
 }
 
-export function listSubmissions(scope: "mine" | "all", signal?: AbortSignal): Promise<SubmissionPage> {
-  return get<SubmissionPage>(`/api/submissions?scope=${scope}&limit=200`, signal);
+/** Số mẫu một trang ở "Mẫu của phòng" (Phase 59). */
+export const SUBMISSIONS_PER_PAGE = 50;
+
+/** Tham số của danh sách mẫu: phạm vi, chuỗi tìm, vị trí trang. */
+export function submissionQuery(scope: "mine" | "all", q: string, offset = 0): string {
+  const params = new URLSearchParams({ scope });
+  if (q.trim() !== "") params.set("q", q.trim());
+  if (offset > 0) params.set("offset", String(offset));
+  return params.toString();
+}
+
+export function listSubmissions(
+  scope: "mine" | "all",
+  { q = "", offset = 0 }: { q?: string; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<SubmissionPage> {
+  return get<SubmissionPage>(
+    `/api/submissions?${submissionQuery(scope, q, offset)}&limit=${SUBMISSIONS_PER_PAGE}`,
+    signal,
+  );
+}
+
+/** Đường tải TSV các mẫu khớp ô tìm (Phase 59); trình duyệt tải bằng cookie phiên. */
+export function submissionsExportUrl(scope: "mine" | "all", q: string): string {
+  return `/api/submissions/export?${submissionQuery(scope, q)}`;
+}
+
+/** Xoá hẳn một mẫu chưa từng vào cây (Phase 59). */
+export function deleteSubmission(internalId: string): Promise<void> {
+  return send<void>("DELETE", `/api/submissions/${encodeURIComponent(internalId)}`);
 }
 
 /** Các tip tạm của một dataset. Chỉ số node chỉ có nghĩa với cây của build mang mã `buildId`. */
@@ -364,8 +402,9 @@ export async function getPlacements(slug: string, mine: boolean, signal?: AbortS
 }
 
 /** Ẩn hoặc hiện lại một mẫu (chỉ admin). */
-export function setSampleHidden(internalId: string, hidden: boolean): Promise<void> {
-  return send<void>("POST", `/api/admin/samples/${encodeURIComponent(internalId)}/${hidden ? "hide" : "unhide"}`);
+export function setSampleHidden(internalId: string, hidden: boolean, reason?: string): Promise<void> {
+  const path = `/api/admin/samples/${encodeURIComponent(internalId)}/${hidden ? "hide" : "unhide"}`;
+  return send<void>("POST", path, hidden && reason ? { reason } : undefined);
 }
 
 // --- Vận hành (chỉ admin) ---

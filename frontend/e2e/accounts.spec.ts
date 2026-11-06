@@ -133,6 +133,16 @@ test("an administrator creates an account on the accounts page", async ({ page }
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
   await expect(page.getByRole("alert")).toContainText("Email này đã có tài khoản.");
   await expect(page.getByRole("row", { name: new RegExp(EMAIL) })).toHaveCount(1);
+
+  // Màn hình hẹp (Phase 59): bảng tài khoản thành thẻ, không gì rộng hơn màn hình.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(accountRow(page, EMAIL)).toBeVisible();
+  const overflow = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth - window.innerWidth,
+    table: Math.max(...[...document.querySelectorAll(".records--people")].map((t) => t.scrollWidth - t.clientWidth)),
+  }));
+  expect(overflow).toEqual({ page: 0, table: 0 });
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test("the new user logs in with the initial password and changes it; other logins of the account end", async ({

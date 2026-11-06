@@ -9,6 +9,7 @@ import {
   newickName,
   toNewick,
   toNexus,
+  spreadsheetSafe,
   tsv,
   type TipText,
 } from "./export";
@@ -73,6 +74,28 @@ describe("toNexus, như treeToNexus của Auspice", () => {
         "end;",
       ].join("\n"),
     );
+  });
+});
+
+describe("ô có thể là công thức bảng tính (Phase 59, C5)", () => {
+  it.each([
+    ["=1+1", "'=1+1"],
+    ["+1-2", "'+1-2"],
+    ["-cmd", "'-cmd"],
+    ["@SUM(A1)", "'@SUM(A1)"],
+    ["  =1", "'  =1"],
+    ["\uff1d1", "'\uff1d1"],
+    ["-0.5", "-0.5"],
+    ["+12", "+12"],
+    ["1e-3", "1e-3"],
+    ["Hà Nội", "Hà Nội"],
+    ["", ""],
+  ])("spreadsheetSafe(%j) là %j", (value, safe) => {
+    expect(spreadsheetSafe(value)).toBe(safe);
+  });
+
+  it("tsv vô hiệu ô công thức trước khi đặt ô trong nháy kép", () => {
+    expect(tsv(["name"], [['=HYPERLINK("x")'], ["\t=1"]])).toBe('name\n"\'=HYPERLINK(""x"")"\n"\'\t=1"\n');
   });
 });
 

@@ -11,6 +11,7 @@ import {
   mergeResults,
   onlyRows,
 } from "../submit/batch";
+import { readText } from "../submit/encoding";
 import { MAX_FASTA_BYTES, identicalSampleNote, isLimit, limitMessage } from "../submit/form";
 import { VisibilityChoice, type Visibility } from "./VisibilityChoice";
 import { Link } from "./Link";
@@ -107,7 +108,8 @@ export function BatchSubmit() {
     else if (metadata.size > MAX_METADATA_BYTES) found.metadata = "batch_METADATA_TOO_LARGE";
     if (Object.keys(found).length > 0 || fasta === null || metadata === null) return fail(found, "fixProblems");
     await once(async () => {
-      const texts = { fasta: await fasta.text(), metadata: await metadata.text() };
+      // File từ Excel có thể là UTF-16 hay Windows-1258 (Phase 59).
+      const texts = { fasta: await readText(fasta), metadata: await readText(metadata) };
       setOutcome(null);
       await send(texts, [], (result) => setOutcome({ result, texts, content }));
     });
