@@ -101,13 +101,13 @@ describe("tipMask", () => {
   });
 
   it("keeps the tips whose value is one of the selected values", () => {
-    const mask = tipMask(tree, columns, { ...NO_FILTERS, values: { country: [1] } });
+    const mask = tipMask(tree, columns, { ...NO_FILTERS, values: new Map(Object.entries({ country: [1] })) });
 
     expect(Array.from(mask)).toEqual([0, 0, 1, 0, 0]);
   });
 
   it("can select the tips that have no value", () => {
-    const mask = tipMask(tree, columns, { ...NO_FILTERS, values: { country: [MISSING, 1] } });
+    const mask = tipMask(tree, columns, { ...NO_FILTERS, values: new Map(Object.entries({ country: [MISSING, 1] })) });
 
     expect(Array.from(mask)).toEqual([0, 0, 1, 1, 0]);
   });
@@ -117,7 +117,7 @@ describe("tipMask", () => {
       ...NO_FILTERS,
       dateFrom: "2000-01-01",
       dateTo: "2016-01-01",
-      values: { country: [0], clade: [0] },
+      values: new Map(Object.entries({ country: [0], clade: [0] })),
     };
 
     expect(Array.from(tipMask(tree, columns, filters))).toEqual([1, 0, 0, 0, 0]);
@@ -125,7 +125,10 @@ describe("tipMask", () => {
   });
 
   it("ignores an empty selection, an unknown column and codes outside the column", () => {
-    const filters = { ...NO_FILTERS, values: { country: [], nothing: [3], clade: [0, 7, -5] } };
+    const filters = {
+      ...NO_FILTERS,
+      values: new Map(Object.entries({ country: [], nothing: [3], clade: [0, 7, -5] })),
+    };
 
     expect(Array.from(tipMask(tree, columns, filters))).toEqual([1, 1, 0, 0, 0]);
   });

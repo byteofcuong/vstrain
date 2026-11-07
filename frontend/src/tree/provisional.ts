@@ -118,7 +118,7 @@ export function provisionalExtent(provisional: Provisional | null, axis: Axis): 
 const NO_MATCH = -2;
 
 /** Các bộ lọc theo cột đang có giá trị được chọn. */
-const activeFilters = (filters: Filters) => Object.entries(filters.values).filter(([, codes]) => codes.length > 0);
+const activeFilters = (filters: Filters) => [...filters.values].filter(([, codes]) => codes.length > 0);
 
 /**
  * Các cột đang lọc mà tip tạm không biết giá trị: ở các cột đó tip tạm bị ẩn. Mọi tip tạm có cùng tập cột (API
@@ -127,7 +127,7 @@ const activeFilters = (filters: Filters) => Object.entries(filters.values).filte
 export function unknownFilterColumns(provisional: Provisional, filters: Filters): string[] {
   return activeFilters(filters)
     .map(([key]) => key)
-    .filter((key) => provisional.tips.some((tip) => !(key in tip.attributes)));
+    .filter((key) => provisional.tips.some((tip) => !Object.hasOwn(tip.attributes, key)));
 }
 
 /**
@@ -158,7 +158,7 @@ export function provisionalMask(
     if (inArea && !inArea[i]) continue;
     const { attributes } = provisional.tips[i];
     const passes = active.every(({ key, column, allowed }) => {
-      if (!(key in attributes)) return false;
+      if (!Object.hasOwn(attributes, key)) return false;
       const value = attributes[key];
       if (value === null) return allowed.has(MISSING);
       // `indexOf` trả -1 khi không thấy, trùng mã "thiếu": giá trị lạ phải thành mã không khớp gì.

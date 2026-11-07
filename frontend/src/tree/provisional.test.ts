@@ -244,7 +244,7 @@ describe("provisionalMask", () => {
     ["genotype", genotype],
   ]);
   const mask = (values: Record<string, number[]>, inArea: Uint8Array | null = null) =>
-    Array.from(provisionalMask(four, { ...NO_FILTERS, values }, columns, inArea));
+    Array.from(provisionalMask(four, { ...NO_FILTERS, values: new Map(Object.entries(values)) }, columns, inArea));
 
   it("filters a tip on a column whose value it knows, like a tip of the build", () => {
     expect(mask({ unit: [1] })).toEqual([1, 0, 0, 0]);
@@ -256,8 +256,12 @@ describe("provisionalMask", () => {
 
   it("hides a tip while a column is filtered whose value it does not know", () => {
     expect(mask({ genotype: [0] })).toEqual([0, 0, 0, 0]);
-    expect(unknownFilterColumns(four, { ...NO_FILTERS, values: { genotype: [0], unit: [1] } })).toEqual(["genotype"]);
-    expect(unknownFilterColumns(four, { ...NO_FILTERS, values: { genotype: [], unit: [1] } })).toEqual([]);
+    expect(
+      unknownFilterColumns(four, { ...NO_FILTERS, values: new Map(Object.entries({ genotype: [0], unit: [1] })) }),
+    ).toEqual(["genotype"]);
+    expect(
+      unknownFilterColumns(four, { ...NO_FILTERS, values: new Map(Object.entries({ genotype: [], unit: [1] })) }),
+    ).toEqual([]);
   });
 
   it("does not filter on a column that has not been loaded yet, as for tips of the build", () => {

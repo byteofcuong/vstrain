@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useT } from "../state/store";
 import { Icon } from "./Icon";
+import { flushViewUrl } from "./useViewUrl";
 
 /**
  * Nút "Sao chép liên kết": địa chỉ trang luôn mang trạng thái xem hiện tại (`state/view.ts`), nên chỉ cần chép nó.
@@ -21,6 +22,8 @@ export function CopyLink() {
 
   const copy = async () => {
     try {
+      // Lần ghi địa chỉ đang chờ (ghi có giới hạn tần suất, `useViewUrl`) phải vào link được chép.
+      flushViewUrl();
       await navigator.clipboard.writeText(window.location.href);
       setState("copied");
     } catch {

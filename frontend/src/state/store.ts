@@ -20,7 +20,7 @@ export type BranchLabel = "clade" | "aa" | "none";
 /** Panel tần suất tính trên tip Việt Nam hay trên mọi tip đang hiện. */
 export type FrequencyScope = "home" | "all";
 
-interface UiState {
+export interface UiState {
   lang: Lang;
   layout: Layout;
   axis: Axis;
@@ -174,6 +174,18 @@ function initialLang(): Lang {
   return "vi";
 }
 
+/** Bộ lọc mới với các mã của một cột; danh sách rỗng là bỏ lọc cột đó. Map cũ không bị sửa. */
+function withFilter(
+  values: ReadonlyMap<string, readonly number[]>,
+  key: string,
+  codes: readonly number[],
+): ReadonlyMap<string, readonly number[]> {
+  const next = new Map(values);
+  if (codes.length > 0) next.set(key, codes);
+  else next.delete(key);
+  return next;
+}
+
 export const useUi = create<UiState>((set) => ({
   lang: initialLang(),
   layout: "rect",
@@ -227,28 +239,20 @@ export const useUi = create<UiState>((set) => ({
   setDateRange: (dateFrom, dateTo) => set((state) => ({ filters: { ...state.filters, dateFrom, dateTo } })),
   toggleValue: (key, code) =>
     set((state) => {
-      const current = state.filters.values[key] ?? [];
+      const current = state.filters.values.get(key) ?? [];
       const next = current.includes(code) ? current.filter((other) => other !== code) : [...current, code];
-      const values = { ...state.filters.values };
-      if (next.length > 0) values[key] = next;
-      else delete values[key];
-      return { filters: { ...state.filters, values } };
+      return { filters: { ...state.filters, values: withFilter(state.filters.values, key, next) } };
     }),
   clearColumnFilter: (key) =>
     set((state) => {
-      const values = { ...state.filters.values };
-      delete values[key];
-      return { filters: { ...state.filters, values } };
+      return { filters: { ...state.filters, values: withFilter(state.filters.values, key, []) } };
     }),
   toggleArea: (level, code) =>
     set((state) => ({ filters: { ...state.filters, area: toggleArea(state.filters.area, level, code) } })),
   clearArea: () => set((state) => ({ filters: { ...state.filters, area: null } })),
   setColumnFilter: (key, codes) =>
     set((state) => {
-      const values = { ...state.filters.values };
-      if (codes.length > 0) values[key] = codes;
-      else delete values[key];
-      return { filters: { ...state.filters, values } };
+      return { filters: { ...state.filters, values: withFilter(state.filters.values, key, codes) } };
     }),
   setArea: (area) => set((state) => ({ filters: { ...state.filters, area } })),
   setZoomClade: (zoomClade) => set({ zoomClade }),

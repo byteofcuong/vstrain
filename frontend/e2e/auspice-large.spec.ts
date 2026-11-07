@@ -149,7 +149,7 @@ test("a dropped or chosen TSV adds columns to colour and filter by, and reports 
   // Cột mới tô màu được, với màu của file.
   const colorBy = page.getByLabel("Tô màu theo");
   await colorBy.selectOption("nhom");
-  await expect(page).toHaveURL(/[?&]c=nhom(&|$)/);
+  await expect(colorBy).toHaveValue("nhom");
   // Cột mang tên file đếm các mẫu có trong file; lọc theo nó còn đúng ba tip.
   const filter = page.getByRole("region", { name: "Lọc theo thuộc tính" });
   await filter.getByLabel("Lọc theo thuộc tính").selectOption("nhom.tsv");
@@ -160,8 +160,11 @@ test("a dropped or chosen TSV adds columns to colour and filter by, and reports 
   await expect.poll(async () => (await visibleTips(page)).length).toBe(3);
   // Cột từ file không được xin từ worker (worker không có nó): tô theo nó không báo lỗi tải cột.
   await colorBy.selectOption("nhom.tsv");
-  await expect(page).toHaveURL(/[?&]c=nhom\.tsv(&|$)/);
   await expect(page.getByRole("alert")).toHaveCount(0);
+  // File chỉ có trong trình duyệt này: tô màu và lọc theo nó không lên link chia sẻ (Phase 61, C9, V8).
+  await page.waitForTimeout(400);
+  expect(page.url()).not.toMatch(/nhom/);
+  expect(new URL(page.url()).search).toBe("");
 
   // Gỡ: cột biến mất, bộ lọc và cách tô theo nó cũng vậy.
   await page.getByRole("button", { name: "Gỡ metadata đã thêm" }).click();
@@ -179,6 +182,42 @@ test("a dropped or chosen TSV adds columns to colour and filter by, and reports 
   await page.dispatchEvent(".workspace", "drop", { dataTransfer });
   await expect(page.getByText("lech.csv: không dòng nào khớp với mẫu trên cây.")).toBeVisible();
   await expect(colorBy.locator("option[value='x']")).toHaveCount(0);
+});
+
+test("a dropped file with columns and values named like Object members still colours and filters (C6, V5)", async ({
+  page,
+  request,
+}) => {
+  const read = await publishedFiles(request);
+  const tips = await read<TipsFile>("tips.json");
+  const unique = tips.displayName.filter((name, _, all) => all.indexOf(name) === all.lastIndexOf(name)).slice(0, 3);
+  const text = [
+    ["strain", "constructor", "toString", "__proto__"],
+    [unique[0], "constructor", "__proto__", "hasOwnProperty"],
+    [unique[1], "toString", "valueOf", "constructor"],
+    [unique[2], "constructor", "__proto__", "hasOwnProperty"],
+  ]
+    .map((row) => row.join("\t"))
+    .join("\n");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page);
+  await page
+    .getByLabel("Thêm metadata từ file…")
+    .setInputFiles(textFile("ten-la.tsv", "text/tab-separated-values", text));
+  await expect(page.getByRole("status").filter({ hasText: "ten-la.tsv:" })).toContainText("3 dòng khớp");
+
+  const colorBy = page.getByLabel("Tô màu theo");
+  for (const key of ["constructor", "toString", "__proto__"]) {
+    await colorBy.selectOption(key);
+    await expect(colorBy).toHaveValue(key);
+  }
+  const filter = page.getByRole("region", { name: "Lọc theo thuộc tính" });
+  await filter.getByLabel("Lọc theo thuộc tính").selectOption("constructor");
+  await filter.getByRole("button", { name: /^constructor / }).click();
+  await expect.poll(async () => (await visibleTips(page)).length).toBe(2);
+  await expect(page.getByRole("img", { name: /Cây phát sinh loài/ })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("focus on selected on an exploded tree fits every subtree in view (X1, X2)", async ({ page }) => {

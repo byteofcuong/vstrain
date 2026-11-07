@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewState } from "./view";
+import { DEFAULT_VIEW, parseViewQuery, requestedView, viewQuery, type ViewState } from "./view";
 
 const view = (patch: Partial<ViewState>): ViewState => ({ ...DEFAULT_VIEW, colorKey: "clade", ...patch });
 
@@ -92,7 +92,8 @@ describe("parseViewQuery", () => {
 
   it("bỏ qua từng tham số hỏng, giữ các tham số đúng", () => {
     const parsed = parseViewQuery(
-      "c=&f_=x&f_country=&dmin=2015-13-01&dmax=hôm-qua&l=unrooted&m=clock&branchLabel=all&d=tree,globe" +
+      // `f_country=` không còn ở đây: từ Phase 61 nó là bộ lọc "chỉ giá trị thiếu" (V3).
+      "c=&f_=x&f_country=%E0%A4&dmin=2015-13-01&dmax=hôm-qua&l=unrooted&m=clock&branchLabel=all&d=tree,globe" +
         "&label=lineage:X&s=../etc&area=planet:x&area2=1&tl=&%E0%A4%A=1&c2=country",
     );
     expect(parsed).toEqual({
@@ -244,5 +245,86 @@ describe("Focus on selected và Explode tree (Phase 49, X1, X2)", () => {
     expect(viewQuery(view({ explodeKey: "country" }), "clade")).toBe("ex=country");
     expect(parseViewQuery("ex=country").explodeKey).toBe("country");
     expect(parseViewQuery("ex=a%20b").explodeKey).toBeUndefined();
+  });
+});
+
+// Phase 61 (`specs/SPEC-viewer-url.md`, V1): một bảng tham số, hai chiều khớp nhau.
+describe("một bảng tham số: mọi trạng thái đi qua URL rồi trở về y hệt", () => {
+  // Một giá trị khác mặc định cho mỗi trường; trường mới của ViewState mà không có ở đây thì test hỏng.
+  const VARIANTS: { [K in keyof ViewState]: Partial<ViewState> } = {
+    colorKey: { colorKey: null },
+    filters: { filters: [["country", ["Vietnam", "Lao, PDR", "Việt Nam"]]] },
+    dateFrom: { dateFrom: "2015-01-01" },
+    dateTo: { dateTo: "2024-12-31" },
+    layout: { layout: "radial" },
+    axis: { axis: "div" },
+    branchLabel: { branchLabel: "aa" },
+    showAllBranchLabels: { showAllBranchLabels: true },
+    focusSelected: { focusSelected: true },
+    explodeKey: { explodeKey: "country" },
+    tipLabel: { tipLabel: "none" },
+    showConfidence: { showConfidence: true },
+    // Hai lựa chọn của clock chỉ lên URL khi bố cục là clock, như Auspice.
+    showBranches: { layout: "clock", showBranches: false },
+    showRegression: { layout: "clock", showRegression: false },
+    mapOpen: { mapOpen: false },
+    mapStyle: { mapStyle: "density" },
+    panelLayout: { panelLayout: "grid" },
+    frequenciesOpen: { frequenciesOpen: true },
+    entropyOpen: { entropyOpen: true },
+    entropyZoom: { entropyZoom: [12, 345] },
+    clade: { clade: "DENV1/III" },
+    selected: { selected: "S0000042" },
+    area: { area: { level: "vn63", codes: ["vn63:khanh-hoa", "vn63:ha-noi"] } },
+    // Đang chạy thì khoảng ngày là lượt của animation, không lên URL riêng.
+    animate: {
+      animate: { start: "2016-01-01", end: "2020-06-30", loop: true, cumulative: false, duration: 12_000 },
+      dateFrom: "2016-01-01",
+      dateTo: "2020-06-30",
+    },
+  };
+
+  it("có một biến thể cho mỗi trường của trạng thái xem", () => {
+    expect(Object.keys(VARIANTS).sort()).toEqual([...Object.keys(DEFAULT_VIEW), "colorKey"].sort());
+  });
+
+  for (const [field, patch] of Object.entries(VARIANTS)) {
+    it(`trường ${field} đi và về`, () => {
+      const state = view(patch);
+      expect(requestedView(parseViewQuery(viewQuery(state, "clade")), "clade")).toEqual(state);
+    });
+  }
+
+  it("mọi trường cùng lúc, kể cả khoá kiểu gen và giá trị thiếu", () => {
+    const state = view({
+      ...Object.assign({}, ...Object.values(VARIANTS)),
+      colorKey: "gt-E_12,345",
+      filters: [
+        ["gt-E_12,345", ["A,T", "C,G"]],
+        ["country", ["", "Vietnam"]],
+        ["authors", ["Nguyễn Văn A et al."]],
+      ],
+      animate: null,
+      dateFrom: "2015-01-01",
+      dateTo: "2024-12-31",
+    });
+    expect(requestedView(parseViewQuery(viewQuery(state, "clade")), "clade")).toEqual(state);
+  });
+
+  it("URL trống là trạng thái mặc định với cách tô mặc định", () => {
+    expect(requestedView(parseViewQuery(""), "clade")).toEqual(view({}));
+  });
+});
+
+describe("giá trị thiếu trong bộ lọc (C3, V3)", () => {
+  it("là một ô rỗng: f_country= khi chỉ lọc giá trị thiếu, f_country=Vietnam, khi lọc cả hai", () => {
+    expect(viewQuery(view({ filters: [["country", [""]]] }), "clade")).toBe("f_country=");
+    expect(viewQuery(view({ filters: [["country", ["Vietnam", ""]]] }), "clade")).toBe("f_country=Vietnam,");
+    expect(parseViewQuery("f_country=").filters).toEqual([["country", [""]]]);
+    expect(parseViewQuery("f_country=,Vietnam").filters).toEqual([["country", ["", "Vietnam"]]]);
+  });
+
+  it("không bao giờ ghi chữ undefined", () => {
+    expect(viewQuery(view({ filters: [["country", [""]]] }), "clade")).not.toContain("undefined");
   });
 });

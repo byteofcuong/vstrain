@@ -5,9 +5,10 @@ import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "./store";
 
 /**
- * Trạng thái xem trên URL (`specs/SPEC-viewer-chia-se.md`), sau route hash: `#/d/<slug>?c=country&f_country=…`.
- * Tên tham số theo Auspice (`recomputeReduxState.js`, `changeURL.js`) khi có tương ứng. Bộ lọc ghi theo chuỗi giá
- * trị của cột (không theo mã, vì mã đổi theo bản publish).
+ * Trạng thái xem trên URL (`specs/SPEC-viewer-chia-se.md`, `specs/SPEC-viewer-url.md`), sau đường dẫn của cây:
+ * `/dengue/denv1/genome?c=country&f_country=…`. Hai chiều đi qua một bảng tham số (`PARAMS`). Tên tham số theo
+ * Auspice (`recomputeReduxState.js`, `changeURL.js`) khi có tương ứng. Bộ lọc ghi theo chuỗi giá trị của cột (không
+ * theo mã, vì mã đổi theo bản publish).
  */
 export interface ViewState {
   /** Cột tô màu; `null` là không tô. */
@@ -120,57 +121,6 @@ function encodeList(values: readonly string[]): string {
   return values.map(encode).join(",");
 }
 
-/** Chuỗi tham số (không có dấu `?`) của một trạng thái xem; `defaultColor` là cách tô khi vừa mở dataset. */
-export function viewQuery(state: ViewState, defaultColor: string | null): string {
-  const parts: string[] = [];
-  if (state.colorKey !== defaultColor) parts.push(`c=${encode(state.colorKey ?? NO_COLOR)}`);
-  for (const [key, values] of state.filters) {
-    if (values.length > 0) parts.push(`f_${encode(key)}=${encodeList(values)}`);
-  }
-  if (state.animate) {
-    // Như Auspice: khi chạy, khoảng ngày đổi mỗi nhịp nên không lên URL; tham số này không đổi giữa các nhịp.
-    const { start, end, loop, cumulative, duration } = state.animate;
-    parts.push(`animate=${start},${end},${loop ? 1 : 0},${cumulative ? 1 : 0},${duration}`);
-  } else {
-    if (state.dateFrom) parts.push(`dmin=${state.dateFrom}`);
-    if (state.dateTo) parts.push(`dmax=${state.dateTo}`);
-  }
-  if (state.layout !== DEFAULT_VIEW.layout) parts.push(`l=${state.layout}`);
-  // Như Auspice: hai lựa chọn của bố cục clock chỉ lên URL khi đang xem bố cục đó.
-  if (state.layout === "clock") {
-    if (!state.showBranches) parts.push("branches=hide");
-    if (!state.showRegression) parts.push("regression=hide");
-  }
-  if (state.axis !== DEFAULT_VIEW.axis) parts.push("m=div");
-  if (state.focusSelected) parts.push("focus=selected");
-  // Auspice không ghi Explode lên URL; viewer ghi để link chia sẻ giữ góc nhìn.
-  if (state.explodeKey) parts.push(`ex=${encode(state.explodeKey)}`);
-  if (state.branchLabel !== DEFAULT_VIEW.branchLabel) parts.push(`branchLabel=${state.branchLabel}`);
-  if (state.showAllBranchLabels) parts.push("showBranchLabels=all");
-  if (state.tipLabel !== DEFAULT_VIEW.tipLabel) parts.push(`tl=${encode(state.tipLabel)}`);
-  if (state.showConfidence) parts.push("ci");
-  if (state.mapStyle !== DEFAULT_VIEW.mapStyle) parts.push(`mapStyle=${state.mapStyle}`);
-  if (state.panelLayout !== DEFAULT_VIEW.panelLayout) parts.push(`p=${state.panelLayout}`);
-  if (
-    state.mapOpen !== DEFAULT_VIEW.mapOpen ||
-    state.frequenciesOpen !== DEFAULT_VIEW.frequenciesOpen ||
-    state.entropyOpen !== DEFAULT_VIEW.entropyOpen
-  ) {
-    const panels = [
-      "tree",
-      ...(state.mapOpen ? ["map"] : []),
-      ...(state.frequenciesOpen ? ["frequencies"] : []),
-      ...(state.entropyOpen ? ["entropy"] : []),
-    ];
-    parts.push(`d=${panels.join(",")}`);
-  }
-  if (state.entropyZoom) parts.push(`gmin=${state.entropyZoom[0]}&gmax=${state.entropyZoom[1]}`);
-  if (state.clade) parts.push(`label=clade:${encode(state.clade)}`);
-  if (state.selected) parts.push(`s=${state.selected}`);
-  if (state.area && state.area.codes.length > 0) parts.push(`area=${state.area.level}:${encodeList(state.area.codes)}`);
-  return parts.join("&");
-}
-
 function decode(text: string): string | null {
   try {
     return decodeURIComponent(text);
@@ -186,6 +136,15 @@ function decodeList(text: string): string[] | null {
   return values.every((value): value is string => value !== null && value !== "") ? values : null;
 }
 
+/**
+ * Giá trị của một bộ lọc: như `decodeList`, nhưng ô rỗng là giá trị thiếu (mã -1 của cột, Phase 61): `f_country=` lọc
+ * mẫu không có quốc gia, `f_country=Vietnam,` lọc Việt Nam cùng mẫu không có quốc gia. Ô lặp lại tính một lần.
+ */
+function decodeFilterValues(text: string): string[] | null {
+  const values = text.split(",").map(decode);
+  return values.every((value): value is string => value !== null) ? [...new Set(values)] : null;
+}
+
 function validDate(text: string): string | null {
   const match = DATE.exec(text);
   if (!match) return null;
@@ -193,13 +152,250 @@ function validDate(text: string): string | null {
   return date.toISOString().slice(0, 10) === text ? text : null;
 }
 
+/** Những gì một lần đọc gom lại: yêu cầu, và hai đầu của khoảng phóng entropy (chỉ có nghĩa khi đủ cả hai). */
+interface Reading {
+  request: ViewRequest;
+  positions: { gmin?: number; gmax?: number };
+}
+
+/**
+ * Một tham số của URL: cách ghi từ trạng thái xem (`null` là không ghi), và cách đọc vào yêu cầu. Thêm một trường vào
+ * `ViewState` là thêm một dòng ở đây; test round-trip ở `view.test.ts` đi qua từng trường.
+ */
+interface Param {
+  /** Tên tham số; với `prefix`, là tiền tố của tên (`f_<cột>`). */
+  name: string;
+  prefix?: boolean;
+  write(state: ViewState, defaultColor: string | null): string | null;
+  /** `raw` là giá trị chưa giải mã, `value` là giá trị đã giải mã (`null` khi hỏng), `key` là tên đã giải mã. */
+  read(reading: Reading, raw: string, value: string | null, key: string): void;
+}
+
+const flag = (on: boolean, text: string) => (on ? text : null);
+
+/** Các tham số, theo thứ tự được ghi. Tên theo Auspice (`recomputeReduxState.js`, `changeURL.js`) khi có tương ứng. */
+const PARAMS: readonly Param[] = [
+  {
+    name: "c",
+    write: (state, defaultColor) =>
+      state.colorKey !== defaultColor ? `c=${encode(state.colorKey ?? NO_COLOR)}` : null,
+    read: ({ request }, _raw, value) => {
+      if (value === NO_COLOR) request.colorKey = null;
+      else if (value && validKey(value)) request.colorKey = value;
+    },
+  },
+  {
+    // Bộ lọc ghi theo chuỗi giá trị của cột (không theo mã, vì mã đổi theo bản publish).
+    name: "f_",
+    prefix: true,
+    write: (state) =>
+      state.filters
+        .filter(([, values]) => values.length > 0)
+        .map(([key, values]) => `f_${encode(key)}=${encodeList(values)}`)
+        .join("&") || null,
+    read: ({ request }, raw, _value, key) => {
+      const column = key.slice(2);
+      const values = decodeFilterValues(raw);
+      if (validKey(column) && values) request.filters.push([column, values]);
+    },
+  },
+  {
+    // Như Auspice: khi chạy, khoảng ngày đổi mỗi nhịp nên không lên URL; tham số này không đổi giữa các nhịp.
+    name: "animate",
+    write: ({ animate }) =>
+      animate
+        ? `animate=${animate.start},${animate.end},${animate.loop ? 1 : 0},${animate.cumulative ? 1 : 0},${animate.duration}`
+        : null,
+    read: ({ request }, raw) => {
+      const fields = raw.split(",");
+      if (fields.length !== 5) return;
+      const [start, end] = [validDate(fields[0]), validDate(fields[1])];
+      if (!start || !end || start >= end) return;
+      const duration = /^[1-9][0-9]{0,6}$/.test(fields[4]) ? Number(fields[4]) : ANIMATE_DURATION;
+      request.animate = { start, end, loop: fields[2] === "1", cumulative: fields[3] === "1", duration };
+    },
+  },
+  {
+    name: "dmin",
+    write: (state) => (!state.animate && state.dateFrom ? `dmin=${state.dateFrom}` : null),
+    read: ({ request }, raw) => {
+      const date = validDate(raw);
+      if (date) request.dateFrom = date;
+    },
+  },
+  {
+    name: "dmax",
+    write: (state) => (!state.animate && state.dateTo ? `dmax=${state.dateTo}` : null),
+    read: ({ request }, raw) => {
+      const date = validDate(raw);
+      if (date) request.dateTo = date;
+    },
+  },
+  {
+    name: "l",
+    write: (state) => (state.layout !== DEFAULT_VIEW.layout ? `l=${state.layout}` : null),
+    read: ({ request }, raw) => {
+      if (Object.hasOwn(LAYOUTS, raw)) request.layout = LAYOUTS[raw];
+    },
+  },
+  // Như Auspice: hai lựa chọn của bố cục clock chỉ lên URL khi đang xem bố cục đó.
+  {
+    name: "branches",
+    write: (state) => flag(state.layout === "clock" && !state.showBranches, "branches=hide"),
+    read: ({ request }, raw) => {
+      if (Object.hasOwn(SHOW_HIDE, raw)) request.showBranches = SHOW_HIDE[raw];
+    },
+  },
+  {
+    name: "regression",
+    write: (state) => flag(state.layout === "clock" && !state.showRegression, "regression=hide"),
+    read: ({ request }, raw) => {
+      if (Object.hasOwn(SHOW_HIDE, raw)) request.showRegression = SHOW_HIDE[raw];
+    },
+  },
+  {
+    name: "m",
+    write: (state) => flag(state.axis !== DEFAULT_VIEW.axis, "m=div"),
+    read: ({ request }, raw) => {
+      if (Object.hasOwn(AXES, raw)) request.axis = AXES[raw];
+    },
+  },
+  {
+    name: "focus",
+    write: (state) => flag(state.focusSelected, "focus=selected"),
+    read: ({ request }, raw) => {
+      if (raw === "selected") request.focusSelected = true;
+    },
+  },
+  {
+    // Auspice không ghi Explode lên URL; viewer ghi để link chia sẻ giữ góc nhìn.
+    name: "ex",
+    write: (state) => (state.explodeKey ? `ex=${encode(state.explodeKey)}` : null),
+    read: ({ request }, _raw, value) => {
+      if (value && KEY.test(value)) request.explodeKey = value;
+    },
+  },
+  {
+    name: "branchLabel",
+    write: (state) => (state.branchLabel !== DEFAULT_VIEW.branchLabel ? `branchLabel=${state.branchLabel}` : null),
+    read: ({ request }, raw) => {
+      if (BRANCH_LABELS.includes(raw as BranchLabel)) request.branchLabel = raw as BranchLabel;
+    },
+  },
+  {
+    name: "showBranchLabels",
+    write: (state) => flag(state.showAllBranchLabels, "showBranchLabels=all"),
+    read: ({ request }, raw) => {
+      if (raw === "all") request.showAllBranchLabels = true;
+    },
+  },
+  {
+    name: "tl",
+    write: (state) => (state.tipLabel !== DEFAULT_VIEW.tipLabel ? `tl=${encode(state.tipLabel)}` : null),
+    read: ({ request }, _raw, value) => {
+      if (value && (value === "none" || KEY.test(value))) request.tipLabel = value;
+    },
+  },
+  {
+    name: "ci",
+    write: (state) => flag(state.showConfidence, "ci"),
+    read: ({ request }) => {
+      request.showConfidence = true;
+    },
+  },
+  {
+    name: "mapStyle",
+    write: (state) => (state.mapStyle !== DEFAULT_VIEW.mapStyle ? `mapStyle=${state.mapStyle}` : null),
+    read: ({ request }, raw) => {
+      if (MAP_STYLES.includes(raw as MapStyle)) request.mapStyle = raw as MapStyle;
+    },
+  },
+  {
+    name: "p",
+    write: (state) => (state.panelLayout !== DEFAULT_VIEW.panelLayout ? `p=${state.panelLayout}` : null),
+    read: ({ request }, raw) => {
+      if (raw === "full" || raw === "grid") request.panelLayout = raw;
+    },
+  },
+  {
+    // Panel lạ bị bỏ qua (như Auspice), cây luôn hiện.
+    name: "d",
+    write: (state) =>
+      state.mapOpen !== DEFAULT_VIEW.mapOpen ||
+      state.frequenciesOpen !== DEFAULT_VIEW.frequenciesOpen ||
+      state.entropyOpen !== DEFAULT_VIEW.entropyOpen
+        ? `d=${[
+            "tree",
+            ...(state.mapOpen ? ["map"] : []),
+            ...(state.frequenciesOpen ? ["frequencies"] : []),
+            ...(state.entropyOpen ? ["entropy"] : []),
+          ].join(",")}`
+        : null,
+    read: ({ request }, raw) => {
+      const panels = raw.split(",");
+      request.mapOpen = panels.includes("map");
+      request.frequenciesOpen = panels.includes("frequencies");
+      request.entropyOpen = panels.includes("entropy");
+    },
+  },
+  {
+    name: "gmin",
+    write: (state) => (state.entropyZoom ? `gmin=${state.entropyZoom[0]}&gmax=${state.entropyZoom[1]}` : null),
+    read: ({ positions }, raw) => {
+      if (POSITION.test(raw)) positions.gmin = Number(raw);
+    },
+  },
+  {
+    // Ghi cùng `gmin`.
+    name: "gmax",
+    write: () => null,
+    read: ({ positions }, raw) => {
+      if (POSITION.test(raw)) positions.gmax = Number(raw);
+    },
+  },
+  {
+    name: "label",
+    write: (state) => (state.clade ? `label=clade:${encode(state.clade)}` : null),
+    read: ({ request }, _raw, value) => {
+      const clade = value?.startsWith("clade:") ? value.slice("clade:".length) : "";
+      if (clade) request.clade = clade;
+    },
+  },
+  {
+    name: "s",
+    write: (state) => (state.selected ? `s=${state.selected}` : null),
+    read: ({ request }, raw) => {
+      if (SAMPLE.test(raw)) request.selected = raw;
+    },
+  },
+  {
+    name: "area",
+    write: ({ area }) => (area && area.codes.length > 0 ? `area=${area.level}:${encodeList(area.codes)}` : null),
+    read: ({ request }, raw) => {
+      const split = raw.indexOf(":");
+      const level = raw.slice(0, split) as MapLevel;
+      const codes = split > 0 ? decodeList(raw.slice(split + 1)) : null;
+      if (LEVELS.includes(level) && codes) request.area = { level, codes };
+    },
+  },
+];
+
+const BY_NAME = new Map(PARAMS.filter((param) => !param.prefix).map((param) => [param.name, param]));
+const PREFIXED = PARAMS.filter((param) => param.prefix);
+
+/** Chuỗi tham số (không có dấu `?`) của một trạng thái xem; `defaultColor` là cách tô khi vừa mở dataset. */
+export function viewQuery(state: ViewState, defaultColor: string | null): string {
+  return PARAMS.map((param) => param.write(state, defaultColor))
+    .filter((part): part is string => part !== null)
+    .join("&");
+}
+
 /**
  * Đọc chuỗi tham số. Tham số hỏng, lạ, hay lặp lại (lần sau) đều bị bỏ qua từng cái; việc đối chiếu với dữ liệu
  * (cột có không, giá trị có không) để cho nơi áp yêu cầu.
  */
 export function parseViewQuery(query: string): ViewRequest {
-  const request: ViewRequest = { filters: [], showConfidence: false };
-  const positions: { gmin?: number; gmax?: number } = {};
+  const reading: Reading = { request: { filters: [], showConfidence: false }, positions: {} };
   const seen = new Set<string>();
   for (const part of query.split("&")) {
     if (part === "") continue;
@@ -208,102 +404,24 @@ export function parseViewQuery(query: string): ViewRequest {
     const raw = at < 0 ? "" : part.slice(at + 1);
     if (key === null || seen.has(key)) continue;
     seen.add(key);
-    const value = decode(raw);
-
-    if (key.startsWith("f_")) {
-      const column = key.slice(2);
-      const values = decodeList(raw);
-      if (validKey(column) && values) request.filters.push([column, values]);
-      continue;
-    }
-    switch (key) {
-      case "c":
-        if (value === NO_COLOR) request.colorKey = null;
-        else if (value && validKey(value)) request.colorKey = value;
-        break;
-      case "dmin":
-      case "dmax": {
-        const date = validDate(raw);
-        if (date) request[key === "dmin" ? "dateFrom" : "dateTo"] = date;
-        break;
-      }
-      case "l":
-        if (Object.hasOwn(LAYOUTS, raw)) request.layout = LAYOUTS[raw];
-        break;
-      case "m":
-        if (Object.hasOwn(AXES, raw)) request.axis = AXES[raw];
-        break;
-      case "branches":
-        if (Object.hasOwn(SHOW_HIDE, raw)) request.showBranches = SHOW_HIDE[raw];
-        break;
-      case "regression":
-        if (Object.hasOwn(SHOW_HIDE, raw)) request.showRegression = SHOW_HIDE[raw];
-        break;
-      case "p":
-        if (raw === "full" || raw === "grid") request.panelLayout = raw;
-        break;
-      case "mapStyle":
-        if (MAP_STYLES.includes(raw as MapStyle)) request.mapStyle = raw as MapStyle;
-        break;
-      case "showBranchLabels":
-        if (raw === "all") request.showAllBranchLabels = true;
-        break;
-      case "focus":
-        if (raw === "selected") request.focusSelected = true;
-        break;
-      case "ex":
-        if (value && KEY.test(value)) request.explodeKey = value;
-        break;
-      case "branchLabel":
-        if (BRANCH_LABELS.includes(raw as BranchLabel)) request.branchLabel = raw as BranchLabel;
-        break;
-      case "tl":
-        if (value && (value === "none" || KEY.test(value))) request.tipLabel = value;
-        break;
-      case "ci":
-        request.showConfidence = true;
-        break;
-      case "d": {
-        // Panel lạ bị bỏ qua (như Auspice), cây luôn hiện.
-        const panels = raw.split(",");
-        request.mapOpen = panels.includes("map");
-        request.frequenciesOpen = panels.includes("frequencies");
-        request.entropyOpen = panels.includes("entropy");
-        break;
-      }
-      case "label": {
-        const clade = value?.startsWith("clade:") ? value.slice("clade:".length) : "";
-        if (clade) request.clade = clade;
-        break;
-      }
-      case "s":
-        if (SAMPLE.test(raw)) request.selected = raw;
-        break;
-      case "area": {
-        const split = raw.indexOf(":");
-        const level = raw.slice(0, split) as MapLevel;
-        const codes = split > 0 ? decodeList(raw.slice(split + 1)) : null;
-        if (LEVELS.includes(level) && codes) request.area = { level, codes };
-        break;
-      }
-      case "gmin":
-      case "gmax":
-        if (POSITION.test(raw)) positions[key] = Number(raw);
-        break;
-      case "animate": {
-        const fields = raw.split(",");
-        if (fields.length !== 5) break;
-        const [start, end] = [validDate(fields[0]), validDate(fields[1])];
-        if (!start || !end || start >= end) break;
-        const duration = /^[1-9][0-9]{0,6}$/.test(fields[4]) ? Number(fields[4]) : ANIMATE_DURATION;
-        request.animate = { start, end, loop: fields[2] === "1", cumulative: fields[3] === "1", duration };
-        break;
-      }
-    }
+    const param = BY_NAME.get(key) ?? PREFIXED.find((one) => key.startsWith(one.name));
+    param?.read(reading, raw, decode(raw), key);
   }
   // Khoảng phóng chỉ có nghĩa khi đủ hai đầu và đúng chiều.
-  if (positions.gmin !== undefined && positions.gmax !== undefined && positions.gmin < positions.gmax) {
-    request.entropyZoom = [positions.gmin, positions.gmax];
+  const { gmin, gmax } = reading.positions;
+  if (gmin !== undefined && gmax !== undefined && gmin < gmax) reading.request.entropyZoom = [gmin, gmax];
+  return reading.request;
+}
+
+/**
+ * Trạng thái mà một URL yêu cầu: trường URL không nói tới lấy mặc định, cách tô mặc định là `defaultColor`. Animation
+ * đang chạy thì khoảng ngày là lượt của nó. Chưa đối chiếu với dữ liệu (`state/viewSync.ts` làm việc đó khi áp).
+ */
+export function requestedView(request: ViewRequest, defaultColor: string | null): ViewState {
+  const state: ViewState = { ...DEFAULT_VIEW, colorKey: defaultColor, ...request };
+  if (request.animate) {
+    state.dateFrom = request.animate.start;
+    state.dateTo = request.animate.end;
   }
-  return request;
+  return state;
 }

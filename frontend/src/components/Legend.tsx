@@ -22,7 +22,7 @@ interface Props {
 export function Legend({ column, coloring, tipVisible }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
-  const selected = useUi((state) => state.filters.values[column.key]);
+  const selected = useUi((state) => state.filters.values.get(column.key));
   const toggleValue = useUi((state) => state.toggleValue);
   const setLegendHover = useUi((state) => state.setLegendHover);
   const shown = useMemo(() => visibleCounts(column, tipVisible), [column, tipVisible]);

@@ -1,7 +1,9 @@
 import { useId, type CSSProperties } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { SPEEDS, type AnimationSpeed } from "../state/animation";
 import { useT, useUi } from "../state/store";
+import { sidebarSlice } from "../state/viewSync";
 import { isoDate } from "../tree/dates";
 import { Choice } from "./Choice";
 
@@ -23,7 +25,8 @@ function isoOf(day: number): string {
 export function DateSlider({ extent }: { extent: [number, number] }) {
   const t = useT();
   const id = useId();
-  const ui = useUi();
+  // Cả store trừ các trường đổi theo chuột: rê bản đồ không vẽ lại phần này (C10).
+  const ui = useUi(useShallow(sidebarSlice));
   const { dateFrom, dateTo } = ui.filters;
   const { playing, loop, cumulative, duration } = ui.animation;
 

@@ -1015,26 +1015,54 @@ function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, 
   }
   // Bằng số tip thì node gần gốc hơn trước: cha có chỉ số nhỏ hơn con.
   shown.sort((a, b) => visibleBelow[b.node] - visibleBelow[a.node] || a.node - b.node);
-  // Hộp của các nhãn đã vẽ, mỗi hộp bốn số: trái, trên, phải, dưới.
-  const boxes: number[] = [];
-  for (const { label, px, py } of shown) {
+  const boxes = shown.map(({ label, px, py }): LabelBox => {
     const textWidth = ctx.measureText(label).width;
     const right = Math.max(px, textWidth + BRANCH_LABEL_GAP);
-    const left = right - textWidth;
-    const top = py - size;
-    let overlaps = false;
-    for (let k = 0; k < boxes.length && !overlaps; k += 4) {
-      overlaps =
-        left < boxes[k + 2] + BRANCH_LABEL_GAP &&
-        boxes[k] < right + BRANCH_LABEL_GAP &&
-        top < boxes[k + 3] + BRANCH_LABEL_GAP &&
-        boxes[k + 1] < py + BRANCH_LABEL_GAP;
+    return { left: right - textWidth, top: py - size, right, bottom: py };
+  });
+  const kept = keepBranchLabels(boxes, showAllBranchLabels);
+  let drawn = 0;
+  shown.forEach(({ label }, k) => {
+    if (!kept[k]) return;
+    ctx.fillText(label, boxes[k].right, boxes[k].bottom);
+    drawn += 1;
+  });
+  return drawn;
+}
+
+/** Hộp chữ của một nhãn nhánh, tính bằng pixel của canvas. */
+export interface LabelBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Nhãn nào được vẽ, theo thứ tự đã xếp: nhãn đè lên một nhãn đã giữ thì bỏ. "Hiện mọi nhãn" giữ hết và không so lần
+ * nào (C7: trước Phase 61 vòng so O(L²) vẫn chạy rồi bị bỏ qua). `counter` chỉ để test đếm số phép so.
+ */
+export function keepBranchLabels(
+  boxes: readonly LabelBox[],
+  showAll: boolean,
+  counter?: { comparisons: number },
+): boolean[] {
+  if (showAll) return boxes.map(() => true);
+  const kept: LabelBox[] = [];
+  return boxes.map((box) => {
+    for (const other of kept) {
+      if (counter) counter.comparisons += 1;
+      if (
+        box.left < other.right + BRANCH_LABEL_GAP &&
+        other.left < box.right + BRANCH_LABEL_GAP &&
+        box.top < other.bottom + BRANCH_LABEL_GAP &&
+        other.top < box.bottom + BRANCH_LABEL_GAP
+      )
+        return false;
     }
-    if (overlaps && !showAllBranchLabels) continue;
-    boxes.push(left, top, right, py);
-    ctx.fillText(label, right, py);
-  }
-  return boxes.length / 4;
+    kept.push(box);
+    return true;
+  });
 }
 
 /** Nhãn tip như `updateTipLabels` của Auspice: chỉ khi khung nhìn có ít tip đang hiện. */

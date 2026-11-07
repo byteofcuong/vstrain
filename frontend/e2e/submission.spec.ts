@@ -289,6 +289,19 @@ test("a lab is told which tree left its sample out at the last build, and why", 
   }
 });
 
+test("logging out takes the provisional sample out of the address (Phase 61, C9, V9)", async ({ page }) => {
+  await logIn(page, lab);
+  await openTip(page, internalId);
+  await expect(page.getByRole("complementary", { name: "Mẫu tạm" })).toBeVisible();
+  await expect.poll(() => new URL(page.url()).pathname).toBe(`${TREE}/t/${internalId}`);
+
+  await page.locator(".masthead").getByRole("button", { name: "Đăng xuất" }).click();
+
+  await expect(page.locator(".masthead").getByRole("link", { name: "Đăng nhập" })).toBeVisible();
+  await expect.poll(() => new URL(page.url()).pathname).toBe(TREE);
+  expect(page.url()).not.toContain(internalId);
+});
+
 test("anyone sees the provisional sample on the tree, marked as provisional, and can switch such samples off", async ({
   page,
 }) => {

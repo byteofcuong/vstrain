@@ -298,6 +298,38 @@ Chromium headless qua Playwright, cửa sổ 1920 × 1080, cache tắt, mỗi l�
 - Lịch chưa được để chạy qua nhiều ngày trên dữ liệu thật; bằng chứng là test với đồng hồ được truyền vào và một lần chạy vòng lặp của worker với công cụ thật.
 - Số liệu: `sua_dia_danh_tron_luong.json`, `xet_lich.json`.
 
+## Đo lại viewer sau Phase 61 (trạng thái xem trên URL)
+
+Phase 61 đổi cách trạng thái xem đi lên URL và đi ngược lại (`specs/SPEC-viewer-url.md`). Thay đổi gồm:
+- một bảng tham số;
+- ghi địa chỉ nhiều nhất một lần mỗi 250 ms;
+- thanh bên không vẽ lại khi rê chuột trên bản đồ;
+- không so chồng nhãn khi hiện mọi nhãn.
+
+Đo bằng harness W5 của Phase 42, thêm thao tác "Hiện mọi nhãn". Điều kiện đo:
+- cây tổng hợp 35 nghìn tip, qua nginx;
+- 5 lần trong một tiến trình;
+- ngày 2026-11-21, cùng máy, cùng ngày cho cả mã `main` và mã sau P61.
+
+Đơn vị: main thread bận, trung vị, ms.
+
+| Thao tác | P42 (2026-10-27) | `main` cùng ngày | Sau P61, lượt 1 | Sau P61, lượt 2 |
+|---|---:|---:|---:|---:|
+| Khung hình đầu | 798 | 787 | 942 | 837 |
+| Đổi cột màu | 66 | 62 | 58 | — |
+| Lọc theo giá trị | 23 | 18 | 14 | — |
+| Lọc theo ngày | 12 | 11 | 12 | — |
+| Đổi sang toả tròn | 39 | 37 | 35 | — |
+| Đổi sang clock | 57 | 55 | 56 | — |
+| Hiện mọi nhãn | — | 7,6 | 6,6 | — |
+| Một nhịp animation | 6,4 | 7,6 | 8,1 | 8,4 |
+| Lọc khi panel đa dạng mở | 31 | 37 | 34 | — |
+
+- **Khung hình đầu.** Lần đầu của mỗi lượt là trình duyệt nguội. Hôm nay lần đó chậm ở cả hai mã: 1.673 ms với `main`, 1.650–1.794 ms sau P61; P42 đo được 1.053 ms. Các lần sau dao động 735–962 ms. Trung vị của lượt 1 (942 ms) dính lần 942 trong năm lần; lượt 2 cho 837 ms.
+- **Một nhịp animation** chậm hơn `main` cùng ngày 0,5–0,8 ms (7–11%), nhưng còn xa ngưỡng A5 là 30 ms. Mỗi nhịp, store đổi khoảng ngày, nên phần ghi URL và phần chọn state của thanh bên chạy lại; mã trước P61 cũng chạy phần ghi URL ở mỗi nhịp.
+- **"Hiện mọi nhãn"** được vẽ trong worker. Cây tổng hợp không có nhãn clade, nên số ở đây không đo được vòng so chồng nhãn. Vòng đó có test riêng: 0 phép so khi bật "Hiện mọi nhãn".
+- **Số liệu:** `do-dac/results/P61-viewer-url/` gồm `viewer_synth-35000.json`, `viewer_synth-35000-lan2.json`, `viewer_synth-35000-main.json`. Harness ở `do-dac/scripts/p61-viewer-url/do_viewer_p61.mjs`.
+
 ## Kiểm thử
 
 Bản cuối (2026-10-28, sau Phase 49): 1.257 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.272 test trong image worker với công cụ thật (cả hai là lần chạy ở Phase 46; backend không đổi từ đó), 711 test logic của frontend, 137 test đầu-cuối và 146 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).

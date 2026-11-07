@@ -1,8 +1,10 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import type { DatasetMeta, Manifest, TipInfo } from "../data/load";
 import type { MapData } from "../map/types";
 import { useT, useUi } from "../state/store";
+import { sidebarSlice } from "../state/viewSync";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
 import { isoDate, sliderExtent } from "../tree/dates";
@@ -95,7 +97,8 @@ export function Sidebar({
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
-  const ui = useUi();
+  // Cả store trừ các trường đổi theo chuột: rê bản đồ không vẽ lại phần này (C10).
+  const ui = useUi(useShallow(sidebarSlice));
   const genotype = ui.colorKey ? parseGenotypeKey(ui.colorKey) : null;
   // Đã chọn mục "Kiểu gen…" mà chưa gõ đủ gen và vị trí: cách tô chưa đổi.
   const [picking, setPicking] = useState(false);
@@ -136,7 +139,7 @@ export function Sidebar({
     [manifest, lang, t],
   );
 
-  const filtered = Object.entries(ui.filters.values).filter(([, codes]) => codes.length > 0);
+  const filtered = [...ui.filters.values].filter(([, codes]) => codes.length > 0);
   const area = ui.filters.area;
   // Tên các địa bàn đang lọc; hình học chưa tải xong thì tạm hiện mã.
   const areaNames = area?.codes.map(
@@ -552,13 +555,17 @@ function GenotypePicker({
   const [gene, setGene] = useState(current?.gene ?? (genes.some((one) => one.name === "E") ? "E" : genes[0].name));
   const [text, setText] = useState(current ? current.positions.join(",") : "");
   // Cách tô đổi từ chỗ khác (bấm một thanh của panel đa dạng): hai ô theo nó.
+  // Chỉnh ngay lúc render khi khoá đổi (cách React khuyên cho state đi theo prop), không phải mỗi lần `current` là
+  // một đối tượng mới.
   const currentKey = current ? genotypeKey(current.gene, current.positions) : null;
-  useEffect(() => {
-    if (!current) return;
-    setGene(current.gene);
-    setText(current.positions.join(","));
-    // Chỉ chạy lại khi khoá đổi, không phải mỗi lần `current` là một đối tượng mới.
-  }, [currentKey]);
+  const [seenKey, setSeenKey] = useState(currentKey);
+  if (currentKey !== seenKey) {
+    setSeenKey(currentKey);
+    if (current) {
+      setGene(current.gene);
+      setText(current.positions.join(","));
+    }
+  }
   const length = genes.find((one) => one.name === gene)?.length ?? null;
   const positions = parsePositions(text, length);
   const wanted = positions ? genotypeKey(gene, positions) : null;

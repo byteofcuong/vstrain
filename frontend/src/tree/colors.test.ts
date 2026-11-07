@@ -105,3 +105,31 @@ describe("colorize, như calcColorScale của Auspice", () => {
     expect(UNKNOWN_COLOR).toBe("#adb1b3");
   });
 });
+
+describe("tên trùng thuộc tính của Object (Phase 61, C6, V5)", () => {
+  it("giá trị constructor, toString, __proto__ ngoài scale mang màu xám như mọi giá trị ngoài scale", () => {
+    const coloring = colorize(
+      column({
+        values: ["Vietnam", "constructor", "toString", "__proto__"],
+        codes: [0, 1, 2, 3, 0],
+        colors: { Vietnam: "#aa0000" },
+      }),
+    );
+    expect(colorOf(coloring, 0)).toBe("#aa0000");
+    for (const code of [1, 2, 3]) expect(colorOf(coloring, code)).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it("scale có khoá __proto__ (dựng bằng Object.fromEntries) tô đúng giá trị đó", () => {
+    const coloring = colorize(
+      column({
+        values: ["__proto__", "constructor"],
+        codes: [0, 1, 0, 1, 0],
+        colors: Object.fromEntries([
+          ["__proto__", "#112233"],
+          ["constructor", "#445566"],
+        ]),
+      }),
+    );
+    expect([colorOf(coloring, 0), colorOf(coloring, 1)]).toEqual(["#112233", "#445566"]);
+  });
+});

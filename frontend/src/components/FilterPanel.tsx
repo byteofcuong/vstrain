@@ -47,7 +47,7 @@ export function FilterPanel({ manifest, columns, tipVisible, onNeedColumn }: Pro
       .filter(({ label }) => label.toLocaleLowerCase().includes(needle))
       .map(({ code }) => code);
     // Giá trị đang được chọn trước, rồi theo số mẫu.
-    const chosen = new Set(selected[key] ?? []);
+    const chosen = new Set(selected.get(key) ?? []);
     return codes.sort((a, b) => Number(chosen.has(b)) - Number(chosen.has(a)) || column.counts[b] - column.counts[a]);
   }, [column, query, selected, key]);
 
@@ -89,7 +89,7 @@ export function FilterPanel({ manifest, columns, tipVisible, onNeedColumn }: Pro
             <li key={code}>
               <button
                 type="button"
-                aria-pressed={selected[key]?.includes(code) ?? false}
+                aria-pressed={selected.get(key)?.includes(code) ?? false}
                 onClick={() => toggleValue(key, code)}
               >
                 <span className="filter-panel__label">{column.labels[code]}</span>

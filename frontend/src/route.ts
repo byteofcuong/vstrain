@@ -142,3 +142,11 @@ export function navigate(to: string, { replace = false }: { replace?: boolean } 
   }
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
 }
+
+/**
+ * Đường dẫn bỏ phần `/t/<mã mẫu>`: tip tạm của một mẫu chưa công bố chỉ phòng đã nộp thấy, nên đăng xuất thì địa chỉ
+ * không giữ mã của nó (Phase 61, C9).
+ */
+export function withoutProvisionalTip(pathname: string): string {
+  return pathname.replace(/\/t\/S[0-9]{7,18}\/?$/, "");
+}

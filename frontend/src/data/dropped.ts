@@ -245,11 +245,13 @@ export function readDroppedMetadata(
     if (!values[f].some((value) => value !== null)) return;
     const key = keyFor(field.key);
     const column = columnFromValues(key, values[f]);
-    const scale: Record<string, string> = {};
-    for (const [value, hexes] of colours[f]) {
-      const colour = averageColor(hexes);
-      if (colour) scale[value] = colour;
-    }
+    // `Object.fromEntries`: giá trị `__proto__` của file là một khoá như mọi khoá (C6).
+    const scale = Object.fromEntries(
+      [...colours[f]].flatMap(([value, hexes]): [string, string][] => {
+        const colour = averageColor(hexes);
+        return colour ? [[value, colour]] : [];
+      }),
+    );
     columns.push({ key, column: Object.keys(scale).length > 0 ? { ...column, colors: scale } : column });
   });
   if (columns.length === 0) throw new DropError("noColumns");

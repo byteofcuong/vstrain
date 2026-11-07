@@ -460,6 +460,8 @@ export function TreeCanvas({
     const before = paddingRef.current;
     const view = viewRef.current;
     const sameTree = shownRef.current.tree === tree && shownRef.current.positions === positions;
+    // Cây khác (bản publish khác, cây tách hay gộp): chỉ số node của clade đang phóng không còn nghĩa.
+    if (shownRef.current.tree !== tree) zoomNodeRef.current = 0;
     sizeRef.current = size;
     paddingRef.current = padding;
     shownRef.current = { tree, positions };
@@ -475,8 +477,11 @@ export function TreeCanvas({
       };
       viewRef.current = clampView(fitView(size.width, size.height, padding, layout, box), fitRef.current, ...maxZoom());
     } else {
-      // Focus on selected: vừa với các node đang hiện của clade đang phóng (cả cây khi không phóng).
-      const box = focusBoxRef.current(zoomNodeRef.current);
+      // Đổi bố cục hay trục khi đang phóng vào một clade: phóng vào đúng clade đó trong bố cục mới, như Auspice giữ
+      // `label=clade:` (C4; trước Phase 61 khung nhìn về cả cây mà URL vẫn ghi clade). Focus on selected: vừa với các
+      // node đang hiện của clade đó (cả cây khi không phóng).
+      const node = zoomNodeRef.current;
+      const box = focusBoxRef.current(node) ?? (node > 0 ? cladeBox(tree, positions, node, ends) : null);
       viewRef.current = box
         ? clampView(fitView(size.width, size.height, padding, layout, box), fitRef.current, ...maxZoom())
         : fitRef.current;
@@ -487,7 +492,7 @@ export function TreeCanvas({
     // Các khung nhìn đã lưu tính theo kích thước và bố cục cũ.
     historyRef.current = [];
     setHover(null);
-  }, [size, layout, padding, tree, positions, maxZoom]);
+  }, [size, layout, padding, tree, positions, ends, maxZoom]);
 
   // Mọi thay đổi của dữ liệu vẽ (lọc, màu, tip được chọn, khung nhìn mới) dẫn tới một lần vẽ lại.
   useEffect(() => {

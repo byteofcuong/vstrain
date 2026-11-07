@@ -17,7 +17,8 @@ export interface Filters {
   dateFrom: string | null;
   dateTo: string | null;
   /** Với mỗi cột: các mã được giữ lại. Cột không có ở đây, hoặc có danh sách rỗng, là không lọc. */
-  values: Record<string, number[]>;
+  /** Map, không phải object thường: một cột tên `constructor` hay `__proto__` là một khoá như mọi khoá (C6). */
+  values: ReadonlyMap<string, readonly number[]>;
   /**
    * Giữ các tip được xếp vào một trong những địa bàn này. `tipMask` không xử lý phần này: việc xếp tip vào địa bàn
    * cần hình học của bản đồ, nên mặt nạ của nó được tính ở `map/placement` rồi giao với mặt nạ của `tipMask`.
@@ -25,14 +26,14 @@ export interface Filters {
   area: AreaFilter | null;
 }
 
-export const NO_FILTERS: Filters = { dateFrom: null, dateTo: null, values: {}, area: null };
+export const NO_FILTERS: Filters = { dateFrom: null, dateTo: null, values: new Map(), area: null };
 
 export function hasFilters(filters: Filters): boolean {
   return (
     filters.dateFrom !== null ||
     filters.dateTo !== null ||
     filters.area !== null ||
-    Object.values(filters.values).some((codes) => codes.length > 0)
+    [...filters.values.values()].some((codes) => codes.length > 0)
   );
 }
 
@@ -67,7 +68,7 @@ export function tipMask(tree: Tree, columns: ReadonlyMap<string, Column>, filter
     }
   }
 
-  for (const [key, codes] of Object.entries(filters.values)) {
+  for (const [key, codes] of filters.values) {
     const column = columns.get(key);
     if (!column || codes.length === 0) continue;
     // Bảng tra theo mã, lệch một ô để mã -1 (thiếu) có chỗ.

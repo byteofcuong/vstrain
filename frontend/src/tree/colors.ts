@@ -96,13 +96,14 @@ export function colorize(column: Column): Coloring {
     });
   } else if (column.colors) {
     const scale = column.colors;
-    const extras = order.filter((code) => !(column.values[code] in scale));
+    // `Object.hasOwn`, không `in`: giá trị `constructor` không có trong scale dù object nào cũng có nó (C6).
+    const extras = order.filter((code) => !Object.hasOwn(scale, column.values[code]));
     const greys = ramp(extras.length, EXTRA_FROM, EXTRA_TO);
     extras.forEach((code, rank) => {
       colors[code] = greys[rank];
     });
     column.values.forEach((value, code) => {
-      if (value in scale) colors[code] = scale[value];
+      if (Object.hasOwn(scale, value)) colors[code] = scale[value];
     });
   } else {
     const palette =

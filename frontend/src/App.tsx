@@ -10,7 +10,7 @@ import { MySamplesPage } from "./components/MySamplesPage";
 import { SubmitPage } from "./components/SubmitPage";
 import { Link } from "./components/Link";
 import type { Lang } from "./i18n";
-import { legacyPath, NAVIGATE_EVENT, parseRoute, type Route } from "./route";
+import { legacyPath, navigate, NAVIGATE_EVENT, parseRoute, withoutProvisionalTip, type Route } from "./route";
 import { useAuth } from "./state/auth";
 import { useT, useUi } from "./state/store";
 
@@ -52,6 +52,13 @@ const LANGUAGES: [Lang, string, string][] = [
   ["vi", "VI", "Tiếng Việt"],
   ["en", "EN", "English"],
 ];
+
+/** Đăng xuất xong: địa chỉ không giữ mã của tip tạm (mẫu chưa công bố chỉ phòng đã nộp thấy; C9). */
+function forgetProvisionalTip(): void {
+  const { pathname, search } = window.location;
+  const path = withoutProvisionalTip(pathname);
+  if (path !== pathname) navigate(`${path}${search}`, { replace: true });
+}
 
 export function App() {
   const t = useT();
@@ -110,7 +117,10 @@ export function App() {
                 {user.displayName}
               </Link>
               {/* Đăng xuất không thành thì phiên còn sống ở server: tên vẫn hiện, để không ai tưởng mình đã ra. */}
-              <button type="button" onClick={() => void logOut().catch((error: unknown) => console.error(error))}>
+              <button
+                type="button"
+                onClick={() => void logOut().then(forgetProvisionalTip, (error: unknown) => console.error(error))}
+              >
                 {t("logOut")}
               </button>
             </span>

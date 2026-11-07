@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { datasetPath, legacyPath, parseRoute, resolveDataset, type DatasetTarget } from "./route";
+import {
+  datasetPath,
+  legacyPath,
+  parseRoute,
+  resolveDataset,
+  withoutProvisionalTip,
+  type DatasetTarget,
+} from "./route";
 
 // 12 dataset của database phát triển, theo thứ tự của `/api/datasets`, với đường dẫn khai trong `pathogen.toml`
 // (`specs/SPEC-duong-dan-mam-benh.md`).
@@ -191,5 +198,14 @@ describe("datasetPath and resolveDataset", () => {
     expect(resolveDataset(["zika", "asia"], moved)?.slug).toBe("a");
     expect(resolveDataset(["zika", "asia", "e"], moved)?.slug).toBe("b");
     expect(resolveDataset(["zika", "old"], moved)?.slug).toBe("d");
+  });
+});
+
+describe("withoutProvisionalTip (Phase 61, C9, V9)", () => {
+  it("bỏ phần /t/S… của địa chỉ, giữ đường dẫn cây", () => {
+    expect(withoutProvisionalTip("/dengue/denv1/genome/t/S0059552")).toBe("/dengue/denv1/genome");
+    expect(withoutProvisionalTip("/dengue/denv1/genome/t/S0059552/")).toBe("/dengue/denv1/genome");
+    expect(withoutProvisionalTip("/dengue/denv1/genome")).toBe("/dengue/denv1/genome");
+    expect(withoutProvisionalTip("/mine")).toBe("/mine");
   });
 });

@@ -18,12 +18,13 @@ import { useMapData } from "../map/load";
 import { codesSelectionMask, homeMask, selectionMask } from "../map/placement";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
-import { DEFAULT_VIEW, parseViewQuery, viewQuery, type ViewRequest } from "../state/view";
+import { parseViewQuery, type ViewRequest } from "../state/view";
+import { applyRequest, filterCodes } from "../state/viewSync";
 import { explodeTree } from "../tree/arrange";
 import { colorize, UNKNOWN_COLOR } from "../tree/colors";
 import { legendCodes, NUM_DATE, temporalColoring, type TemporalColoring } from "../tree/temporal";
 import { columnFromValues } from "../tree/columns";
-import { dateExtent, isoDate } from "../tree/dates";
+import { dateExtent } from "../tree/dates";
 import { countSet, intersect, tipMask } from "../tree/filter";
 import { genotypeColumn, genotypeKey, parseGenotypeKey, toggleGenotypePosition } from "../tree/genotype";
 import type { DetailContext } from "../tree/nodeDetail";
@@ -44,6 +45,7 @@ import { Sidebar } from "./Sidebar";
 import { TreeCanvas } from "./TreeCanvas";
 import { useAnimation } from "./useAnimation";
 import { useDebounced } from "./useDebounced";
+import { useViewUrl } from "./useViewUrl";
 
 type Lookup =
   | { state: "loading" }
@@ -127,15 +129,10 @@ function OpenDataset({
   const setEntropyGene = useUi((state) => state.setEntropyGene);
   const setEntropyZoom = useUi((state) => state.setEntropyZoom);
   const branchLabel = useUi((state) => state.branchLabel);
-  const showAllBranchLabels = useUi((state) => state.showAllBranchLabels);
-  const focusSelected = useUi((state) => state.focusSelected);
   const explodeKey = useUi((state) => state.explodeKey);
   const entropyMode = useUi((state) => state.entropyMode);
   const tipLabel = useUi((state) => state.tipLabel);
   const showConfidence = useUi((state) => state.showConfidence);
-  const showBranches = useUi((state) => state.showBranches);
-  const showRegression = useUi((state) => state.showRegression);
-  const mapStyle = useUi((state) => state.mapStyle);
   const panelLayout = useUi((state) => state.panelLayout);
   const setColorKey = useUi((state) => state.setColorKey);
   const selectTip = useUi((state) => state.selectTip);
@@ -186,56 +183,24 @@ function OpenDataset({
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     if (!manifest) return;
-    const keys = new Set(manifest.columns.map((column) => column.key));
-    const ui = useUi.getState();
-    const color = request.colorKey;
-    // Khoá kiểu gen chỉ kiểm được gen và vị trí khi đột biến đã tải; sai thì về cách tô mặc định (xem dưới).
-    const known =
-      color === undefined
-        ? false
-        : color === null || color === NUM_DATE || keys.has(color) || parseGenotypeKey(color) !== null;
-    setColorKey(known ? (color ?? null) : defaultColorKey(manifest));
-    if (request.layout) ui.setLayout(request.layout);
-    if (request.axis) ui.setAxis(request.axis);
-    if (request.branchLabel) ui.setBranchLabel(request.branchLabel);
-    if (request.showAllBranchLabels) ui.setShowAllBranchLabels(true);
-    if (request.focusSelected) ui.setFocusSelected(true);
-    if (request.explodeKey && explodableKeys(manifest).includes(request.explodeKey))
-      ui.setExplodeKey(request.explodeKey);
-    if (request.tipLabel && (request.tipLabel === "none" || keys.has(request.tipLabel)))
-      ui.setTipLabel(request.tipLabel);
-    if (request.showConfidence) ui.setShowConfidence(true);
-    if (request.showBranches !== undefined) ui.setShowBranches(request.showBranches);
-    if (request.showRegression !== undefined) ui.setShowRegression(request.showRegression);
-    if (request.mapStyle !== undefined) ui.setMapStyle(request.mapStyle);
-    if (request.panelLayout !== undefined) ui.setPanelLayout(request.panelLayout);
-    // Link chia sẻ mang đủ góc nhìn: không có `d` là người gửi để các panel mặc định. Link trần giữ thói quen.
-    if (fromLink) {
-      ui.setMapOpen(request.mapOpen ?? DEFAULT_VIEW.mapOpen);
-      ui.setFrequenciesOpen(request.frequenciesOpen ?? DEFAULT_VIEW.frequenciesOpen);
-      ui.setEntropyOpen(request.entropyOpen ?? DEFAULT_VIEW.entropyOpen);
-    }
-    if (request.entropyZoom) ui.setEntropyZoom(request.entropyZoom);
-    if (request.dateFrom || request.dateTo) ui.setDateRange(request.dateFrom ?? null, request.dateTo ?? null);
-    // Link mở giữa lúc animation chạy: chạy lại lượt đó (Phase 40).
-    if (request.animate) {
-      const { start, end, loop, cumulative, duration } = request.animate;
-      ui.setAnimation({ loop, cumulative, duration });
-      ui.setDateRange(start, end);
-      ui.playAnimation();
-    }
-    if (request.area) ui.setArea(request.area);
-    pendingFilters.current = request.filters.filter(
-      ([key]) => key === AUTHORS_KEY || keys.has(key) || parseGenotypeKey(key) !== null,
-    );
-  }, [manifest, request, fromLink, setColorKey]);
+    pendingFilters.current = applyRequest(request, {
+      keys: new Set(manifest.columns.map((column) => column.key)),
+      explodable: explodableKeys(manifest),
+      defaultColor: defaultColorKey(manifest),
+      extraFilterKeys: [AUTHORS_KEY],
+      fromLink,
+    });
+  }, [manifest, request, fromLink]);
 
   // Bản đồ chỉ có nghĩa với dataset có cột địa bàn. Bộ lọc theo địa bàn chỉ đặt được từ bản đồ đã tải xong, nên
   // hình học và các cột của nó luôn đã có sẵn khi bộ lọc đó tồn tại, kể cả sau khi bảng bản đồ bị ẩn đi.
   const hasGeo = manifest?.columns.some((column) => column.key === "unit" || column.key === "vn_region") ?? false;
   const mapOpen = mapWanted && hasGeo;
+  // Bộ lọc theo địa bàn (từ URL, hay đặt trước khi đóng bảng bản đồ) cần hình học và các cột của bản đồ cả khi bảng
+  // đóng, không thì nó hiện ở chip mà không lọc gì (C2).
+  const placesNeeded = hasGeo && (mapOpen || filters.area !== null);
   // Hình học chỉ bắt đầu tải khi cây đã về: bản đồ không tranh mạng và main thread với khung hình đầu của cây.
-  const map = useMapData(mapOpen && tree !== null);
+  const map = useMapData(placesNeeded && tree !== null);
 
   // Tải những cột đang cần: cột tô màu, các cột đang lọc, cột tỉnh cho bảng chi tiết mẫu, và các cột của bản đồ.
   useEffect(() => {
@@ -246,10 +211,10 @@ function OpenDataset({
       colorKey,
       tipLabel,
       explodeKey,
-      ...Object.keys(filters.values),
+      ...filters.values.keys(),
       "unit",
       "role",
-      ...(mapOpen ? MAP_COLUMNS : []),
+      ...(placesNeeded ? MAP_COLUMNS : []),
     ];
     // Panel tần suất mặc định chỉ tính tip Việt Nam, nên cần cột quốc gia.
     if (frequenciesOpen) wanted.push("country");
@@ -268,7 +233,7 @@ function OpenDataset({
     tipLabel,
     explodeKey,
     filters.values,
-    mapOpen,
+    placesNeeded,
     frequenciesOpen,
     entropyOpen,
     genotype,
@@ -287,8 +252,7 @@ function OpenDataset({
     const left = pending.filter(([key, values]) => {
       const column = columns.get(key);
       if (column) {
-        const codes = values.map((value) => column.values.indexOf(value)).filter((code) => code >= 0);
-        useUi.getState().setColumnFilter(key, codes);
+        useUi.getState().setColumnFilter(key, filterCodes(column, values));
         return false;
       }
       // Bộ lọc theo kiểu gen chỉ áp được khi cây đang tô theo đúng kiểu gen đó và đột biến tải được.
@@ -309,91 +273,14 @@ function OpenDataset({
     if (request.clade) ui.requestClade(request.clade);
   }, [tree, request]);
 
-  // Ghi trạng thái xem lên URL (thay địa chỉ hiện tại, không thêm bước vào lịch sử), sau khi đã áp xong URL lúc mở.
-  const layout = useUi((state) => state.layout);
-  const axis = useUi((state) => state.axis);
-  const zoomClade = useUi((state) => state.zoomClade);
+  // Ghi trạng thái xem lên URL, sau khi đã áp xong URL lúc mở (`useViewUrl`). Cột từ file thả không lên URL (C9).
   const animation = useUi((state) => state.animation);
-  const animationBounds = useUi((state) => state.animationBounds);
-  useEffect(() => {
-    if (!restored || !tree) return;
-    const chosen = Object.entries(filters.values).flatMap(([key, codes]): [string, string[]][] => {
-      const column = columns.get(key);
-      return column ? [[key, codes.map((code) => column.values[code])]] : [];
-    });
-    const query = viewQuery(
-      {
-        colorKey,
-        filters: chosen,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-        layout,
-        axis,
-        branchLabel,
-        showAllBranchLabels,
-        focusSelected,
-        explodeKey,
-        tipLabel,
-        showConfidence,
-        showBranches,
-        showRegression,
-        mapOpen: mapWanted,
-        mapStyle,
-        panelLayout,
-        frequenciesOpen,
-        entropyOpen,
-        entropyZoom,
-        clade: zoomClade,
-        selected: selectedTip >= 0 && selectedTip < tree.tipCount ? tree.tipNames[selectedTip] : null,
-        area: filters.area,
-        animate:
-          animation.playing && animationBounds
-            ? {
-                start: isoDate(animationBounds[0]),
-                end: isoDate(animationBounds[1]),
-                loop: animation.loop,
-                cumulative: animation.cumulative,
-                duration: animation.duration,
-              }
-            : null,
-      },
-      defaultColor,
-    );
-    const provisionalPart = selectedProvisional ? `/t/${selectedProvisional}` : "";
-    const address = `${path}${provisionalPart}${query ? `?${query}` : ""}`;
-    if (window.location.pathname + window.location.search + window.location.hash !== address) {
-      window.history.replaceState(window.history.state, "", address);
-    }
-  }, [
-    restored,
-    tree,
-    columns,
-    colorKey,
-    defaultColor,
-    filters,
-    layout,
-    axis,
-    branchLabel,
-    showAllBranchLabels,
-    focusSelected,
-    explodeKey,
-    tipLabel,
-    showConfidence,
-    showBranches,
-    showRegression,
-    mapWanted,
-    mapStyle,
-    panelLayout,
-    frequenciesOpen,
-    entropyOpen,
-    entropyZoom,
-    zoomClade,
-    selectedTip,
-    selectedProvisional,
-    slug,
-    animation,
-    animationBounds,
-  ]);
+  const privateKeys = useMemo(() => new Set(droppedColumns.map((entry) => entry.key)), [droppedColumns]);
+  const syncContext = useMemo(
+    () => (tree ? { tree, columns, defaultColor, privateKeys } : null),
+    [tree, columns, defaultColor, privateKeys],
+  );
+  useViewUrl(restored, syncContext, path);
 
   const colorColumn = colorKey ? (columns.get(colorKey) ?? null) : null;
   // Ngày trên cây là một cách tô màu như của Auspice, dựng từ cây chứ không từ một cột của bản publish.
@@ -514,7 +401,7 @@ function OpenDataset({
       }
       // Bộ lọc theo một cột vừa được thay ghi mã của cột cũ.
       const ui = useUi.getState();
-      for (const { key } of added) if (ui.filters.values[key]) ui.clearColumnFilter(key);
+      for (const { key } of added) if (ui.filters.values.has(key)) ui.clearColumnFilter(key);
       setDropped((previous) => {
         const kept =
           previous && previous.tree === tree
@@ -528,7 +415,7 @@ function OpenDataset({
   const clearDropped = useCallback(() => {
     const ui = useUi.getState();
     for (const { key } of droppedColumns) {
-      if (ui.filters.values[key]) ui.clearColumnFilter(key);
+      if (ui.filters.values.has(key)) ui.clearColumnFilter(key);
       if (ui.colorKey === key) ui.setColorKey(defaultColor);
       if (ui.tipLabel === key) ui.setTipLabel("name");
     }
@@ -634,7 +521,8 @@ function OpenDataset({
       ? Int32Array.from(provisional.tips, (tip, index) => {
           // Ngày không có (NaN) không nằm trong khoảng nào: -1.
           if (legend) return legend.findIndex((range) => provisional.date[index] <= range.to);
-          const value = colorKey && colorColumn ? tip.attributes[colorKey] : null;
+          const value =
+            colorKey && colorColumn && Object.hasOwn(tip.attributes, colorKey) ? tip.attributes[colorKey] : null;
           return value === null || value === undefined || !colorColumn ? -1 : colorColumn.values.indexOf(value);
         })
       : null;

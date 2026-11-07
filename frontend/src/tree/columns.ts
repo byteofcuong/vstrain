@@ -61,14 +61,15 @@ function readColors(file: ColumnFile): Record<string, string> | null {
   if (typeof file.colors !== "object" || file.colors === null || Array.isArray(file.colors)) {
     throw new ColumnFormatError(`Column ${file.key} has colours that are not a table`);
   }
-  const colors: Record<string, string> = {};
+  const colors: [string, string][] = [];
   for (const [value, color] of Object.entries(file.colors)) {
     if (typeof color !== "string" || !HEX_COLOR.test(color)) {
       throw new ColumnFormatError(`Column ${file.key} has a colour that is not #rrggbb`);
     }
-    colors[value] = color.toLowerCase();
+    colors.push([value, color.toLowerCase()]);
   }
-  return colors;
+  // `Object.fromEntries`, không gán từng khoá: gán `colors["__proto__"]` là đổi prototype, không thêm khoá (C6).
+  return Object.fromEntries(colors);
 }
 
 export function parseColumn(file: ColumnFile, tree: TreeShape): Column {

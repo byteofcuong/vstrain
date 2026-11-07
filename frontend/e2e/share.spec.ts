@@ -71,7 +71,8 @@ test("a copied link opens the same view in another page", async ({ page, context
   await page.getByRole("button", { name: "Sao chép liên kết" }).click();
   await expect(page.getByText("Đã chép liên kết")).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
-  expect(link).toBe(page.url());
+  // Địa chỉ được ghi có giới hạn tần suất (Phase 61): link chép ra là trạng thái hiện tại, thanh địa chỉ theo kịp ngay sau.
+  await expect.poll(() => page.url()).toBe(link);
   const query = new URL(link).search.slice(1);
   expect(query).toContain("c=country");
   expect(query).toContain(`f_clade=${genotypes.map(encodeURIComponent).join(",")}`);
