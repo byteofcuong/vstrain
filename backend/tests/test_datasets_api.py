@@ -73,6 +73,9 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         "lineage": "denv1",
         "serotype": "denv1",
         "gene": "genome",
+        # Đường dẫn của cây, theo cấu hình (Phase 60): trung tính, không ghép từ serotype và gen.
+        "path": "/dengue/denv1/genome",
+        "oldPaths": [],
         "maxSamples": 2000,
         # Phần trần dành cho mẫu nước khác: viewer nói Việt Nam được chọn tối đa bao nhiêu mẫu (Phase 35).
         "minContextShare": 0.25,
@@ -105,6 +108,35 @@ def test_a_dataset_of_a_pathogen_the_registry_no_longer_has_is_named_by_its_id(s
     (item,) = client.get("/api/datasets").json()["items"]
 
     assert item["pathogenName"] == {"vi": "zika", "en": "zika"}
+    # Không có trong cấu hình: đường dẫn ghép như Phase 44, viết thường.
+    assert (item["path"], item["oldPaths"]) == ("/zika/x/genome", [])
+
+
+def test_a_tree_whose_address_moved_lists_its_old_addresses(session, client, data_dir):
+    # L4: sởi từ /measles/global/n450 sang /measles/n450; dataset cùng slug nhưng không có trong cấu hình thì không.
+    for slug, pathogen, serotype, gene in [
+        ("measles-n450", "measles", "global", "N450"),
+        ("sars-cov-2-vietnam", "sars-cov-2", "vietnam", "genome"),
+        ("synth-35000", "sars-cov-2", "synthetic", "Genome"),
+    ]:
+        session.add(
+            DatasetDef(
+                slug=slug, title=slug, pathogen=pathogen, serotype=serotype, gene=gene, min_length=1, max_samples=1
+            )
+        )
+    session.flush()
+
+    items = {item["slug"]: item for item in client.get("/api/datasets").json()["items"]}
+    detail = client.get("/api/datasets/measles-n450").json()
+
+    assert (items["measles-n450"]["path"], items["measles-n450"]["oldPaths"]) == (
+        "/measles/n450",
+        ["/measles/global/n450"],
+    )
+    assert (detail["path"], detail["oldPaths"]) == ("/measles/n450", ["/measles/global/n450"])
+    assert items["sars-cov-2-vietnam"]["path"] == "/sars-cov-2/vietnam"
+    assert items["sars-cov-2-vietnam"]["oldPaths"] == ["/sars-cov-2/vietnam/genome"]
+    assert (items["synth-35000"]["path"], items["synth-35000"]["oldPaths"]) == ("/sars-cov-2/synthetic/genome", [])
 
 
 def test_the_manifest_address_serves_the_published_file_and_lets_it_be_cached_forever(

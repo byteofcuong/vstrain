@@ -40,6 +40,9 @@ genes = ["N450"]
 
 [[datasets]]
 slug = "measles-n450"
+url_path = "/measles/n450"
+# Đường dẫn đến Phase 59 (specs/SPEC-duong-dan-mam-benh.md).
+old_url_paths = ["/measles/global/n450"]
 title_vi = "Sởi, đoạn gen N450: Việt Nam và bối cảnh thế giới"
 title_en = "Measles, N450: Viet Nam and global context"
 serotype = "global"

@@ -59,6 +59,9 @@ class DatasetInfo(ApiModel):
     lineage: str | None
     serotype: str  # đích của workflow: serotype (hay "all") × gen
     gene: str
+    # Đường dẫn công khai của cây và các đường dẫn trước đây của nó (Phase 60, specs/SPEC-duong-dan-mam-benh.md).
+    path: str
+    old_paths: list[str]
     max_samples: int
     # Phần trần dành cho mẫu nước khác (`selection.py`): Việt Nam được tối đa `max_samples × (1 − min_context_share)`.
     min_context_share: float
@@ -106,7 +109,18 @@ def _pathogen_name(pathogen: str) -> dict[str, str]:
     return {"vi": known.name_vi, "en": known.name_en} if known else {"vi": pathogen, "en": pathogen}
 
 
+def _addresses(dataset: DatasetDef) -> tuple[str, list[str]]:
+    """Đường dẫn khai trong cấu hình; dataset không có trong cấu hình (dataset tổng hợp của script đo, mầm bệnh đã bỏ)
+    giữ cách ghép của Phase 44."""
+    known = PATHOGENS.get(dataset.pathogen)
+    spec = next((one for one in known.datasets if one.slug == dataset.slug), None) if known else None
+    if spec is not None:
+        return spec.url_path, list(spec.old_url_paths)
+    return f"/{dataset.pathogen}/{dataset.serotype.lower()}/{dataset.gene.lower()}", []
+
+
 def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
+    path, old_paths = _addresses(dataset)
     return {
         "slug": dataset.slug,
         "title": dataset.title,
@@ -115,6 +129,8 @@ def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
         "lineage": dataset.lineage,
         "serotype": dataset.serotype,
         "gene": dataset.gene,
+        "path": path,
+        "old_paths": old_paths,
         "max_samples": dataset.max_samples,
         "min_context_share": dataset.min_context_share,
         "home_country": dataset.home_country,

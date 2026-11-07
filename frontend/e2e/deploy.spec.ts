@@ -43,6 +43,9 @@ test("every page of the app is served as the page, with its headers (D7)", async
     "/dengue/denv1",
     "/dengue/denv1/genome",
     "/dengue/denv1/e/",
+    "/measles/n450",
+    "/sars-cov-2/vietnam",
+    // Đường dẫn cũ của hai cây đã dời (Phase 60): trang tự chuyển sang đường dẫn mới.
     "/measles/global/n450",
     "/sars-cov-2/vietnam/genome",
     "/dengue/denv1/genome/t/S0059552",

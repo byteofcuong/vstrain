@@ -48,10 +48,28 @@ test("a shorter path opens the first matching tree and puts the full path in its
   await expect.poll(() => where(page)).toBe(TREE);
   await page.goto("/measles?c=country");
   await drawn(page);
-  await expect.poll(() => where(page)).toBe("/measles/global/n450?c=country");
+  await expect.poll(() => where(page)).toBe("/measles/n450?c=country");
   // Đường dẫn ngắn đã được thay, không thêm: lùi lại là về cây trước.
   await page.goBack();
   await expect.poll(() => where(page)).toBe(TREE);
+});
+
+test("the old path of a tree whose path moved opens it at its new path, keeping the view (L6)", async ({ page }) => {
+  // Đến Phase 59 sởi ở `/measles/global/n450`, SARS-CoV-2 ở `/sars-cov-2/vietnam/genome` (specs/SPEC-duong-dan-mam-benh.md).
+  await page.goto("/");
+  await page.goto("/measles/global/n450?c=country");
+  await drawn(page);
+  await expect.poll(() => where(page)).toBe("/measles/n450?c=country");
+  await expect(page.getByLabel("Tô màu theo")).toHaveValue("country");
+  // Thay, không thêm: lùi lại là về trang danh sách, không về đường dẫn cũ.
+  await page.goBack();
+  await expect.poll(() => where(page)).toBe("/");
+
+  await page.goto("/sars-cov-2/vietnam/genome");
+  await expect.poll(() => where(page)).toBe("/sars-cov-2/vietnam");
+  await page.goto("about:blank");
+  await page.goto("/#/d/measles-n450?c=country");
+  await expect.poll(() => where(page)).toBe("/measles/n450?c=country");
 });
 
 test("links inside the app change the page without reloading it, and Back and Forward work (D5)", async ({ page }) => {

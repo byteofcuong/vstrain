@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.pathogens import get_lineage, get_pathogen
-from app.pathogens.registry import PATHOGENS_DIR, PathogenConfigError, load_all, load_pathogen
+from app.pathogens.registry import PATHOGENS, PATHOGENS_DIR, PathogenConfigError, load_all, load_pathogen
 
 # Ngưỡng "vị trí không chắc" của cây gen E dengue (Phase 55, pathogen.toml).
 E_THRESHOLD = 8
@@ -307,6 +307,8 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         ('"--min-length=1000",', '"--min-length=900",'),
         ('"--min-seed-cover=0.01"', '"--min-seed-cover=0.02"'),
         ("# Cấu hình mầm bệnh dengue.", "# Một chú thích khác."),
+        ('url_path = "/dengue/all/genome"', 'url_path = "/dengue/tat-ca/genome"'),
+        ('url_path = "/dengue/all/genome"', 'url_path = "/dengue/all/genome"\nold_url_paths = ["/dengue/cu/a"]'),
         ('id = "dengue"\n', 'id    =    "dengue"\n\n'),
     ],
     ids=[
@@ -319,6 +321,8 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "nextclade_args",
         "gene nextclade_args",
         "comment",
+        "url_path",
+        "old_url_paths",
         "spacing",
     ],
 )
@@ -366,6 +370,7 @@ def test_a_dataset_without_a_schedule_is_allowed(config):
 
 DENV1_FASTA = 'reference_fasta = "denv1/reference.fasta"'
 FIRST_DATASET_SLUG = 'slug = "dengue-all"\n'
+ALL_PATH = 'url_path = "/dengue/all/genome"'
 
 BROKEN = [
     # (chuỗi cũ, chuỗi mới, trường phải được nêu trong lỗi)
@@ -451,6 +456,23 @@ BROKEN = [
     ("interval_hours = 24", "interval_hours = 0", "interval_hours"),
     ("interval_hours = 24", "interval_hours = 8761", "interval_hours"),
     ('title_vi = "Dengue, cả bốn serotype', f'title_vi = "{"x" * 200}', "title_vi"),
+    # Đường dẫn của cây (Phase 60).
+    (ALL_PATH + "\n", "", "url_path"),
+    (ALL_PATH, 'url_path = "/measles/all/genome"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue/all/genome/x"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue/all/Genome"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue/t/genome"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue/all/genome/"', "url_path"),
+    (ALL_PATH, 'url_path = "dengue/all/genome"', "url_path"),
+    (ALL_PATH, f'url_path = "/dengue/{"a" * 41}"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue/all/e"', "url_path"),
+    (ALL_PATH, 'url_path = "/dengue/all"', "url_path"),
+    (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/x"]', "old_url_paths"),
+    (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/api/x/y"]', "old_url_paths"),
+    (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/dengue/denv1/genome"]', "old_url_paths"),
+    (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/dengue/denv1"]', "old_url_paths"),
+    (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/dengue/old/a", "/dengue/old/a"]', "old_url_paths"),
     ("[[datasets]]", "[[datasets]", "pathogen.toml"),
 ]
 
@@ -485,3 +507,64 @@ def test_every_config_is_read_at_once_and_one_broken_file_stops_the_start(config
 
     with pytest.raises(PathogenConfigError, match="max_samples"):
         load_all(config.parents[1], repo_root=config.parents[2])
+
+
+# --- Đường dẫn của cây (Phase 60, specs/SPEC-duong-dan-mam-benh.md) ---
+
+
+def test_each_tree_has_the_address_its_config_declares():
+    # L1: dengue giữ đường dẫn của Phase 44; sởi và SARS-CoV-2 bỏ đoạn mượn tên serotype và gen.
+    datasets = [dataset for pathogen in PATHOGENS.values() for dataset in pathogen.datasets]
+    paths = {dataset.slug: dataset.url_path for dataset in datasets}
+    old = {dataset.slug: dataset.old_url_paths for dataset in datasets}
+
+    assert paths == {
+        **{
+            f"dengue-{serotype}{'-e' if gene == 'e' else ''}": f"/dengue/{serotype}/{gene}"
+            for serotype in ("all", "denv1", "denv2", "denv3", "denv4")
+            for gene in ("genome", "e")
+        },
+        "measles-n450": "/measles/n450",
+        "sars-cov-2-vietnam": "/sars-cov-2/vietnam",
+    }
+    assert old["measles-n450"] == ("/measles/global/n450",)
+    assert old["sars-cov-2-vietnam"] == ("/sars-cov-2/vietnam/genome",)
+    assert all(paths == () for slug, paths in old.items() if slug.startswith("dengue-"))
+
+
+def test_addresses_that_share_letters_but_not_segments_do_not_clash(config):
+    # Phần đầu tính theo đoạn: `/dengue/al` không là phần đầu của `/dengue/all/e`, `/dengue/denv` của `/dengue/denv1/e`.
+    edit(config, 'url_path = "/dengue/all/genome"', 'url_path = "/dengue/al"\nold_url_paths = ["/dengue/denv"]')
+
+    first = load(config).datasets[0]
+
+    assert (first.url_path, first.old_url_paths) == ("/dengue/al", ("/dengue/denv",))
+
+
+def test_two_trees_may_not_both_claim_one_old_address(config):
+    # Luật 4: link cũ phải mở đúng một cây.
+    old = 'old_url_paths = ["/dengue/cu/a"]'
+    edit(config, 'url_path = "/dengue/all/genome"', f'url_path = "/dengue/all/genome"\n{old}')
+    assert load(config).datasets[0].old_url_paths == ("/dengue/cu/a",)
+
+    edit(config, 'url_path = "/dengue/all/e"', f'url_path = "/dengue/all/e"\n{old}')
+
+    with pytest.raises(PathogenConfigError, match="old_url_paths: /dengue/cu/a of dengue-all-e"):
+        load(config)
+
+
+def test_two_config_files_may_not_give_one_address_to_two_trees(config):
+    # Các luật về đường dẫn xét trên mọi file: một mầm bệnh khác, chép từ dengue, khai đường dẫn cũ trùng cây dengue.
+    other = config.parents[1] / "zika"
+    shutil.copytree(config.parent, other)
+    copy = other / "pathogen.toml"
+    text = copy.read_text(encoding="utf-8").replace('id = "dengue"', 'id = "zika"', 1)
+    text = text.replace('url_path = "/dengue/', 'url_path = "/zika/').replace('slug = "dengue-', 'slug = "zika-')
+    copy.write_text(text, encoding="utf-8")
+    assert list(load_all(config.parents[1], repo_root=config.parents[2])) == ["dengue", "zika"]
+
+    edit(copy, 'url_path = "/zika/all/genome"', 'url_path = "/zika/all/genome"\nold_url_paths = ["/dengue/all"]')
+
+    with pytest.raises(PathogenConfigError, match="old_url_paths") as refused:
+        load_all(config.parents[1], repo_root=config.parents[2])
+    assert str(copy) in str(refused.value)

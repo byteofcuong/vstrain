@@ -62,6 +62,9 @@ always_include = ["Wuhan-Hu-1/2019"]
 
 [[datasets]]
 slug = "sars-cov-2-vietnam"
+url_path = "/sars-cov-2/vietnam"
+# Đường dẫn đến Phase 59 (specs/SPEC-duong-dan-mam-benh.md).
+old_url_paths = ["/sars-cov-2/vietnam/genome"]
 title_vi = "SARS-CoV-2: Việt Nam và bối cảnh châu Á"
 title_en = "SARS-CoV-2: Viet Nam and Asian context"
 serotype = "vietnam"

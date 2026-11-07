@@ -11,6 +11,8 @@ const dataset = (slug: string, pathogen: string, serotype: string, gene: string)
   lineage: null,
   serotype,
   gene,
+  path: `/${pathogen}/${serotype}/${gene.toLowerCase()}`,
+  oldPaths: [],
   maxSamples: 2000,
   minContextShare: 0.25,
   homeCountry: "Vietnam",

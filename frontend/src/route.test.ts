@@ -2,21 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import { datasetPath, legacyPath, parseRoute, resolveDataset, type DatasetTarget } from "./route";
 
-// 12 dataset của database phát triển, theo thứ tự của `/api/datasets` (`specs/SPEC-duong-dan.md`).
+// 12 dataset của database phát triển, theo thứ tự của `/api/datasets`, với đường dẫn khai trong `pathogen.toml`
+// (`specs/SPEC-duong-dan-mam-benh.md`).
 const DATASETS: (DatasetTarget & { slug: string })[] = [
-  ["dengue-all", "dengue", "all", "genome"],
-  ["dengue-all-e", "dengue", "all", "E"],
-  ["dengue-denv1", "dengue", "denv1", "genome"],
-  ["dengue-denv1-e", "dengue", "denv1", "E"],
-  ["dengue-denv2", "dengue", "denv2", "genome"],
-  ["dengue-denv2-e", "dengue", "denv2", "E"],
-  ["dengue-denv3", "dengue", "denv3", "genome"],
-  ["dengue-denv3-e", "dengue", "denv3", "E"],
-  ["dengue-denv4", "dengue", "denv4", "genome"],
-  ["dengue-denv4-e", "dengue", "denv4", "E"],
-  ["measles-n450", "measles", "global", "N450"],
-  ["sars-cov-2-vietnam", "sars-cov-2", "vietnam", "genome"],
-].map(([slug, pathogen, serotype, gene]) => ({ slug, pathogen, serotype, gene }));
+  ["dengue-all", "/dengue/all/genome"],
+  ["dengue-all-e", "/dengue/all/e"],
+  ["dengue-denv1", "/dengue/denv1/genome"],
+  ["dengue-denv1-e", "/dengue/denv1/e"],
+  ["dengue-denv2", "/dengue/denv2/genome"],
+  ["dengue-denv2-e", "/dengue/denv2/e"],
+  ["dengue-denv3", "/dengue/denv3/genome"],
+  ["dengue-denv3-e", "/dengue/denv3/e"],
+  ["dengue-denv4", "/dengue/denv4/genome"],
+  ["dengue-denv4-e", "/dengue/denv4/e"],
+  ["measles-n450", "/measles/n450", "/measles/global/n450"],
+  ["sars-cov-2-vietnam", "/sars-cov-2/vietnam", "/sars-cov-2/vietnam/genome"],
+].map(([slug, path, ...oldPaths]) => ({ slug, path, oldPaths }));
 
 const tree = (segments: string[], tip: string | null = null, query = "") => ({
   page: "dataset",
@@ -44,6 +45,8 @@ describe("parseRoute", () => {
     expect(parseRoute("/dengue/denv1")).toEqual(tree(["dengue", "denv1"]));
     expect(parseRoute("/dengue")).toEqual(tree(["dengue"]));
     expect(parseRoute("/sars-cov-2/vietnam/genome")).toEqual(tree(["sars-cov-2", "vietnam", "genome"]));
+    expect(parseRoute("/sars-cov-2/vietnam")).toEqual(tree(["sars-cov-2", "vietnam"]));
+    expect(parseRoute("/measles/n450")).toEqual(tree(["measles", "n450"]));
     expect(parseRoute("/dengue/denv1/genome", "?c=country&f_country=Vietnam")).toEqual(
       tree(["dengue", "denv1", "genome"], null, "c=country&f_country=Vietnam"),
     );
@@ -120,7 +123,7 @@ describe("legacyPath", () => {
 });
 
 describe("datasetPath and resolveDataset", () => {
-  it("gives every dataset its own three-segment path, gene in lower case (D1)", () => {
+  it("gives every dataset the path its config declares, each one different (D1, L5)", () => {
     const paths = DATASETS.map(datasetPath);
     expect(paths).toEqual([
       "/dengue/all/genome",
@@ -133,8 +136,8 @@ describe("datasetPath and resolveDataset", () => {
       "/dengue/denv3/e",
       "/dengue/denv4/genome",
       "/dengue/denv4/e",
-      "/measles/global/n450",
-      "/sars-cov-2/vietnam/genome",
+      "/measles/n450",
+      "/sars-cov-2/vietnam",
     ]);
     expect(new Set(paths).size).toBe(DATASETS.length);
   });
@@ -165,5 +168,28 @@ describe("datasetPath and resolveDataset", () => {
     // Không cây nào khớp có bản dựng: vẫn mở cây đầu tiên khớp, trang cây báo chưa có bản dựng.
     expect(resolveDataset(["dengue", "denv2"], listed)?.slug).toBe("dengue-denv2");
     expect(resolveDataset(["sars-cov-2"], listed)?.slug).toBe("sars-cov-2-vietnam");
+  });
+
+  it("finds a tree from one of its old paths, or from the start of one, so a link sent before still opens (L5)", () => {
+    expect(resolveDataset(["measles", "global", "n450"], DATASETS)?.slug).toBe("measles-n450");
+    expect(resolveDataset(["measles", "global"], DATASETS)?.slug).toBe("measles-n450");
+    expect(resolveDataset(["sars-cov-2", "vietnam", "genome"], DATASETS)?.slug).toBe("sars-cov-2-vietnam");
+    expect(resolveDataset(["measles", "n450"], DATASETS)?.slug).toBe("measles-n450");
+    // Đoạn phải khớp nguyên: `/measles/n4` không phải phần đầu của `/measles/n450`.
+    expect(resolveDataset(["measles", "n4"], DATASETS)).toBeNull();
+    expect(resolveDataset(["measles", "global", "n450", "x"], DATASETS)).toBeNull();
+  });
+
+  it("looks at old paths only when no tree has the path, and still prefers a tree with a build", () => {
+    const moved = [
+      { slug: "a", path: "/zika/asia/genome", oldPaths: [], currentBuild: null },
+      { slug: "b", path: "/zika/americas", oldPaths: ["/zika/asia/e"], currentBuild: {} },
+      { slug: "c", path: "/zika/africa", oldPaths: ["/zika/old/one"], currentBuild: null },
+      { slug: "d", path: "/zika/europe", oldPaths: ["/zika/old/two"], currentBuild: {} },
+    ];
+    // Cây "b" có bản dựng, nhưng `/zika/asia` là phần đầu của đường dẫn hiện hành của cây "a".
+    expect(resolveDataset(["zika", "asia"], moved)?.slug).toBe("a");
+    expect(resolveDataset(["zika", "asia", "e"], moved)?.slug).toBe("b");
+    expect(resolveDataset(["zika", "old"], moved)?.slug).toBe("d");
   });
 });

@@ -38,6 +38,13 @@ Name = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_]+$", max_length=4
 Title = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 HttpsUrl = Annotated[str, StringConstraints(pattern=r"^https://[^\s]+$")]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=60)]
+# Đường dẫn của một cây: hai hay ba đoạn, cùng dạng với regex của nginx (`deploy/nginx/site.conf`) và `route.ts`. Đoạn
+# `t` dành cho `/t/<mã mẫu>`, và đoạn đầu không là tên dành riêng (`_address`).
+UrlPath = Annotated[
+    str, StringConstraints(pattern=r"^/[a-z0-9][a-z0-9-]{0,39}(?:/[a-z0-9][a-z0-9._-]{0,39}){1,2}$", max_length=130)
+]
+# Đoạn đầu của các trang khác và của các đường dẫn nginx phát (`route.ts`, `RESERVED`).
+RESERVED_SEGMENTS = frozenset({"login", "submit", "mine", "account", "admin", "api", "builds", "assets"})
 
 
 class _Strict(BaseModel):
@@ -172,12 +179,46 @@ class _Dataset(_Strict):
     slug: Slug
     title_vi: Title
     title_en: Title
+    # Đường dẫn công khai của cây (Phase 60, specs/SPEC-duong-dan-mam-benh.md): `/<id>/` rồi một hay hai đoạn.
+    url_path: UrlPath
+    # Đường dẫn trước đây của cây: link cũ được chuyển sang `url_path`. Đường dẫn đã công bố là hợp đồng.
+    old_url_paths: list[UrlPath] = []
     serotype: Name
     gene: Name
     min_length: int = Field(gt=0)
     max_samples: int = Field(gt=0)
     min_context_share: float = Field(ge=0, lt=1)
     interval_hours: int | None = Field(default=None, ge=1, le=8760)
+
+    @field_validator("url_path")
+    @classmethod
+    def _url_path(cls, path: str) -> str:
+        return _address(path)
+
+    @field_validator("old_url_paths")
+    @classmethod
+    def _old_url_paths(cls, paths: list[str]) -> list[str]:
+        # Một đường dẫn cũ khai hai lần, ở một cây hay hai cây, bị `check_addresses` từ chối.
+        return [_address(path) for path in paths]
+
+
+def _address(path: str) -> str:
+    segments = path.split("/")[1:]
+    if segments[0] in RESERVED_SEGMENTS:
+        raise ValueError(f"{path}: /{segments[0]} is the address of another page")
+    if "t" in segments[1:]:
+        raise ValueError(f"{path}: the segment t is kept for /t/<sample>")
+    return path
+
+
+def segments_of(path: str) -> tuple[str, ...]:
+    return tuple(path.split("/")[1:])
+
+
+def _starts(path: str, prefix: str) -> bool:
+    """`prefix` là phần đầu của `path` tính theo đoạn (`/a/b` của `/a/b/c`, không của `/a/bc`), kể cả khi bằng nhau."""
+    whole, head = segments_of(path), segments_of(prefix)
+    return whole[: len(head)] == head
 
 
 class _Pathogen(_Strict):
@@ -269,6 +310,8 @@ class DatasetSpec:
     slug: str
     title_vi: str
     title_en: str
+    url_path: str  # đường dẫn công khai của cây
+    old_url_paths: tuple[str, ...]  # đường dẫn trước đây, được chuyển sang `url_path`
     serotype: str
     gene: str
     min_length: int
@@ -337,6 +380,8 @@ _TREE_IRRELEVANT = (
     ("name_en",),
     ("datasets", "[]", "title_vi"),
     ("datasets", "[]", "title_en"),
+    ("datasets", "[]", "url_path"),
+    ("datasets", "[]", "old_url_paths"),
     ("lineages", "[]", "title"),
     ("lineages", "[]", "max_divergence"),
     ("alignment",),
@@ -368,6 +413,11 @@ def config_hash(raw: _Pathogen) -> str:
 def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
     if raw.id != directory.name:
         raise PathogenConfigError(f"id: {raw.id!r} must be the name of its folder, {directory.name!r}")
+    for dataset in raw.datasets:
+        if segments_of(dataset.url_path)[0] != raw.id:
+            raise PathogenConfigError(
+                f"datasets.url_path: {dataset.url_path} of {dataset.slug} must start with /{raw.id}/"
+            )
     workflow_dir = _inside(repo_root, raw.workflow.path, "workflow.path")
     under_vendor = workflow_dir.resolve().is_relative_to((repo_root / "vendor").resolve())
     if not under_vendor or not (workflow_dir / "Snakefile").is_file():
@@ -458,7 +508,10 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             root=root,
         ),
         lineages=lineages,
-        datasets=tuple(DatasetSpec(**dataset.model_dump()) for dataset in raw.datasets),
+        datasets=tuple(
+            DatasetSpec(**(dataset.model_dump() | {"old_url_paths": tuple(dataset.old_url_paths)}))
+            for dataset in raw.datasets
+        ),
         excluded_accessions=frozenset(excluded),
         min_gene_coverage=raw.selection.min_gene_coverage,
         config_sha256=config_hash(raw),
@@ -479,18 +532,51 @@ def load_pathogen(path: Path, *, repo_root: Path = REPO_ROOT) -> Pathogen:
     try:
         config = path.read_bytes()
         raw = _Pathogen.model_validate(tomllib.loads(config.decode("utf-8")))
-        return _build(raw, path.parent, repo_root)
+        pathogen = _build(raw, path.parent, repo_root)
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise PathogenConfigError(f"{path}: not valid TOML: {error}") from None
     except ValidationError as error:
         raise PathogenConfigError(f"{path}: {_describe(error)}") from None
     except PathogenConfigError as error:
         raise PathogenConfigError(f"{path}: {error}") from None
+    check_addresses([(path, dataset) for dataset in pathogen.datasets])
+    return pathogen
+
+
+def check_addresses(datasets: list[tuple[Path, DatasetSpec]]) -> None:
+    """Đường dẫn của các cây không chồng nhau (specs/SPEC-duong-dan-mam-benh.md, năm luật): mỗi đường dẫn, mới hay
+    cũ, mở đúng một cây. `PathogenConfigError` nêu file và trường của cây vi phạm."""
+    for file, dataset in datasets:
+        for _, other in datasets:
+            if other.slug == dataset.slug:
+                continue
+            if _starts(other.url_path, dataset.url_path):
+                raise PathogenConfigError(
+                    f"{file}: datasets.url_path: {dataset.url_path} of {dataset.slug} is, or starts, "
+                    f"{other.url_path} of {other.slug}"
+                )
+    owners: dict[str, str] = {}
+    for file, dataset in datasets:
+        for old in dataset.old_url_paths:
+            if old in owners:
+                raise PathogenConfigError(
+                    f"{file}: datasets.old_url_paths: {old} of {dataset.slug} is also an old address of {owners[old]}"
+                )
+            owners[old] = dataset.slug
+            for _, other in datasets:
+                if _starts(other.url_path, old):
+                    raise PathogenConfigError(
+                        f"{file}: datasets.old_url_paths: {old} of {dataset.slug} would open {other.url_path} "
+                        f"of {other.slug}"
+                    )
 
 
 def load_all(directory: Path = PATHOGENS_DIR, *, repo_root: Path = REPO_ROOT) -> dict[str, Pathogen]:
     """Mọi mầm bệnh có file cấu hình trong `directory`, theo `id`."""
-    pathogens = [load_pathogen(path, repo_root=repo_root) for path in sorted(directory.glob(f"*/{CONFIG_NAME}"))]
+    files = sorted(directory.glob(f"*/{CONFIG_NAME}"))
+    pathogens = [load_pathogen(path, repo_root=repo_root) for path in files]
+    loaded = zip(files, pathogens, strict=True)
+    check_addresses([(file, dataset) for file, pathogen in loaded for dataset in pathogen.datasets])
     return {pathogen.id: pathogen for pathogen in pathogens}
 
 

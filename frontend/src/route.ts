@@ -1,6 +1,7 @@
 /**
  * Đường dẫn của các trang (`specs/SPEC-duong-dan.md`, ADR-013): định tuyến bằng History API, tự viết. Đường dẫn của
- * một cây là `/<pathogen>/<serotype>/<gene>`; link `#/…` cũ (trước Phase 44) vẫn đọc được và được chuyển.
+ * một cây khai trong `pathogen.toml` và đến qua API (`specs/SPEC-duong-dan-mam-benh.md`, ADR-015): `/dengue/denv1/e`,
+ * `/measles/n450`. Đường dẫn cũ của một cây và link `#/…` (trước Phase 44) vẫn đọc được và được chuyển.
  */
 export type Route =
   | { page: "list" }
@@ -24,11 +25,10 @@ export type Route =
 export type AdminSection = "jobs" | "datasets" | "places" | "users";
 export type DatasetAddress = { slug: string } | { segments: string[] };
 
-/** Đích của workflow mà một dataset dựng, như `/api/datasets` trả về. */
+/** Đường dẫn của một cây và các đường dẫn trước đây của nó, như `/api/datasets` trả về. */
 export interface DatasetTarget {
-  pathogen: string;
-  serotype: string;
-  gene: string;
+  path: string;
+  oldPaths: readonly string[];
 }
 
 const PAGES: Record<string, Route> = {
@@ -43,7 +43,8 @@ const PAGES: Record<string, Route> = {
   "/admin/users": { page: "admin", section: "users" },
 };
 
-/** Đoạn đầu của các trang khác và của các đường dẫn nginx phát: không bao giờ là tên một mầm bệnh. */
+/** Đoạn đầu của các trang khác và của các đường dẫn nginx phát: không bao giờ là tên một mầm bệnh (cùng danh sách
+ * với `RESERVED_SEGMENTS` của `app/pathogens/registry.py`). */
 const RESERVED = new Set(["login", "submit", "mine", "account", "admin", "api", "builds", "assets"]);
 
 const EDIT = /^\/mine\/(S[0-9]{7,18})\/edit$/;
@@ -102,27 +103,30 @@ export function legacyPath(hash: string): string | null {
   }
 }
 
-/** Đường dẫn của một cây: `/<pathogen>/<serotype>/<gene>`, gen viết thường (`/dengue/denv1/e`). */
+/** Đường dẫn của một cây, như cấu hình khai (`/dengue/denv1/e`, `/measles/n450`). */
 export function datasetPath(target: DatasetTarget): string {
-  return `/${target.pathogen}/${target.serotype.toLowerCase()}/${target.gene.toLowerCase()}`;
+  return target.path;
+}
+
+/** Các đoạn đã cho là phần đầu của `path`, tính theo đoạn: `/dengue/denv1` của `/dengue/denv1/e`, không của `/dengue/denv10`. */
+function startsWith(path: string, segments: readonly string[]): boolean {
+  const own = path.split("/").slice(1);
+  return segments.every((segment, index) => own[index] === segment);
 }
 
 /**
- * Cây đầu tiên (theo thứ tự của API) khớp các đoạn đã cho: `/dengue` mở cây đầu tiên của dengue. Cây đã có bản dựng
- * được ưu tiên (`currentBuild` khác `null`), như nextstrain.org chỉ chuyển tới dataset có thật; không cây khớp nào có
- * bản dựng thì vẫn là cây đầu tiên khớp.
+ * Cây mà các đoạn đã cho chỉ tới: cây có đường dẫn bắt đầu bằng các đoạn đó (`/dengue` mở một cây dengue); không có
+ * thì cây có một đường dẫn cũ bắt đầu bằng chúng (`/measles/global/n450`). Trong các cây khớp, cây đã có bản dựng được
+ * ưu tiên (`currentBuild` khác `null`), như nextstrain.org chỉ chuyển tới dataset có thật; không cây nào có bản dựng
+ * thì là cây đầu tiên theo thứ tự của API.
  */
 export function resolveDataset<T extends DatasetTarget & { currentBuild?: unknown }>(
   segments: string[],
   datasets: readonly T[],
 ): T | null {
-  const [pathogen, serotype, gene] = segments;
-  const matching = datasets.filter(
-    (one) =>
-      one.pathogen === pathogen &&
-      (serotype === undefined || one.serotype.toLowerCase() === serotype) &&
-      (gene === undefined || one.gene.toLowerCase() === gene),
-  );
+  const current = datasets.filter((one) => startsWith(one.path, segments));
+  const matching =
+    current.length > 0 ? current : datasets.filter((one) => one.oldPaths.some((old) => startsWith(old, segments)));
   return matching.find((one) => one.currentBuild !== null && one.currentBuild !== undefined) ?? matching[0] ?? null;
 }
 

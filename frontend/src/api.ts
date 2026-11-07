@@ -23,6 +23,10 @@ export interface DatasetInfo {
   /** Đích của workflow: serotype (hay "all") × gen ("genome", "E"). */
   serotype: string;
   gene: string;
+  /** Đường dẫn công khai của cây, khai trong `pathogen.toml` (`specs/SPEC-duong-dan-mam-benh.md`): `/measles/n450`. */
+  path: string;
+  /** Đường dẫn trước đây của cây; link cũ được chuyển sang `path`. */
+  oldPaths: string[];
   maxSamples: number;
   /** Phần trần dành cho mẫu nước khác: Việt Nam được tối đa `maxSamples × (1 − minContextShare)` mẫu. */
   minContextShare: number;

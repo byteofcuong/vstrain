@@ -111,9 +111,11 @@ annotation = "denv4/genome_annotation.gff3"
 max_divergence = 0.25
 
 # Dataset: mỗi mục là một đích của workflow (serotype x gene). Slug genome một serotype giữ như trước Phase 23.
-# min_length theo filter.min_length của workflow: genome 5000, gen E 1000.
+# min_length theo filter.min_length của workflow: genome 5000, gen E 1000. `url_path` là đường dẫn công khai của cây
+# (specs/SPEC-duong-dan-mam-benh.md): đổi nó thì giữ đường dẫn cũ trong `old_url_paths`, để link đã gửi vẫn mở được.
 [[datasets]]
 slug = "dengue-all"
+url_path = "/dengue/all/genome"
 title_vi = "Dengue, cả bốn serotype: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue, all serotypes: Viet Nam and global context"
 serotype = "all"
@@ -125,6 +127,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-all-e"
+url_path = "/dengue/all/e"
 title_vi = "Dengue, cả bốn serotype, gen E: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue, all serotypes, E gene: Viet Nam and global context"
 serotype = "all"
@@ -136,6 +139,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv1"
+url_path = "/dengue/denv1/genome"
 title_vi = "Dengue virus 1: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 1: Viet Nam and global context"
 serotype = "denv1"
@@ -147,6 +151,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv1-e"
+url_path = "/dengue/denv1/e"
 title_vi = "Dengue virus 1, gen E: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 1, E gene: Viet Nam and global context"
 serotype = "denv1"
@@ -158,6 +163,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv2"
+url_path = "/dengue/denv2/genome"
 title_vi = "Dengue virus 2: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 2: Viet Nam and global context"
 serotype = "denv2"
@@ -169,6 +175,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv2-e"
+url_path = "/dengue/denv2/e"
 title_vi = "Dengue virus 2, gen E: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 2, E gene: Viet Nam and global context"
 serotype = "denv2"
@@ -180,6 +187,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv3"
+url_path = "/dengue/denv3/genome"
 title_vi = "Dengue virus 3: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 3: Viet Nam and global context"
 serotype = "denv3"
@@ -191,6 +199,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv3-e"
+url_path = "/dengue/denv3/e"
 title_vi = "Dengue virus 3, gen E: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 3, E gene: Viet Nam and global context"
 serotype = "denv3"
@@ -202,6 +211,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv4"
+url_path = "/dengue/denv4/genome"
 title_vi = "Dengue virus 4: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 4: Viet Nam and global context"
 serotype = "denv4"
@@ -213,6 +223,7 @@ interval_hours = 24
 
 [[datasets]]
 slug = "dengue-denv4-e"
+url_path = "/dengue/denv4/e"
 title_vi = "Dengue virus 4, gen E: Việt Nam và bối cảnh thế giới"
 title_en = "Dengue virus 4, E gene: Viet Nam and global context"
 serotype = "denv4"

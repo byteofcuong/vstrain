@@ -102,6 +102,8 @@ test("the dataset list lays the dengue trees out as serotypes by genes, one line
   const measles = page.getByRole("region", { name: "Sởi" });
   await expect(measles.getByRole("table")).toHaveCount(0);
   await expect(measles.getByRole("link")).toHaveCount(1);
+  // Đường dẫn khai trong cấu hình (Phase 60, L8), không ghép từ serotype và gen.
+  await expect(measles.getByRole("link")).toHaveAttribute("href", "/measles/n450");
 
   const denv1E = items.find((one) => one.slug === "dengue-denv1-e");
   test.skip(!denv1E?.currentBuild, "DENV1 gen E has no tree");

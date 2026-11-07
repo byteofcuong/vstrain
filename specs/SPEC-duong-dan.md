@@ -2,6 +2,8 @@
 
 Plan: `do-dac/bao-cao/PLAN-P44-DUONG-DAN.md`. Quyết định: `docs/decisions/ADR-013-dinh-tuyen-bang-duong-dan.md`.
 
+Từ Phase 60, đường dẫn của mỗi cây khai trong `pathogen.toml`, không ghép từ ba trường của workflow nữa. Sởi chuyển sang `/measles/n450`, SARS-CoV-2 sang `/sars-cov-2/vietnam`, còn link cũ vẫn mở được. Xem `SPEC-duong-dan-mam-benh.md` và ADR-015. Bảng dưới đây ghi đường dẫn như lúc Phase 44.
+
 ## Objective
 
 Mỗi trang có một đường dẫn thật, như nextstrain.org: `/dengue/denv1/genome?c=country` thay cho `/#/d/dengue-denv1?c=country`. Đường dẫn mở thẳng được, tải lại được, gửi cho người khác được; link `#/…` cũ vẫn chạy. Trang "Bộ dữ liệu" gom các cây của một mầm bệnh thành một bảng serotype × gen, thay cho mười dòng dengue gần trùng tên. API không đổi; tham số sau `?` không đổi (`state/view.ts`, tên của Auspice).

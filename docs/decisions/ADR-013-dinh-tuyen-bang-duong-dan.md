@@ -1,7 +1,7 @@
 # ADR-013: Các trang định tuyến bằng đường dẫn, cây có đường dẫn theo mầm bệnh, serotype, gen
 
 ## Status
-Accepted
+Accepted. Mục 2 được thay bằng ADR-015 (Phase 60): đường dẫn của mỗi cây khai trong `pathogen.toml`.
 
 ## Date
 2026-10-28
