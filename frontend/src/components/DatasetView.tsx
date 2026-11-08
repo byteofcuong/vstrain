@@ -98,7 +98,10 @@ interface OpenProps {
   fromLink: boolean;
   manifestUrl: string;
   /** Cấu hình chọn mẫu của dataset (`GET /api/datasets/{slug}`), để byline nói cây lệch về Việt Nam ra sao. */
-  selection: Pick<DatasetInfo, "maxSamples" | "minContextShare" | "homeCountry">;
+  selection: Pick<
+    DatasetInfo,
+    "maxSamples" | "minContextShare" | "homeCountry" | "defaultAxis" | "dateCaveat" | "globalTreeUrl"
+  >;
 }
 
 function OpenDataset({
@@ -179,6 +182,7 @@ function OpenDataset({
   // Vừa có manifest: áp trạng thái xem của URL, kiểm theo manifest; phần nào không khớp thì dùng mặc định. Bộ lọc
   // của một cột chờ cột đó tải xong (`pendingFilters`).
   const defaultColor = manifest ? defaultColorKey(manifest) : null;
+  const defaultAxis = selection.defaultAxis;
   const pendingFilters = useRef<[string, string[]][] | null>(null);
   const [restored, setRestored] = useState(false);
   useEffect(() => {
@@ -187,10 +191,11 @@ function OpenDataset({
       keys: new Set(manifest.columns.map((column) => column.key)),
       explodable: explodableKeys(manifest),
       defaultColor: defaultColorKey(manifest),
+      defaultAxis,
       extraFilterKeys: [AUTHORS_KEY],
       fromLink,
     });
-  }, [manifest, request, fromLink]);
+  }, [manifest, request, fromLink, defaultAxis]);
 
   // Bản đồ chỉ có nghĩa với dataset có cột địa bàn. Bộ lọc theo địa bàn chỉ đặt được từ bản đồ đã tải xong, nên
   // hình học và các cột của nó luôn đã có sẵn khi bộ lọc đó tồn tại, kể cả sau khi bảng bản đồ bị ẩn đi.
@@ -277,8 +282,8 @@ function OpenDataset({
   const animation = useUi((state) => state.animation);
   const privateKeys = useMemo(() => new Set(droppedColumns.map((entry) => entry.key)), [droppedColumns]);
   const syncContext = useMemo(
-    () => (tree ? { tree, columns, defaultColor, privateKeys } : null),
-    [tree, columns, defaultColor, privateKeys],
+    () => (tree ? { tree, columns, defaultColor, defaultAxis: selection.defaultAxis, privateKeys } : null),
+    [tree, columns, defaultColor, selection.defaultAxis, privateKeys],
   );
   useViewUrl(restored, syncContext, path);
 
@@ -468,6 +473,14 @@ function OpenDataset({
       .map((code) => ({ label: frequencyCategories.label(code), color: frequencyCategories.color(code) }));
   }, [frequencyCategories, tipVisible]);
   const homeCountry = selection.homeCountry;
+  const dates = useMemo(
+    () => ({
+      caveat: selection.dateCaveat,
+      defaultAxis: selection.defaultAxis,
+      globalTreeUrl: selection.globalTreeUrl,
+    }),
+    [selection.dateCaveat, selection.defaultAxis, selection.globalTreeUrl],
+  );
   const home = useMemo(() => homeMask(countryColumn, homeCountry), [countryColumn, homeCountry]);
   const roleColumn = columns.get("role") ?? null;
   const sampling = useMemo(
@@ -678,6 +691,7 @@ function OpenDataset({
           meta={meta}
           homeCount={home ? home.reduce((sum, value) => sum + value, 0) : null}
           sampling={sampling}
+          dates={dates}
           genotypeGenes={genotypeGenes}
           explodeKeys={explodableKeys(manifest)}
           explodeFailed={explodeColumn !== null && explosion === null}

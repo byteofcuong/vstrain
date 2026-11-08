@@ -179,6 +179,38 @@ const MESSAGES = {
   tipLabels: { vi: "Nhãn mẫu (khi phóng đủ lớn)", en: "Sample labels (when zoomed in)" },
   tipLabelName: { vi: "Tên mẫu", en: "Sample name" },
   dateConfidence: { vi: "Khoảng tin cậy của ngày", en: "Date confidence" },
+  // Ghi chú về ngày (Phase 62b, specs/SPEC-canh-bao-khoa-hoc.md). Số đo ở SPEC-parity.md, mục K10.
+  dateNoteShort: { vi: "Ngày của tổ tiên chỉ là ước lượng", en: "Ancestor dates are estimates" },
+  dateNoteSharedClockShort: {
+    vi: "Bốn serotype chung một đồng hồ: ngày không dùng được",
+    en: "Four serotypes share one clock: dates are not meaningful",
+  },
+  dateNoteShortSegmentShort: {
+    vi: "Đồng hồ ước lượng trên một đoạn gen ngắn: ngày chỉ là chỉ báo thô",
+    en: "Clock estimated on a short segment: dates are only a rough guide",
+  },
+  dateNoteSharedClock: {
+    vi: "Cây này gộp cả bốn serotype, và workflow ước lượng một tốc độ đồng hồ chung cho cả bốn, nên ngày ở các nút sâu không có nghĩa sinh học. Cây gộp của nextstrain.org dựng theo cùng cách. Muốn đọc ngày, hãy mở cây của từng serotype.",
+    en: "This tree combines all four serotypes, and the workflow estimates one clock rate for all of them, so dates of deep nodes have no biological meaning. The combined tree on nextstrain.org is built the same way. To read dates, open the tree of a single serotype.",
+  },
+  dateNoteRootYear: { vi: "Gốc của cây rơi vào năm {year}.", en: "The root of this tree falls in {year}." },
+  dateNoteShortSegment: {
+    vi: "Workflow ước lượng tốc độ đồng hồ trên chính đoạn gen của cây (N450 chỉ khoảng 450 nt), quá ít vị trí để định ngày chắc chắn: ngày trên cây này chỉ là chỉ báo thô.",
+    en: "The workflow estimates the clock rate on the tree's own segment (N450 is only about 450 nt), too few sites to date nodes firmly: dates on this tree are only a rough guide.",
+  },
+  dateNoteOpensOnDivergence: {
+    vi: "Vì vậy cây mở ở trục độ phân kỳ.",
+    en: "This is why the tree opens on divergence.",
+  },
+  dateNoteRepeat: {
+    vi: "Khoảng tin cậy của ngày chỉ tính trên một cây đã dựng. Dựng lại cây DENV1 năm lần trên cùng đầu vào, ngày của gốc lệch nhau trung vị 2,6 năm, có hai lần dựng lệch nhau tới 6,6 năm: độ bất định thật lớn hơn khoảng mà một lần dựng báo.",
+    en: "Date confidence intervals come from a single built tree. Rebuilding the DENV1 tree five times from the same input moved the root date by a median of 2.6 years, and up to 6.6 years between two builds: the real uncertainty is larger than one build reports.",
+  },
+  dateNoteFocal: {
+    vi: "Cây dồn mẫu vào Việt Nam để trả lời câu hỏi về các mẫu gần đây: họ hàng, cụm, du nhập gần. Đừng dùng nó để kết luận nguồn gốc xa hay thời điểm của các nút sâu.",
+    en: "The tree favours samples from Vietnam to answer questions about recent samples: relatives, clusters, recent introductions. Do not use it to conclude on distant origins or on the timing of deep nodes.",
+  },
+  dateNoteGlobalTree: { vi: "Xem cây toàn cầu của Nextstrain", en: "See the global tree on Nextstrain" },
   shown: { vi: "Hiện", en: "Show" },
   hidden: { vi: "Ẩn", en: "Hide" },
   clockBranches: { vi: "Nhánh", en: "Branches" },
@@ -406,7 +438,7 @@ const MESSAGES = {
     vi: "Vị trí là số nguyên dương, cách nhau bằng dấu phẩy.",
     en: "Positions are positive whole numbers, separated by commas.",
   },
-  frequenciesBy: { vi: "Theo {title}", en: "By {title}" },
+  frequenciesBy: { vi: "Theo {title}, trong các mẫu đang hiện", en: "By {title}, among the samples shown" },
   frequenciesOf: { vi: "Tần suất theo thời gian, theo {title}", en: "Frequencies over time, by {title}" },
   frequencyScope: { vi: "Tính trên", en: "Count" },
   frequencyHome: { vi: "Mẫu Việt Nam", en: "Samples from Vietnam" },
@@ -430,8 +462,8 @@ const MESSAGES = {
   frequenciesUnassigned: { vi: "Chưa gán", en: "Unassigned" },
   frequenciesMore: { vi: "+{count} giá trị khác", en: "+{count} more values" },
   frequenciesNote: {
-    vi: "Ước lượng của workflow (augur frequencies) trên {count} mẫu đang hiện, chuẩn hoá về 100% ở mỗi mốc.",
-    en: "Estimated by the workflow (augur frequencies) from the {count} samples shown, normalised to 100% at each point.",
+    vi: "Tỉ lệ trong {count} mẫu đang hiện, ước lượng bằng augur frequencies của workflow, chuẩn hoá về 100% ở mỗi mốc. Đây không phải tỉ lệ lưu hành: mỗi lần dựng chọn mẫu đều theo nơi và năm, và cây dồn mẫu vào Việt Nam, nên tỉ lệ trên cây phụ thuộc cách chọn mẫu chứ không chỉ phụ thuộc virus nào đang lưu hành.",
+    en: "Share among the {count} samples shown, estimated by the workflow's augur frequencies and normalised to 100% at each point. This is not prevalence: each build picks samples evenly across places and years and favours Vietnam, so shares on the tree depend on how samples were picked, not only on which viruses circulate.",
   },
   filterValueSearch: { vi: "Tìm giá trị…", en: "Find a value…" },
   institution: { vi: "Cơ sở", en: "Institution" },

@@ -43,7 +43,7 @@ export function useViewUrl(restored: boolean, context: SyncContext | null, path:
     if (!restored || !context) return;
     let last: string | null = null;
     const write = (state: UiState) => {
-      const query = viewQuery(viewOfStore(state, context), context.defaultColor);
+      const query = viewQuery(viewOfStore(state, context), context.defaultColor, context.defaultAxis);
       const tip = state.selectedProvisional ? `/t/${state.selectedProvisional}` : "";
       const address = `${path}${tip}${query ? `?${query}` : ""}`;
       // Phần lớn lần đổi của store (rê chuột, tải cột) không đổi địa chỉ.

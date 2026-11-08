@@ -7,6 +7,7 @@ import { useT, useUi } from "../state/store";
 import { sidebarSlice } from "../state/viewSync";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
+import { dateNote, rootYear, type DateNoteInput } from "../tree/dateNote";
 import { isoDate, sliderExtent } from "../tree/dates";
 import { hasFilters, MISSING } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
@@ -52,6 +53,8 @@ interface Props {
   homeCount: number | null;
   /** Cây lệch về Việt Nam ra sao (cột `role`); `null` khi chưa biết. */
   sampling: SamplingSummary | null;
+  /** Cách trình bày ngày của dataset (Phase 62b): lý do riêng khiến ngày yếu, trục khi mở, cây toàn cầu. */
+  dates: Pick<DateNoteInput, "caveat" | "defaultAxis" | "globalTreeUrl">;
   /** Các gen tô theo kiểu gen được, kèm độ dài (số codon, hay số nucleotide với `nuc`; `null` khi không biết). */
   genotypeGenes: GenotypeGene[];
   /** Các cột tách cây được (Phase 49), và cột đang chọn có tách được không. */
@@ -90,6 +93,7 @@ export function Sidebar({
   meta,
   homeCount,
   sampling,
+  dates,
   genotypeGenes,
   explodeKeys,
   explodeFailed,
@@ -103,6 +107,8 @@ export function Sidebar({
   // Đã chọn mục "Kiểu gen…" mà chưa gõ đủ gen và vị trí: cách tô chưa đổi.
   const [picking, setPicking] = useState(false);
   const colorInfo = manifest.columns.find((column) => column.key === ui.colorKey) ?? null;
+  const treeRootYear = useMemo(() => rootYear(tree), [tree]);
+  const note = dateNote({ ...dates, axis: ui.axis, layout: ui.layout, rootYear: treeRootYear });
   const colorId = useId();
   const tipLabelId = useId();
   const explodeId = useId();
@@ -407,6 +413,23 @@ export function Sidebar({
             ]}
             onChange={ui.setAxis}
           />
+        )}
+        {note && (
+          <p className="caution" data-testid="date-note">
+            <span>{t(note.short)}</span>
+            <InfoTip topic={t(note.short)}>
+              {note.lines.map((line) => (
+                <p key={line.key}>{t(line.key, line.values)}</p>
+              ))}
+              {note.link && (
+                <p>
+                  <a href={note.link} target="_blank" rel="noopener noreferrer">
+                    {t("dateNoteGlobalTree")}
+                  </a>
+                </p>
+              )}
+            </InfoTip>
+          </p>
         )}
         {ui.layout === "clock" && (
           <>

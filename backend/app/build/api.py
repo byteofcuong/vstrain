@@ -2,7 +2,7 @@ import datetime as dt
 import re
 import tempfile
 from collections.abc import Iterator
-from typing import IO, Annotated
+from typing import IO, Annotated, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, StreamingResponse
@@ -16,7 +16,7 @@ from app.config import settings
 from app.db import SessionDep
 from app.errors import ApiError, invalid_parameter
 from app.models import Build, BuildSample, DatasetDef, Job, JobStatus, Sample, SampleSequence
-from app.pathogens.registry import PATHOGENS
+from app.pathogens.registry import PATHOGENS, DatasetSpec
 from app.samples.queries import public_sample
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -67,6 +67,11 @@ class DatasetInfo(ApiModel):
     min_context_share: float
     # Nước nhà của dataset, như lúc chọn mẫu (`selection.py`): viewer tính mẫu nước nhà theo nó.
     home_country: str
+    # Cách trình bày ngày (Phase 62b, specs/SPEC-canh-bao-khoa-hoc.md): trục ngang khi mở cây, lý do riêng khiến ngày
+    # trên cây này yếu, và cây toàn cầu của Nextstrain cho câu hỏi về nguồn gốc xa.
+    default_axis: Literal["time", "div"]
+    date_caveat: Literal["shared_clock", "short_segment"] | None
+    global_tree_url: str | None
     build_interval_hours: int | None  # số giờ giữa hai lần build tự động; `null` là không có lịch
     current_build: CurrentBuild | None
 
@@ -109,18 +114,23 @@ def _pathogen_name(pathogen: str) -> dict[str, str]:
     return {"vi": known.name_vi, "en": known.name_en} if known else {"vi": pathogen, "en": pathogen}
 
 
-def _addresses(dataset: DatasetDef) -> tuple[str, list[str]]:
-    """Đường dẫn khai trong cấu hình; dataset không có trong cấu hình (dataset tổng hợp của script đo, mầm bệnh đã bỏ)
-    giữ cách ghép của Phase 44."""
+def _spec(dataset: DatasetDef) -> DatasetSpec | None:
+    """Khai báo của dataset trong cấu hình; `None` với dataset tổng hợp của script đo hay mầm bệnh đã bỏ."""
     known = PATHOGENS.get(dataset.pathogen)
-    spec = next((one for one in known.datasets if one.slug == dataset.slug), None) if known else None
+    return next((one for one in known.datasets if one.slug == dataset.slug), None) if known else None
+
+
+def _addresses(dataset: DatasetDef, spec: DatasetSpec | None) -> tuple[str, list[str]]:
+    """Đường dẫn khai trong cấu hình; dataset không có trong cấu hình giữ cách ghép của Phase 44."""
     if spec is not None:
         return spec.url_path, list(spec.old_url_paths)
     return f"/{dataset.pathogen}/{dataset.serotype.lower()}/{dataset.gene.lower()}", []
 
 
 def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
-    path, old_paths = _addresses(dataset)
+    spec = _spec(dataset)
+    path, old_paths = _addresses(dataset, spec)
+    known = PATHOGENS.get(dataset.pathogen)
     return {
         "slug": dataset.slug,
         "title": dataset.title,
@@ -134,6 +144,9 @@ def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
         "max_samples": dataset.max_samples,
         "min_context_share": dataset.min_context_share,
         "home_country": dataset.home_country,
+        "default_axis": spec.default_axis if spec else "time",
+        "date_caveat": spec.date_caveat if spec else None,
+        "global_tree_url": known.global_tree_url if known else None,
         "build_interval_hours": dataset.build_interval_hours,
         "current_build": _current_build(current),
     }

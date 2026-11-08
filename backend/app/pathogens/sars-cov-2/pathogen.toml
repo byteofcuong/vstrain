@@ -4,6 +4,8 @@
 id = "sars-cov-2"
 name_vi = "SARS-CoV-2 (COVID-19)"
 name_en = "SARS-CoV-2"
+# Cây toàn cầu trên tập mở, cùng nguồn dữ liệu với cây này (không GISAID).
+global_tree_url = "https://nextstrain.org/ncov/open/global/6m"
 
 [source]
 # Tập mở đầy đủ của Nextstrain (GenBank, đã làm sạch), tải mỗi tuần (đã duyệt, 2026-10-26). Hàng triệu bộ gen,

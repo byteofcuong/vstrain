@@ -80,7 +80,8 @@ test("explanations stay closed until their ⓘ is opened, and close on Escape or
   for (const text of [
     "Bấm vào một giá trị để chỉ xem",
     "Cây cố ý dồn mẫu vào Việt Nam",
-    "Ước lượng của workflow",
+    "Đây không phải tỉ lệ lưu hành",
+    "Dựng lại cây DENV1 năm lần",
     "Bấm một thanh để tô cây",
     "Màu theo số trình tự",
   ]) {
@@ -106,9 +107,9 @@ test("explanations stay closed until their ⓘ is opened, and close on Escape or
   await page.getByTitle("Giải thích: Tần suất theo thời gian").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Cây cố ý dồn mẫu vào Việt Nam")).toBeHidden();
-  await expect(page.getByText("Ước lượng của workflow")).toBeVisible();
+  await expect(page.getByText("Đây không phải tỉ lệ lưu hành")).toBeVisible();
   await page.locator(".masthead").click({ position: { x: 600, y: 10 } });
-  await expect(page.getByText("Ước lượng của workflow")).toBeHidden();
+  await expect(page.getByText("Đây không phải tỉ lệ lưu hành")).toBeHidden();
 
   await page.getByTitle("Giải thích: Mẫu theo địa bàn").click();
   await expect(page.getByText("Màu theo số trình tự")).toBeVisible();

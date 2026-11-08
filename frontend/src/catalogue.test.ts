@@ -16,6 +16,9 @@ const dataset = (slug: string, pathogen: string, serotype: string, gene: string)
   maxSamples: 2000,
   minContextShare: 0.25,
   homeCountry: "Vietnam",
+  defaultAxis: "time",
+  dateCaveat: null,
+  globalTreeUrl: null,
   buildIntervalHours: 24,
   currentBuild: null,
 });

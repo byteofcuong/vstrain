@@ -166,19 +166,28 @@ interface Param {
   /** Tên tham số; với `prefix`, là tiền tố của tên (`f_<cột>`). */
   name: string;
   prefix?: boolean;
-  write(state: ViewState, defaultColor: string | null): string | null;
+  write(state: ViewState, defaults: ViewDefaults): string | null;
   /** `raw` là giá trị chưa giải mã, `value` là giá trị đã giải mã (`null` khi hỏng), `key` là tên đã giải mã. */
   read(reading: Reading, raw: string, value: string | null, key: string): void;
 }
 
 const flag = (on: boolean, text: string) => (on ? text : null);
 
+/** Cách xem khi vừa mở cây: URL không ghi những gì trùng với nó. */
+interface ViewDefaults {
+  colorKey: string | null;
+  /** Trục ngang của cây khi mở (`defaultAxis` của dataset, Phase 62b). */
+  axis: Axis;
+}
+
+const AXIS_PARAM: Record<Axis, string> = { time: "num_date", div: "div" };
+
 /** Các tham số, theo thứ tự được ghi. Tên theo Auspice (`recomputeReduxState.js`, `changeURL.js`) khi có tương ứng. */
 const PARAMS: readonly Param[] = [
   {
     name: "c",
-    write: (state, defaultColor) =>
-      state.colorKey !== defaultColor ? `c=${encode(state.colorKey ?? NO_COLOR)}` : null,
+    write: (state, defaults) =>
+      state.colorKey !== defaults.colorKey ? `c=${encode(state.colorKey ?? NO_COLOR)}` : null,
     read: ({ request }, _raw, value) => {
       if (value === NO_COLOR) request.colorKey = null;
       else if (value && validKey(value)) request.colorKey = value;
@@ -255,7 +264,8 @@ const PARAMS: readonly Param[] = [
   },
   {
     name: "m",
-    write: (state) => flag(state.axis !== DEFAULT_VIEW.axis, "m=div"),
+    // Như Auspice: `m` chỉ có khi trục khác trục mặc định của cây (cây mặc định khoảng cách thì `m=num_date`).
+    write: (state, defaults) => flag(state.axis !== defaults.axis, `m=${AXIS_PARAM[state.axis]}`),
     read: ({ request }, raw) => {
       if (Object.hasOwn(AXES, raw)) request.axis = AXES[raw];
     },
@@ -383,9 +393,13 @@ const PARAMS: readonly Param[] = [
 const BY_NAME = new Map(PARAMS.filter((param) => !param.prefix).map((param) => [param.name, param]));
 const PREFIXED = PARAMS.filter((param) => param.prefix);
 
-/** Chuỗi tham số (không có dấu `?`) của một trạng thái xem; `defaultColor` là cách tô khi vừa mở dataset. */
-export function viewQuery(state: ViewState, defaultColor: string | null): string {
-  return PARAMS.map((param) => param.write(state, defaultColor))
+/**
+ * Chuỗi tham số (không có dấu `?`) của một trạng thái xem; `defaultColor` là cách tô khi vừa mở dataset, `defaultAxis`
+ * là trục ngang của nó.
+ */
+export function viewQuery(state: ViewState, defaultColor: string | null, defaultAxis: Axis = "time"): string {
+  const defaults: ViewDefaults = { colorKey: defaultColor, axis: defaultAxis };
+  return PARAMS.map((param) => param.write(state, defaults))
     .filter((part): part is string => part !== null)
     .join("&");
 }
@@ -414,11 +428,16 @@ export function parseViewQuery(query: string): ViewRequest {
 }
 
 /**
- * Trạng thái mà một URL yêu cầu: trường URL không nói tới lấy mặc định, cách tô mặc định là `defaultColor`. Animation
+ * Trạng thái mà một URL yêu cầu: trường URL không nói tới lấy mặc định, cách tô mặc định là `defaultColor`, trục ngang
+ * mặc định là `defaultAxis`. Animation
  * đang chạy thì khoảng ngày là lượt của nó. Chưa đối chiếu với dữ liệu (`state/viewSync.ts` làm việc đó khi áp).
  */
-export function requestedView(request: ViewRequest, defaultColor: string | null): ViewState {
-  const state: ViewState = { ...DEFAULT_VIEW, colorKey: defaultColor, ...request };
+export function requestedView(
+  request: ViewRequest,
+  defaultColor: string | null,
+  defaultAxis: Axis = "time",
+): ViewState {
+  const state: ViewState = { ...DEFAULT_VIEW, colorKey: defaultColor, axis: defaultAxis, ...request };
   if (request.animate) {
     state.dateFrom = request.animate.start;
     state.dateTo = request.animate.end;

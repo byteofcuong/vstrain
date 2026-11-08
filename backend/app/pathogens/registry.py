@@ -43,6 +43,10 @@ Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]*$", max_len
 UrlPath = Annotated[
     str, StringConstraints(pattern=r"^/[a-z0-9][a-z0-9-]{0,39}(?:/[a-z0-9][a-z0-9._-]{0,39}){1,2}$", max_length=130)
 ]
+# Trục ngang của cây khi mở (`m` trên URL của viewer) và lý do riêng khiến ngày của một cây yếu (Phase 62b).
+Axis = Literal["time", "div"]
+# `shared_clock`: nhiều serotype dùng chung một tốc độ đồng hồ; `short_segment`: đồng hồ ước lượng trên một đoạn ngắn.
+DateCaveat = Literal["shared_clock", "short_segment"]
 # Đoạn đầu của các trang khác và của các đường dẫn nginx phát (`route.ts`, `RESERVED`).
 RESERVED_SEGMENTS = frozenset({"login", "submit", "mine", "account", "admin", "api", "builds", "assets"})
 
@@ -189,6 +193,10 @@ class _Dataset(_Strict):
     max_samples: int = Field(gt=0)
     min_context_share: float = Field(ge=0, lt=1)
     interval_hours: int | None = Field(default=None, ge=1, le=8760)
+    # Cách trình bày ngày (Phase 62b, specs/SPEC-canh-bao-khoa-hoc.md): trục ngang khi mở cây, như
+    # `display_defaults.distance_measure` của Auspice, và lý do riêng khiến ngày trên cây này yếu.
+    default_axis: Axis = "time"
+    date_caveat: DateCaveat | None = None
 
     @field_validator("url_path")
     @classmethod
@@ -232,6 +240,8 @@ class _Pathogen(_Strict):
     alignment: _Alignment | None = None
     lineages: list[_Lineage] = []
     datasets: list[_Dataset] = Field(min_length=1)
+    # Cây toàn cầu của Nextstrain, cho câu hỏi về nguồn gốc xa mà cây dồn mẫu vào Việt Nam không trả lời (Phase 62b).
+    global_tree_url: HttpsUrl | None = None
 
     @model_validator(mode="after")
     def _references(self) -> "_Pathogen":
@@ -318,6 +328,8 @@ class DatasetSpec:
     max_samples: int
     min_context_share: float
     interval_hours: int | None
+    default_axis: str = "time"  # trục ngang khi mở cây
+    date_caveat: str | None = None  # lý do riêng khiến ngày trên cây yếu
 
 
 @dataclass(frozen=True)
@@ -340,6 +352,7 @@ class Pathogen:
     excluded_names: frozenset[str] = frozenset()
     require_full_date: bool = False
     always_include: tuple[str, ...] = ()
+    global_tree_url: str | None = None  # cây toàn cầu của Nextstrain
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -382,6 +395,9 @@ _TREE_IRRELEVANT = (
     ("datasets", "[]", "title_en"),
     ("datasets", "[]", "url_path"),
     ("datasets", "[]", "old_url_paths"),
+    ("datasets", "[]", "default_axis"),
+    ("datasets", "[]", "date_caveat"),
+    ("global_tree_url",),
     ("lineages", "[]", "title"),
     ("lineages", "[]", "max_divergence"),
     ("alignment",),
@@ -518,6 +534,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         excluded_names=frozenset(workflow_excluded) if raw.workflow.exclude_names else frozenset(),
         require_full_date=raw.selection.require_full_date,
         always_include=tuple(raw.selection.always_include),
+        global_tree_url=raw.global_tree_url,
     )
 
 

@@ -4,6 +4,7 @@
 id = "measles"
 name_vi = "Sởi"
 name_en = "Measles virus"
+global_tree_url = "https://nextstrain.org/measles"
 
 [source]
 # Dữ liệu đã qua ingest của Nextstrain, nguồn Pathoplexus `ppx_open` (đã duyệt tải hằng ngày, 2026-10-26).
@@ -52,3 +53,7 @@ min_length = 400
 max_samples = 2000
 min_context_share = 0.25
 interval_hours = 24
+# Workflow ước lượng tốc độ đồng hồ trên chính đoạn N450, quá ít vị trí để định ngày chắc chắn: cây mở ở trục khoảng
+# cách di truyền (specs/SPEC-canh-bao-khoa-hoc.md).
+default_axis = "div"
+date_caveat = "short_segment"

@@ -146,7 +146,8 @@ cây V (0,096 so với 0,088). Đổi lại, cây của ứng dụng mang 1.486 
   độ bất định này đúng như Auspice: `paint.ts` pha nhạt màu nhánh theo entropy của trait suy luận
   (`colorByConfidence`), bảng chi tiết ghi giá trị kèm phần trăm, rê chuột hiện danh sách độ tin cậy, `draw.ts` vẽ
   thanh khoảng tin cậy ngày. Việc còn lại ở P62b là **câu chữ**: nói rõ cây focal không dùng để kết luận nguồn gốc
-  xa hay thời điểm của nút sâu, kèm con số dao động 2,6 năm.
+  xa hay thời điểm của nút sâu, kèm con số dao động 2,6 năm. Đã làm ở P62b (`SPEC-canh-bao-khoa-hoc.md`): ghi chú
+  về ngày ở thanh bên, có link cây toàn cầu của Nextstrain.
 - `traits.sampling_bias_correction` không nhạy: đổi 3 → 5 chỉ đổi nước ở 0,15% (cây ứng dụng) và 0,35% (cây
   upstream) số nút trong. Giữ giá trị 3 của upstream.
 - Độ lặp lại (5 lần, cùng đầu vào): số tip Việt Nam 1.483–1.487, ngày gốc lệch trung vị 2,6 năm.

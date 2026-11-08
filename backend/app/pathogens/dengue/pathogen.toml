@@ -4,6 +4,8 @@
 id = "dengue"
 name_vi = "Sốt xuất huyết Dengue"
 name_en = "Dengue virus"
+# Cây toàn cầu của Nextstrain: viewer chỉ tới đó cho câu hỏi về nguồn gốc xa (specs/SPEC-canh-bao-khoa-hoc.md).
+global_tree_url = "https://nextstrain.org/dengue"
 
 [source]
 # Dữ liệu GenBank đã qua ingest của Nextstrain (đã duyệt tải hằng ngày).
@@ -124,6 +126,10 @@ min_length = 5000
 max_samples = 2000
 min_context_share = 0.25
 interval_hours = 24
+# Workflow ước lượng một tốc độ đồng hồ cho cả bốn serotype, nên ngày ở nút sâu không có nghĩa (gốc khoảng năm 1370):
+# cây mở ở trục khoảng cách di truyền (specs/SPEC-canh-bao-khoa-hoc.md).
+default_axis = "div"
+date_caveat = "shared_clock"
 
 [[datasets]]
 slug = "dengue-all-e"
@@ -136,6 +142,8 @@ min_length = 1000
 max_samples = 2000
 min_context_share = 0.25
 interval_hours = 24
+default_axis = "div"
+date_caveat = "shared_clock"
 
 [[datasets]]
 slug = "dengue-denv1"

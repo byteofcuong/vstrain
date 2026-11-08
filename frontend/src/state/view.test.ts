@@ -328,3 +328,33 @@ describe("giá trị thiếu trong bộ lọc (C3, V3)", () => {
     expect(viewQuery(view({ filters: [["country", [""]]] }), "clade")).not.toContain("undefined");
   });
 });
+
+describe("trục mặc định theo cây (Phase 62b, W4)", () => {
+  // Cây gộp bốn serotype và cây sởi N450 mở ở trục khoảng cách: `m` ghi theo mặc định của cây, như Auspice.
+  it("cây mặc định khoảng cách: trục khoảng cách không ghi gì, trục thời gian ghi m=num_date", () => {
+    expect(viewQuery(view({ axis: "div" }), "clade", "div")).toBe("");
+    expect(viewQuery(view({ axis: "time" }), "clade", "div")).toBe("m=num_date");
+  });
+
+  it("cây mặc định thời gian giữ cách ghi cũ", () => {
+    expect(viewQuery(view({ axis: "time" }), "clade", "time")).toBe("");
+    expect(viewQuery(view({ axis: "div" }), "clade", "time")).toBe("m=div");
+    expect(viewQuery(view({ axis: "div" }), "clade")).toBe("m=div");
+  });
+
+  it("link không có m mở ở trục mặc định của cây", () => {
+    expect(requestedView(parseViewQuery(""), "clade", "div").axis).toBe("div");
+    expect(requestedView(parseViewQuery(""), "clade", "time").axis).toBe("time");
+    expect(requestedView(parseViewQuery("m=num_date"), "clade", "div").axis).toBe("time");
+    expect(requestedView(parseViewQuery("m=div"), "clade", "time").axis).toBe("div");
+  });
+
+  for (const fallback of ["time", "div"] as const) {
+    for (const axis of ["time", "div"] as const) {
+      it(`trục ${axis} trên cây mặc định ${fallback} đi và về`, () => {
+        const state = view({ axis, layout: "radial", dateFrom: "2015-01-01" });
+        expect(requestedView(parseViewQuery(viewQuery(state, "clade", fallback)), "clade", fallback)).toEqual(state);
+      });
+    }
+  }
+});

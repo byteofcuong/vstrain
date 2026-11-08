@@ -28,6 +28,7 @@ const context = (patch: Partial<SyncContext> = {}): SyncContext => ({
     ["drop_ward", column("drop_ward", ["Phường 1", "Phường 2"])],
   ]),
   defaultColor: "clade",
+  defaultAxis: "time",
   privateKeys: new Set(["drop_ward"]),
   ...patch,
 });
@@ -154,7 +155,13 @@ describe("ghi URL có giới hạn tần suất (C8, V7)", () => {
 });
 
 describe("applyRequest rồi viewOfStore: URL vào store rồi ra lại y hệt (V1)", () => {
-  const apply = { explodable: ["clade"], defaultColor: "clade", extraFilterKeys: ["authors"], fromLink: true };
+  const apply = {
+    explodable: ["clade"],
+    defaultColor: "clade",
+    defaultAxis: "time" as const,
+    extraFilterKeys: ["authors"],
+    fromLink: true,
+  };
 
   it("mọi lựa chọn không phụ thuộc cột đã tải đi một vòng qua store", () => {
     useUi.getState().resetForDataset();
@@ -177,5 +184,37 @@ describe("applyRequest rồi viewOfStore: URL vào store rồi ra lại y hệt 
       ["authors", ["A"]],
       ["gt-E_12", ["T"]],
     ]);
+  });
+});
+
+describe("trục mặc định của cây (Phase 62b, W4)", () => {
+  const apply = {
+    keys: new Set<string>(),
+    explodable: [],
+    defaultColor: "clade",
+    extraFilterKeys: [],
+    fromLink: false,
+  };
+
+  it("link không có m mở ở trục mặc định; m trên link thắng mặc định", () => {
+    useUi.getState().resetForDataset();
+    applyRequest(parseViewQuery(""), { ...apply, defaultAxis: "div" });
+    expect(useUi.getState().axis).toBe("div");
+
+    applyRequest(parseViewQuery("m=num_date"), { ...apply, defaultAxis: "div" });
+    expect(useUi.getState().axis).toBe("time");
+
+    useUi.getState().setAxis("div");
+    applyRequest(parseViewQuery(""), { ...apply, defaultAxis: "time" });
+    expect(useUi.getState().axis).toBe("time");
+  });
+
+  it("trục mặc định không lên URL, trục kia thì có", () => {
+    useUi.getState().resetForDataset();
+    applyRequest(parseViewQuery(""), { ...apply, defaultAxis: "div" });
+    const sync = context({ defaultAxis: "div" });
+    expect(viewQuery(viewOfStore(useUi.getState(), sync), sync.defaultColor, sync.defaultAxis)).toBe("");
+    useUi.getState().setAxis("time");
+    expect(viewQuery(viewOfStore(useUi.getState(), sync), sync.defaultColor, sync.defaultAxis)).toBe("m=num_date");
   });
 });

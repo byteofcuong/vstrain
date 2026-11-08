@@ -102,6 +102,21 @@ describe("what the pages say about who sees a sample (Phase 58)", () => {
   });
 });
 
+describe("what the viewer says about frequencies and dates (Phase 62b)", () => {
+  it("says frequencies are shares of the samples shown, not prevalence (W8)", () => {
+    expect(translate("vi", "frequenciesBy", { title: "Genotype" })).toBe("Theo Genotype, trong các mẫu đang hiện");
+    expect(translate("en", "frequenciesBy", { title: "Genotype" })).toBe("By Genotype, among the samples shown");
+    expect(translate("vi", "frequenciesNote", { count: 10 })).toContain("không phải tỉ lệ lưu hành");
+    expect(translate("en", "frequenciesNote", { count: 10 })).toContain("not prevalence");
+  });
+
+  it("gives the measured spread of the root date between rebuilds (W6)", () => {
+    expect(translate("vi", "dateNoteRepeat")).toMatch(/2,6 năm.*6,6 năm/);
+    expect(translate("en", "dateNoteRepeat")).toMatch(/2\.6 years.*6\.6 years/);
+    expect(translate("vi", "dateNoteRootYear", { year: "1372" })).toBe("Gốc của cây rơi vào năm 1372.");
+  });
+});
+
 describe("parseRoute, old addresses", () => {
   it("reads the dataset slug from the fragment of the URL", () => {
     const tree = (slug: string) => ({ page: "dataset", by: { slug }, tip: null, query: "" });

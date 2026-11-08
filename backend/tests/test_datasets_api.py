@@ -81,6 +81,10 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         "minContextShare": 0.25,
         # Nước nhà của dataset (Phase 36b): viewer tính mẫu nước nhà theo nó, không theo một hằng số.
         "homeCountry": "Vietnam",
+        # Cách trình bày ngày (Phase 62b): cây một serotype mở ở trục thời gian, không có lý do riêng làm ngày yếu.
+        "defaultAxis": "time",
+        "dateCaveat": None,
+        "globalTreeUrl": "https://nextstrain.org/dengue",
         "buildIntervalHours": None,
         "currentBuild": {
             "id": build.id,
@@ -137,6 +141,36 @@ def test_a_tree_whose_address_moved_lists_its_old_addresses(session, client, dat
     assert items["sars-cov-2-vietnam"]["path"] == "/sars-cov-2/vietnam"
     assert items["sars-cov-2-vietnam"]["oldPaths"] == ["/sars-cov-2/vietnam/genome"]
     assert (items["synth-35000"]["path"], items["synth-35000"]["oldPaths"]) == ("/sars-cov-2/synthetic/genome", [])
+
+
+def test_each_tree_says_how_it_shows_dates(session, client, data_dir):
+    # W3 (Phase 62b): theo cấu hình; dataset không có trong cấu hình mở ở trục thời gian, link toàn cầu theo mầm bệnh.
+    for slug, pathogen, serotype, gene in [
+        ("dengue-all", "dengue", "all", "genome"),
+        ("measles-n450", "measles", "global", "N450"),
+        ("sars-cov-2-vietnam", "sars-cov-2", "vietnam", "genome"),
+        ("synth-35000", "sars-cov-2", "synthetic", "genome"),
+        ("zika-x", "zika", "x", "genome"),
+    ]:
+        session.add(
+            DatasetDef(
+                slug=slug, title=slug, pathogen=pathogen, serotype=serotype, gene=gene, min_length=1, max_samples=1
+            )
+        )
+    session.flush()
+
+    items = {item["slug"]: item for item in client.get("/api/datasets").json()["items"]}
+    shown = {slug: (item["defaultAxis"], item["dateCaveat"], item["globalTreeUrl"]) for slug, item in items.items()}
+    detail = client.get("/api/datasets/dengue-all").json()
+
+    assert shown == {
+        "dengue-all": ("div", "shared_clock", "https://nextstrain.org/dengue"),
+        "measles-n450": ("div", "short_segment", "https://nextstrain.org/measles"),
+        "sars-cov-2-vietnam": ("time", None, "https://nextstrain.org/ncov/open/global/6m"),
+        "synth-35000": ("time", None, "https://nextstrain.org/ncov/open/global/6m"),
+        "zika-x": ("time", None, None),
+    }
+    assert (detail["defaultAxis"], detail["dateCaveat"]) == ("div", "shared_clock")
 
 
 def test_the_manifest_address_serves_the_published_file_and_lets_it_be_cached_forever(

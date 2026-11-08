@@ -1,4 +1,5 @@
 import type { Confidence } from "./tree/confidence";
+import type { DateCaveat } from "./tree/dateNote";
 import type { IdenticalSample } from "./submit/form";
 import type { ProvisionalTip } from "./tree/provisional";
 
@@ -32,6 +33,12 @@ export interface DatasetInfo {
   minContextShare: number;
   /** Nước nhà của dataset, như lúc chọn mẫu: tên trong cột `country` của bản publish. */
   homeCountry: string;
+  /** Trục ngang khi mở cây (`specs/SPEC-canh-bao-khoa-hoc.md`): cây có ngày yếu mở ở trục khoảng cách di truyền. */
+  defaultAxis: "time" | "div";
+  /** Lý do riêng khiến ngày trên cây này yếu: nhiều serotype chung một đồng hồ, hay đồng hồ ước lượng trên đoạn ngắn. */
+  dateCaveat: DateCaveat | null;
+  /** Cây toàn cầu của Nextstrain cho câu hỏi về nguồn gốc xa; `null` khi không có. */
+  globalTreeUrl: string | null;
   /** Số giờ giữa hai lần build tự động; `null` là không có lịch. */
   buildIntervalHours: number | null;
   currentBuild: CurrentBuild | null;

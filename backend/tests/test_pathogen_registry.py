@@ -11,6 +11,7 @@ from app.pathogens.registry import PATHOGENS, PATHOGENS_DIR, PathogenConfigError
 E_THRESHOLD = 8
 
 DENGUE_DIR = PATHOGENS_DIR / "dengue"
+GLOBAL_URL = 'global_tree_url = "https://nextstrain.org/dengue"'
 
 
 @pytest.fixture
@@ -310,6 +311,11 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         ('url_path = "/dengue/all/genome"', 'url_path = "/dengue/tat-ca/genome"'),
         ('url_path = "/dengue/all/genome"', 'url_path = "/dengue/all/genome"\nold_url_paths = ["/dengue/cu/a"]'),
         ('id = "dengue"\n', 'id    =    "dengue"\n\n'),
+        # Cách trình bày (Phase 62b).
+        ('default_axis = "div"', 'default_axis = "time"'),
+        ('date_caveat = "shared_clock"', 'date_caveat = "short_segment"'),
+        ('date_caveat = "shared_clock"\n', ""),
+        (GLOBAL_URL, 'global_tree_url = "https://nextstrain.org/dengue/denv1"'),
     ],
     ids=[
         "name_vi",
@@ -324,6 +330,10 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "url_path",
         "old_url_paths",
         "spacing",
+        "default_axis",
+        "date_caveat",
+        "date_caveat removed",
+        "global_tree_url",
     ],
 )
 def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_config_hash(config, old, new):
@@ -350,6 +360,41 @@ def test_fields_the_trees_read_change_the_config_hash(config, old, new):
     edit(config, old, new)
 
     assert load(config).config_sha256 != before
+
+
+def test_trees_whose_dates_are_weak_open_on_divergence_and_say_why():
+    # W1 (Phase 62b): cây gộp bốn serotype dùng chung một đồng hồ; cây sởi N450 ước lượng đồng hồ trên 450 nt.
+    datasets = {dataset.slug: dataset for pathogen in PATHOGENS.values() for dataset in pathogen.datasets}
+    shown = {slug: (dataset.default_axis, dataset.date_caveat) for slug, dataset in datasets.items()}
+
+    assert shown.pop("dengue-all") == ("div", "shared_clock")
+    assert shown.pop("dengue-all-e") == ("div", "shared_clock")
+    assert shown.pop("measles-n450") == ("div", "short_segment")
+    assert set(shown.values()) == {("time", None)}
+
+
+def test_each_pathogen_points_at_the_global_tree_of_nextstrain():
+    assert {pathogen.id: pathogen.global_tree_url for pathogen in PATHOGENS.values()} == {
+        "dengue": "https://nextstrain.org/dengue",
+        "measles": "https://nextstrain.org/measles",
+        "sars-cov-2": "https://nextstrain.org/ncov/open/global/6m",
+    }
+
+
+def test_a_tree_without_display_fields_opens_on_time_with_no_caveat(config):
+    edit(config, 'default_axis = "div"\n', "")
+    edit(config, 'date_caveat = "shared_clock"\n', "")
+    edit(config, GLOBAL_URL + "\n", "")
+
+    pathogen = load(config)
+
+    first = pathogen.datasets[0]
+    assert (first.slug, first.default_axis, first.date_caveat, pathogen.global_tree_url) == (
+        "dengue-all",
+        "time",
+        None,
+        None,
+    )
 
 
 # --- Kiểm cấu hình ---
@@ -474,6 +519,13 @@ BROKEN = [
     (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/dengue/denv1"]', "old_url_paths"),
     (ALL_PATH, ALL_PATH + '\nold_url_paths = ["/dengue/old/a", "/dengue/old/a"]', "old_url_paths"),
     ("[[datasets]]", "[[datasets]", "pathogen.toml"),
+    # Cách trình bày (Phase 62b).
+    ('default_axis = "div"', 'default_axis = "radial"', "default_axis"),
+    ('date_caveat = "shared_clock"', 'date_caveat = "unsure"', "date_caveat"),
+    (GLOBAL_URL, 'global_tree_url = "http://nextstrain.org/dengue"', "global_tree_url"),
+    (GLOBAL_URL, 'global_tree_url = "javascript:alert(1)"', "global_tree_url"),
+    (GLOBAL_URL, 'global_tree_url = "https://"', "global_tree_url"),
+    (GLOBAL_URL, 'global_tree_url = "https://nextstrain.org/a b"', "global_tree_url"),
 ]
 
 

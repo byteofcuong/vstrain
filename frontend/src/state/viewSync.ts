@@ -2,6 +2,7 @@ import type { Column } from "../tree/columns";
 import { isoDate } from "../tree/dates";
 import { MISSING } from "../tree/filter";
 import { parseGenotypeKey } from "../tree/genotype";
+import type { Axis } from "../tree/layout";
 import type { Tree } from "../tree/parse";
 import { NUM_DATE } from "../tree/temporal";
 import { useUi, type UiState } from "./store";
@@ -18,6 +19,8 @@ export interface SyncContext {
   columns: ReadonlyMap<string, Column>;
   /** Cách tô khi vừa mở dataset: URL không ghi `c` khi đang tô như vậy. */
   defaultColor: string | null;
+  /** Trục ngang khi vừa mở dataset (Phase 62b): URL không ghi `m` khi đang ở trục đó. */
+  defaultAxis: Axis;
   /** Cột không được lên URL: cột từ file người xem thả vào trang chỉ có trong trình duyệt của họ (C9). */
   privateKeys: ReadonlySet<string>;
 }
@@ -144,6 +147,8 @@ export interface ApplyContext {
   /** Cột tách cây được (cột có giá trị ở node trong). */
   explodable: readonly string[];
   defaultColor: string | null;
+  /** Trục ngang của dataset khi URL không nói (Phase 62b). */
+  defaultAxis: Axis;
   /** Lọc được dù không phải cột của bản publish (cột "Tác giả" dựng từ `tips.json`). */
   extraFilterKeys: readonly string[];
   /** Mở từ một link (có `?…`): link chia sẻ mang đủ góc nhìn, kể cả panel nào đóng. */
@@ -155,7 +160,7 @@ export interface ApplyContext {
  * chúng chỉ áp được khi cột đã tải (`filterCodes`). Tip đang chọn và clade đang phóng áp khi cây đã về.
  */
 export function applyRequest(request: ViewRequest, context: ApplyContext): [string, string[]][] {
-  const { keys, explodable, defaultColor, extraFilterKeys, fromLink } = context;
+  const { keys, explodable, defaultColor, defaultAxis, extraFilterKeys, fromLink } = context;
   const ui = useUi.getState();
   const color = request.colorKey;
   // Khoá kiểu gen chỉ kiểm được gen và vị trí khi đột biến đã tải; sai thì về cách tô mặc định (ở DatasetView).
@@ -165,7 +170,7 @@ export function applyRequest(request: ViewRequest, context: ApplyContext): [stri
       : color === null || color === NUM_DATE || keys.has(color) || parseGenotypeKey(color) !== null;
   ui.setColorKey(known ? (color ?? null) : defaultColor);
   if (request.layout) ui.setLayout(request.layout);
-  if (request.axis) ui.setAxis(request.axis);
+  ui.setAxis(request.axis ?? defaultAxis);
   if (request.branchLabel) ui.setBranchLabel(request.branchLabel);
   if (request.showAllBranchLabels) ui.setShowAllBranchLabels(true);
   if (request.focusSelected) ui.setFocusSelected(true);
