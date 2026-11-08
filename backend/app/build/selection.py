@@ -170,7 +170,9 @@ def choose(session: Session, dataset: DatasetDef, *, lock: bool = True) -> Selec
     queued = [sample_id for _, sample_id in sorted(submitted)]
     chosen_submitted, overflow = queued[:home_budget], queued[home_budget:]
     chosen_home = chosen_submitted + _round_robin(home, home_budget - len(chosen_submitted), dataset.slug)
-    chosen_context = _round_robin(context, dataset.max_samples - len(chosen_home), dataset.slug)
+    # Workflow tự chọn bối cảnh trong số ứng viên (proximity của ncov, Phase 63): đưa tới `context_candidates` mẫu.
+    context_budget = pathogen.context_candidates or dataset.max_samples - len(chosen_home)
+    chosen_context = _round_robin(context, context_budget, dataset.slug)
     choices = [Choice(sample_id, "home") for sample_id in chosen_home] + [
         Choice(sample_id, "context") for sample_id in chosen_context
     ]

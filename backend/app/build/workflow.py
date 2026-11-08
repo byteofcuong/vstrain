@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from app.build.metadata import METADATA_COLUMNS, metadata_row, source_columns, source_row
+from app.config import settings
 from app.models import DatasetDef
 from app.pathogens import Pathogen, get_pathogen
 from app.pathogens.vendor import verify_vendored
@@ -124,19 +125,44 @@ class _Measles(WorkflowAdapter):
         }
 
 
+# Scheme chọn mẫu của webapp cho ncov (Phase 63, specs/SPEC-covid-proximity.md).
+NCOV_SCHEME = "vstrain_proximity"
+# `augur filter --subsample-seed`: cùng đầu vào cho cùng tập bối cảnh. `sampling_scheme` là chỗ duy nhất của scheme
+# ncov nhận một tham số tự do của `augur filter` (`_get_specific_subsampling_setting` của `main_workflow.smk`).
+NCOV_SEED = "--subsample-seed 0"
+
+
 class _Ncov(WorkflowAdapter):
-    """`nextstrain/ncov`: một build theo tên dataset, gốc cây đặt theo mã nội bộ của mẫu gốc."""
+    """`nextstrain/ncov`: một build theo tên dataset, gốc cây đặt theo mã nội bộ của mẫu gốc.
+
+    Chọn mẫu như build theo nước của ncov: tập focal là mọi mẫu trong nước mà webapp đưa vào (webapp đã cắt theo phần
+    trong nước của trần), bối cảnh là mẫu nước khác chọn theo mức giống về di truyền với tập focal
+    (`priorities: proximity`), tới phần bối cảnh của trần.
+    """
 
     def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
-        settings: dict[str, Any] = {
+        home = dataset.home_country
+        context = {
+            "query": f"--query \"country != '{home}'\"",
+            "group_by": "year month",
+            "max_sequences": int(dataset.max_samples * dataset.min_context_share),
+            "priorities": {"type": "proximity", "focus": "focal"},
+            "sampling_scheme": NCOV_SEED,
+        }
+        config: dict[str, Any] = {
             "inputs": _local_inputs(),
-            # Kiểu chọn `all` của workflow: không chọn thêm (`defaults/parameters.yaml`).
-            "builds": {dataset.serotype: {"subsampling_scheme": "all"}},
+            "builds": {dataset.serotype: {"subsampling_scheme": NCOV_SCHEME}},
+            "subsampling": {
+                NCOV_SCHEME: {
+                    "focal": {"query": f"--query \"country == '{home}'\"", "sampling_scheme": NCOV_SEED},
+                    "context": context,
+                }
+            },
             "files": {"exclude": "data/exclude.txt", "include": "data/include.txt"},
         }
         if root is not None:
-            settings["refine"] = {"root": root}
-        return settings
+            config["refine"] = {"root": root}
+        return config
 
     def upstream_include(self, dataset: DatasetDef) -> tuple[str, str] | None:
         # `files.include` của `defaults/parameters.yaml`, khoá theo tên mẫu.
@@ -178,8 +204,11 @@ def targets(dataset: DatasetDef) -> tuple[str, str]:
 
 
 def snakemake_command(dataset: DatasetDef, *, threads: int) -> list[str]:
-    # Đích đứng trước `--configfile`: tham số đó nhận nhiều giá trị và sẽ nuốt mọi thứ đứng sau nó.
-    return ["snakemake", *targets(dataset), "--cores", str(threads), "--configfile", OVERLAY]
+    # Đích đứng trước `--configfile`: tham số đó nhận nhiều giá trị và sẽ nuốt mọi thứ đứng sau nó. Với `--resources`,
+    # Snakemake không chạy song song các rule mà tổng RAM khai vượt mức này, và hạ mức của rule khai cao hơn xuống bằng
+    # nó (Snakemake 9; proximity của ncov khai 6.000).
+    memory = f"mem_mb={settings.workflow_mem_mb}"
+    return ["snakemake", *targets(dataset), "--cores", str(threads), "--resources", memory, "--configfile", OVERLAY]
 
 
 def prepare_workflow(source: Path, work_dir: Path, run_dir: str) -> Path:

@@ -11,6 +11,7 @@ from app.build.datasets import seed_datasets
 from app.build.selection import NotBuildable, buildable, choose, select_samples
 from app.models import Build, DatasetDef, Sample, SampleAlignment, SampleSequence
 from app.pathogens import get_pathogen
+from app.pathogens.registry import PATHOGENS
 from tests.support import add_sample
 
 
@@ -424,6 +425,41 @@ def test_a_sars_cov_2_tree_needs_exact_dates_skips_listed_names_and_always_keeps
 
     # Trần 2 đã đủ với mẫu trong nước, nhưng gốc của workflow vẫn vào cây.
     assert chosen == {first.id: "home", second.id: "home", root.id: "context"}
+
+
+def test_a_pathogen_whose_workflow_picks_the_context_gets_every_candidate_up_to_its_limit(session, monkeypatch):
+    # Phase 63: workflow ncov chọn bối cảnh theo proximity trong số ứng viên; webapp không cắt theo trần của cây.
+    covid = make_dataset(
+        session,
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        lineage=None,
+        serotype="vietnam",
+        gene="genome",
+        min_length=27000,
+        max_samples=4,
+        min_context_share=0.5,
+    )
+    exact = (dt.date(2021, 7, 3), dt.date(2021, 7, 3))
+    home = [ncov_genome(session, "Vietnam", exact, f"Vietnam/{n}/2021", accession=f"OK{n:06d}") for n in range(3)]
+    abroad = [
+        ncov_genome(session, country, exact, f"{country}/{n}/2021", accession=f"OL{n:06d}{country[:2]}")
+        for country in ("Thailand", "Brazil", "Kenya")
+        for n in range(2)
+    ]
+
+    chosen = picked(session, covid)
+
+    # Phần trong nước vẫn là `max_samples × (1 − min_context_share)`; bối cảnh là mọi ứng viên (dưới 10.000).
+    assert Counter(chosen.values()) == {"home": 2, "context": 6}
+    assert {sample.id for sample in abroad} <= set(chosen)
+    assert len({sample.id for sample in home} & set(chosen)) == 2
+
+    # Giới hạn ứng viên vẫn chia đều theo (nước, năm).
+    limited = dataclasses.replace(PATHOGENS["sars-cov-2"], context_candidates=3)
+    monkeypatch.setitem(PATHOGENS, "sars-cov-2", limited)
+    countries = Counter(sample.country for sample in abroad if sample.id in picked(session, covid))
+    assert countries == {"Thailand": 1, "Brazil": 1, "Kenya": 1}
 
 
 def test_a_sample_that_is_not_published_is_never_chosen(session):

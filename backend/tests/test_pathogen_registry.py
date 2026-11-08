@@ -261,11 +261,12 @@ def test_the_sars_cov_2_config_prefilters_the_open_data_and_builds_one_vietnam_t
     # Danh sách loại của ncov so với tên mẫu, nên accession của chính gốc cây (MN908947) không bị loại.
     assert "MN908947" not in covid.excluded_accessions
     assert covid.source.prefilter.home_country == "Vietnam"
-    assert (
-        covid.source.prefilter.context_metadata_url
-        == "https://data.nextstrain.org/files/ncov/open/asia/metadata.tsv.xz"
-    )
+    # Kho ứng viên bối cảnh lấy đều theo (nước, tháng) từ chính tập mở (Phase 63), không từ tập `open/asia`.
+    assert (covid.source.prefilter.context_pool, covid.source.prefilter.min_length) == (10000, 27000)
     assert covid.source.prefilter.include_strains == ("Wuhan-Hu-1/2019",)
+    # Webapp đưa cả kho cho workflow, workflow chọn bối cảnh theo proximity.
+    assert covid.context_candidates == 10000
+    assert get_pathogen("dengue").context_candidates is None
     assert covid.require_full_date is True
     assert covid.always_include == ("Wuhan-Hu-1/2019",)
     # Danh sách loại của ncov khoá theo tên mẫu: đọc thành cả hai tập.
@@ -443,14 +444,18 @@ BROKEN = [
     ("[workflow]\n", '[workflow]\nrepository = "https://github.com/x"\n', "repository"),
     ("[workflow]\n", '[workflow]\nrepository = "nextstrain"\n', "repository"),
     ("[source]\n", "[source]\ninterval_days = 0\n", "interval_days"),
-    (
-        "[source]\n",
-        '[source]\nprefilter = { home_country = "VN", context_metadata_url = "https://x.org/metadata_all.tsv.zst" }\n',
-        "different names",
-    ),
+    ("[source]\n", '[source]\nprefilter = { home_country = "VN", context_pool = 10, min_length = 0 }\n', "min_length"),
     ("[source]\n", '[source]\ncolumns = { accession = "accession_version" }\n', "accession"),
     ("[source]\n", '[source]\ncolumns = { serotype = "x" }\n', "serotype"),
-    ("[source]\n", '[source]\nprefilter = { home_country = "Vietnam" }\n', "context_metadata_url"),
+    ("[source]\n", '[source]\nprefilter = { home_country = "Vietnam", min_length = 100 }\n', "context_pool"),
+    ("[source]\n", '[source]\nprefilter = { home_country = "VN", context_pool = 0, min_length = 1 }\n', "context_pool"),
+    # Nước nhà nằm trong câu truy vấn của workflow (`country == '…'`): dấu nháy đơn làm hỏng câu đó.
+    (
+        "[source]\n",
+        '[source]\nprefilter = { home_country = "Viet\'Nam", context_pool = 9, min_length = 1 }\n',
+        "home_country",
+    ),
+    ("[selection]\n", "[selection]\ncontext_candidates = 0\n", "context_candidates"),
     ('path = "vendor/nextstrain-dengue/phylogenetic"', 'path = "backend/app"', "workflow.path"),
     ('path = "vendor/nextstrain-dengue/phylogenetic"', 'path = "elsewhere"', "workflow.path"),
     ('path = "vendor/nextstrain-dengue/phylogenetic"', 'path = "vendor"', "workflow.path"),

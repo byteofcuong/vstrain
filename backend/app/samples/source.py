@@ -45,7 +45,7 @@ DECOMPRESS_TIMEOUT = 1800
 # Lọc trước tập mở SARS-CoV-2: mỗi bước đọc trọn một file nén cỡ GB (đo được 25–140 s).
 PREFILTER_TIMEOUT = 3600
 # File trung gian của bước lọc trước, trong thư mục làm việc của job.
-PREFILTER_FILES = ("home.tsv", "context-names.tsv", "context.tsv", "context-keys.txt", "ids.txt")
+PREFILTER_FILES = ("home.tsv", "context-columns.tsv", "context.tsv", "context-keys.txt", "ids.txt")
 # Bản giải nén hôm nay khoảng 315 MB; trần này chặn một file nén nhỏ bung ra làm đầy đĩa.
 MAX_UNPACKED_BYTES = 8 << 30
 KEEP_SOURCES = 7
@@ -282,8 +282,6 @@ def _fetch(source: Source, folder: Path, day: str) -> tuple[dict[str, Path], dic
     partial.mkdir()
     try:
         urls = {"metadata": source.metadata_url, "sequences": source.sequences_url}
-        if source.prefilter is not None:
-            urls["context"] = source.prefilter.context_metadata_url
         names = {kind: _file_name(url) for kind, url in urls.items()}
         limit = source.max_download_mb << 20
         record: dict[str, Any] = {
@@ -386,7 +384,7 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
         _remove(context.work_dir / name for name in PREFILTER_FILES)
         if source.prefilter is not None:
             # Bản nguồn của nguồn lọc trước nặng hàng GB: dù nạp xong hay hỏng, chỉ giữ `SOURCE.json` (kích thước,
-            # SHA-256) và tập bối cảnh. Lần thử lại tải lại từ đầu.
+            # SHA-256). Lần thử lại tải lại từ đầu.
             _remove([files["metadata"], files["sequences"]])
         keep_latest(folder, KEEP_SOURCES)
     return {

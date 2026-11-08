@@ -13,6 +13,7 @@ from app.build.workflow import (
     targets,
     write_overlay,
 )
+from app.config import settings
 from app.jobs.tools import ALLOWED_TOOLS
 from app.models import DatasetDef
 from app.pathogens import get_pathogen
@@ -58,11 +59,33 @@ def test_the_measles_overlay_builds_one_target_from_every_sample_the_webapp_chos
 
 
 def test_the_ncov_overlay_builds_one_target_rooted_on_the_sample_that_holds_the_reference():
-    covid = DatasetDef(slug="sars-cov-2-vietnam", pathogen="sars-cov-2", serotype="vietnam", gene="genome")
+    covid = DatasetDef(
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        serotype="vietnam",
+        gene="genome",
+        max_samples=3000,
+        min_context_share=0.25,
+        home_country="Vietnam",
+    )
 
     assert overlay(covid, root="S0001234") == {
         "inputs": [{"name": "webapp", "metadata": "data/metadata.tsv", "sequences": "data/sequences.fasta"}],
-        "builds": {"vietnam": {"subsampling_scheme": "all"}},
+        # Như build theo nước của ncov (Phase 63): mọi mẫu trong nước mà webapp đưa vào, rồi bối cảnh chọn theo mức
+        # giống về di truyền với chúng, tới phần bối cảnh của trần; seed cố định cho cùng đầu vào cùng tập bối cảnh.
+        "builds": {"vietnam": {"subsampling_scheme": "vstrain_proximity"}},
+        "subsampling": {
+            "vstrain_proximity": {
+                "focal": {"query": "--query \"country == 'Vietnam'\"", "sampling_scheme": "--subsample-seed 0"},
+                "context": {
+                    "query": "--query \"country != 'Vietnam'\"",
+                    "group_by": "year month",
+                    "max_sequences": 750,
+                    "priorities": {"type": "proximity", "focus": "focal"},
+                    "sampling_scheme": "--subsample-seed 0",
+                },
+            }
+        },
         # Danh sách của workflow khoá theo tên mẫu; tên mẫu là mã nội bộ, mẫu đã được loại lúc chọn.
         "files": {"exclude": "data/exclude.txt", "include": "data/include.txt"},
         "refine": {"root": "S0001234"},
@@ -89,10 +112,22 @@ def test_the_targets_come_before_the_config_file_which_would_swallow_them():
         "auspice/dengue_denv3_genome_tip-frequencies.json",
         "--cores",
         "6",
+        # Máy ảo Docker có 5,79 GB cho cả stack: Snakemake không chạy song song quá mức này, và hạ mức của rule khai
+        # cao hơn (proximity của ncov khai 6.000) xuống bằng nó (Phase 63).
+        "--resources",
+        "mem_mb=4500",
         "--configfile",
         "overlay.yaml",
     ]
     assert command.index("--configfile") == len(command) - 2
+
+
+def test_the_memory_snakemake_may_use_comes_from_the_settings(monkeypatch):
+    monkeypatch.setattr(settings, "workflow_mem_mb", 3000)
+
+    command = snakemake_command(dataset(), threads=2)
+
+    assert command[command.index("--resources") + 1] == "mem_mb=3000"
 
 
 def test_snakemake_is_an_allowed_tool():
@@ -121,7 +156,15 @@ def test_the_workflow_is_copied_checked_and_given_its_inputs(tmp_path):
 def test_the_ncov_workflow_runs_at_the_root_of_its_copy(tmp_path):
     covid = get_pathogen("sars-cov-2").workflow
 
-    target = DatasetDef(slug="sars-cov-2-vietnam", pathogen="sars-cov-2", serotype="vietnam", gene="genome")
+    target = DatasetDef(
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        serotype="vietnam",
+        gene="genome",
+        max_samples=3000,
+        min_context_share=0.25,
+        home_country="Vietnam",
+    )
     folder = prepare_workflow(covid.root, tmp_path, ".")
     write_overlay(folder, target, root="S0000007")
 

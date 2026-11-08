@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     data_dir: str = "/data"
     work_dir: str = "/work"  # thư mục làm việc của job, nằm trên volume của Docker cho nhanh
     tool_threads: int = 8  # số luồng cho Nextclade và IQ-TREE; bằng số CPU đã dùng khi đo baseline
+    # RAM mà Snakemake được dùng cho các rule chạy cùng lúc (`--resources mem_mb`, Phase 63). Máy ảo Docker của
+    # máy phát triển có 5,79 GB cho cả stack.
+    workflow_mem_mb: int = 4500
     work_retention_days: int = 7  # thư mục làm việc của job đã kết thúc được giữ bấy nhiêu ngày để tìm lỗi
     # Dòng nhật ký hành động cũ hơn thế bị xoá khi dọn định kỳ. Ít nhất một ngày: 0 sẽ xoá sạch nhật ký.
     audit_retention_days: int = Field(365, ge=1)

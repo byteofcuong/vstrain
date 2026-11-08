@@ -188,6 +188,8 @@ def test_a_build_runs_the_workflow_once_and_records_each_of_its_rules_as_a_step(
         "auspice/dengue_denv1_genome_tip-frequencies.json",
         "--cores",
         "3",
+        "--resources",
+        "mem_mb=4500",
         "--configfile",
         "overlay.yaml",
     ]

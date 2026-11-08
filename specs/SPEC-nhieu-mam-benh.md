@@ -10,7 +10,7 @@ Webapp giám sát bộ gen mầm bệnh cho Việt Nam, không chỉ dengue. Ng�
 
 Mỗi mầm bệnh chạy workflow của Nextstrain nguyên vẹn (ADR-011), như dengue: webapp chỉ chọn mẫu và đặt tên mẫu. Dữ liệu chỉ từ nguồn công khai mà Nextstrain đã làm sạch:
 - sởi: `data.nextstrain.org/files/workflows/measles/{metadata.tsv,sequences.fasta}.zst` (Pathoplexus, `ppx_open`), mỗi ngày;
-- SARS-CoV-2: tập mở đầy đủ `data.nextstrain.org/files/ncov/open/{metadata.tsv,sequences.fasta}.zst` (GenBank), mỗi tuần, lọc khi giải nén; bối cảnh lấy từ tập `ncov/open/asia` mà Nextstrain đã chọn. Workflow tự tải bộ dữ liệu Nextclade `sars-cov-2` mỗi lần dựng.
+- SARS-CoV-2: tập mở đầy đủ `data.nextstrain.org/files/ncov/open/{metadata.tsv,sequences.fasta}.zst` (GenBank), mỗi tuần, lọc khi giải nén; bối cảnh lấy từ tập `ncov/open/asia` mà Nextstrain đã chọn (từ Phase 63: kho ứng viên toàn cầu lấy đều theo nước và tháng, workflow chọn theo proximity; xem `SPEC-covid-proximity.md`). Workflow tự tải bộ dữ liệu Nextclade `sars-cov-2` mỗi lần dựng.
 
 Chạy thử trước (cổng như P20): `do-dac/results/P29-mam-benh/README.md`.
 
@@ -44,7 +44,7 @@ ncov đặc biệt ở hai chỗ:
 
 - `[source.columns]` ánh xạ trường của webapp (`accession`, `strain`, `date`, `country`, `division`, `location`, `host`) sang cột của nguồn, mặc định cùng tên: ncov dùng `genbank_accession` làm accession. Sởi giữ mã Pathoplexus `PP_…` làm accession (cũng là tiêu đề FASTA); mã GenBank nằm ở `INSDC_accession` trong `meta`.
 - `[source] sequence_id`: trường mà tiêu đề FASTA mang (`accession`; ncov: `strain`). Nhập và kiểm bản ghi bị rút đều khoá theo nó rồi đổi ra accession.
-- `[source.prefilter]` (chỉ ncov): tập mở đầy đủ có hàng triệu bộ gen, nên không giải nén ra đĩa mà lọc thẳng trên file nén bằng `csvtk` và `seqkit` của image (thêm vào `ALLOWED_TOOLS`), mỗi bước một lệnh, không qua shell: giữ mẫu Việt Nam, mẫu của tập bối cảnh `ncov/open/asia` mà Nextstrain đã chọn, và gốc của workflow. Bản ghi bị rút chỉ xét trong mẫu Việt Nam (bối cảnh đổi theo tập bối cảnh mỗi lần). Nạp xong thì xoá hai file nguồn nặng hàng GB, chỉ giữ `SOURCE.json` (kích thước, SHA-256) và tập bối cảnh.
+- `[source.prefilter]` (chỉ ncov): tập mở đầy đủ có hàng triệu bộ gen, nên không giải nén ra đĩa mà lọc thẳng trên file nén bằng `csvtk` và `seqkit` của image (thêm vào `ALLOWED_TOOLS`), mỗi bước một lệnh, không qua shell: giữ mẫu Việt Nam, mẫu của tập bối cảnh `ncov/open/asia` mà Nextstrain đã chọn, và gốc của workflow (Phase 63 thay tập bối cảnh bằng kho ứng viên, `SPEC-covid-proximity.md`). Bản ghi bị rút chỉ xét trong mẫu Việt Nam (bối cảnh đổi theo tập bối cảnh mỗi lần). Nạp xong thì xoá hai file nguồn nặng hàng GB, chỉ giữ `SOURCE.json` (kích thước, SHA-256) và tập bối cảnh.
 - `[source] interval_days` (dengue 1, sởi 1, ncov 7) và `max_download_mb` (mặc định 1024; ncov 4096). Hai file tải về (ba, khi có tập bối cảnh) phải khác tên.
 
 ### Chọn mẫu
@@ -107,4 +107,4 @@ Reviewer độc lập hai pha (nạp dữ liệu ngoài, chạy workflow mới):
 
 Mutation sau review: thêm L02, U04 (bị bắt); G05 vẫn bắt việc giữ file nặng ở nhánh thành công. Tổng 57/57.
 
-- **Mẫu bối cảnh SARS-CoV-2 không bị rút:** mẫu rời tập `ncov/open/asia` ở tuần sau vẫn ở lại database và có thể vào cây; chỉ mẫu Việt Nam được xét rút. Đây là chủ ý: tập bối cảnh do Nextstrain chọn lại mỗi lần, không phải danh sách bản ghi còn sống.
+- **Mẫu bối cảnh SARS-CoV-2 không bị rút:** mẫu rời tập bối cảnh (từ Phase 63: kho ứng viên) ở tuần sau vẫn ở lại database và có thể vào cây; chỉ mẫu Việt Nam được xét rút. Đây là chủ ý: tập bối cảnh do Nextstrain chọn lại mỗi lần, không phải danh sách bản ghi còn sống.

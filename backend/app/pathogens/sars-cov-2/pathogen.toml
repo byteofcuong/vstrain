@@ -36,10 +36,13 @@ known_columns = [
 accession = "genbank_accession"
 
 [source.prefilter]
-# Giữ mẫu của nước nhà, các mẫu của tập bối cảnh mà Nextstrain đã chọn (`ncov/open/asia`, đã duyệt), và gốc của
-# workflow. Lọc bằng csvtk và seqkit của image worker.
+# Giữ mẫu của nước nhà, một kho ứng viên bối cảnh lấy đều theo (nước, tháng) từ chính tập mở, và gốc của workflow
+# (Phase 63, specs/SPEC-covid-proximity.md). Workflow chọn bối cảnh trong kho theo mức giống về di truyền với mẫu Việt
+# Nam. P62a đo rule proximity với kho 10.000: 132 nước, 12,6 s, 2,1 GB RAM. Lọc bằng csvtk và seqkit của image worker.
 home_country = "Vietnam"
-context_metadata_url = "https://data.nextstrain.org/files/ncov/open/asia/metadata.tsv.xz"
+context_pool = 10000
+# filter.min_length của workflow ncov, như `min_length` của dataset.
+min_length = 27000
 include_strains = ["Wuhan-Hu-1/2019"]
 
 [workflow]
@@ -61,14 +64,16 @@ genes = ["genome"]
 # Workflow loại mẫu có ngày không đủ (`exclude_ambiguous_dates_by: any`), và cần gốc của nó trong cây.
 require_full_date = true
 always_include = ["Wuhan-Hu-1/2019"]
+# Webapp đưa cả kho ứng viên cho workflow; workflow chọn phần bối cảnh của trần theo proximity.
+context_candidates = 10000
 
 [[datasets]]
 slug = "sars-cov-2-vietnam"
 url_path = "/sars-cov-2/vietnam"
 # Đường dẫn đến Phase 59 (specs/SPEC-duong-dan-mam-benh.md).
 old_url_paths = ["/sars-cov-2/vietnam/genome"]
-title_vi = "SARS-CoV-2: Việt Nam và bối cảnh châu Á"
-title_en = "SARS-CoV-2: Viet Nam and Asian context"
+title_vi = "SARS-CoV-2: Việt Nam và bối cảnh thế giới"
+title_en = "SARS-CoV-2: Viet Nam and global context"
 serotype = "vietnam"
 gene = "genome"
 # filter.min_length của workflow ncov.

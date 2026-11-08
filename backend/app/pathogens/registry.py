@@ -68,11 +68,21 @@ class _Columns(_Strict):
 
 
 class _Prefilter(_Strict):
-    """Nguồn quá lớn để nạp nguyên (ncov): chỉ giữ mẫu của nước nhà, mẫu của một tập bối cảnh, và vài mẫu bắt buộc."""
+    """Nguồn quá lớn để nạp nguyên (ncov): chỉ giữ mẫu của nước nhà, một kho ứng viên bối cảnh lấy đều theo (nước,
+    tháng) từ chính nguồn đó (Phase 63, `app/samples/prefilter.py`), và vài mẫu bắt buộc."""
 
     home_country: Title
-    context_metadata_url: HttpsUrl
+    context_pool: int = Field(ge=1, le=200_000)  # số mẫu nước khác tối đa trong kho
+    min_length: int = Field(ge=1)  # độ dài tối thiểu (cột `length` của nguồn), như ngưỡng của workflow
     include_strains: list[Title] = []
+
+    @field_validator("home_country")
+    @classmethod
+    def _quotable(cls, country: str) -> str:
+        # Nước nhà nằm trong câu truy vấn của workflow (`country == '…'`, `app/build/workflow.py`).
+        if "'" in country or '"' in country:
+            raise ValueError("must not contain quotes")
+        return country
 
 
 class _Source(_Strict):
@@ -99,10 +109,7 @@ class _Source(_Strict):
         both = sorted(set(self.required_columns) & set(self.known_columns))
         if both:
             raise ValueError(f"known_columns must not repeat required columns: {', '.join(both)}")
-        urls = [self.metadata_url, self.sequences_url] + (
-            [self.prefilter.context_metadata_url] if self.prefilter else []
-        )
-        names = [url.rstrip("/").rsplit("/", 1)[-1] for url in urls]
+        names = [url.rstrip("/").rsplit("/", 1)[-1] for url in (self.metadata_url, self.sequences_url)]
         if len(set(names)) < len(names):
             raise ValueError("the downloaded files must have different names")
         if self.columns.accession not in self.required_columns:
@@ -141,6 +148,9 @@ class _Selection(_Strict):
     min_gene_coverage: float | None = Field(default=None, gt=0, le=1)
     require_full_date: bool = False  # workflow loại mẫu có ngày không đủ (ncov)
     always_include: list[Title] = []  # tên mẫu luôn vào cây (gốc của workflow ncov)
+    # Workflow tự chọn bối cảnh trong số ứng viên (proximity của ncov, Phase 63): phần bối cảnh mà webapp đưa vào là
+    # tới chừng này mẫu, không cắt theo trần của cây.
+    context_candidates: int | None = Field(default=None, ge=1, le=200_000)
 
 
 NextcladeArg = Annotated[str, StringConstraints(pattern=r"^--[a-z0-9-]+=[^\s]+$")]
@@ -281,7 +291,8 @@ class _Pathogen(_Strict):
 @dataclass(frozen=True)
 class Prefilter:
     home_country: str
-    context_metadata_url: str
+    context_pool: int
+    min_length: int
     include_strains: tuple[str, ...]
 
 
@@ -353,6 +364,7 @@ class Pathogen:
     require_full_date: bool = False
     always_include: tuple[str, ...] = ()
     global_tree_url: str | None = None  # cây toàn cầu của Nextstrain
+    context_candidates: int | None = None  # workflow chọn bối cảnh trong tới chừng này ứng viên (ncov)
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -398,6 +410,9 @@ _TREE_IRRELEVANT = (
     ("datasets", "[]", "default_axis"),
     ("datasets", "[]", "date_caveat"),
     ("global_tree_url",),
+    # Ứng viên bối cảnh của workflow tự chọn (Phase 63): ảnh hưởng của nó lên cây đã nằm trong `inputs_hash` (mẫu được
+    # chọn), và trường mới không được làm đổi hash của mầm bệnh không khai nó.
+    ("selection", "context_candidates"),
     ("lineages", "[]", "title"),
     ("lineages", "[]", "max_divergence"),
     ("alignment",),
@@ -506,7 +521,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             interval_days=raw.source.interval_days,
             max_download_mb=raw.source.max_download_mb,
             prefilter=Prefilter(
-                prefilter.home_country, prefilter.context_metadata_url, tuple(prefilter.include_strains)
+                prefilter.home_country, prefilter.context_pool, prefilter.min_length, tuple(prefilter.include_strains)
             )
             if prefilter
             else None,
@@ -534,6 +549,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         excluded_names=frozenset(workflow_excluded) if raw.workflow.exclude_names else frozenset(),
         require_full_date=raw.selection.require_full_date,
         always_include=tuple(raw.selection.always_include),
+        context_candidates=raw.selection.context_candidates,
         global_tree_url=raw.global_tree_url,
     )
 

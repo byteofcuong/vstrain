@@ -606,20 +606,20 @@ COVID_COLUMNS = ["strain", "genbank_accession", "date", "region", "country", "di
 
 @pytest.fixture
 def covid_feed(server, tmp_path, monkeypatch):
-    """SARS-CoV-2 lấy ba file từ máy chủ cục bộ; bước lọc trước được thay bằng phép ghi các dòng đã chọn."""
+    """SARS-CoV-2 lấy hai file từ máy chủ cục bộ; bước lọc trước được thay bằng phép ghi các dòng đã chọn."""
     base, served = server
     changed = dataclasses.replace(
         COVID.source,
         metadata_url=f"{base}/metadata.tsv.zst",
         sequences_url=f"{base}/sequences.fasta.zst",
-        prefilter=dataclasses.replace(COVID.source.prefilter, context_metadata_url=f"{base}/metadata.tsv.xz"),
     )
     monkeypatch.setitem(registry.PATHOGENS, "sars-cov-2", dataclasses.replace(COVID, source=changed))
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     kept: dict = {"rows": [], "gone": set()}
 
     def fake_prefilter(run, folder, files, source):
-        assert set(files) == {"metadata", "sequences", "context"}
+        # Kho bối cảnh lấy từ chính tập mở (Phase 63): không còn tải tập bối cảnh riêng.
+        assert set(files) == {"metadata", "sequences"}
         for name in PREFILTER_FILES:  # file trung gian như bước lọc thật để lại
             (folder / name).write_text("x\n", encoding="utf-8")
         lines = ["\t".join(COVID_COLUMNS)] + [
@@ -639,7 +639,7 @@ def covid_feed(server, tmp_path, monkeypatch):
         return set(accessions) - kept["gone"]
 
     monkeypatch.setattr(source, "listed_accessions", fake_listed)
-    for name in ("metadata.tsv.zst", "sequences.fasta.zst", "metadata.tsv.xz"):
+    for name in ("metadata.tsv.zst", "sequences.fasta.zst"):
         (served / name).write_text("big\n", encoding="utf-8")
     return kept
 
@@ -659,7 +659,7 @@ def test_a_prefiltered_source_is_imported_and_its_big_files_are_not_kept(session
     sample = session.scalars(select(Sample).filter_by(accession="OK000003")).one()
     assert (sample.pathogen, sample.display_name, sample.country) == ("sars-cov-2", "Vietnam/3/2021", "Vietnam")
     (day,) = (tmp_path / "data" / "sources" / "sars-cov-2").iterdir()
-    assert sorted(path.name for path in day.iterdir()) == ["SOURCE.json", "metadata.tsv.xz"]
+    assert sorted(path.name for path in day.iterdir()) == ["SOURCE.json"]
     # File trung gian của bước lọc cũng không ở lại thư mục làm việc.
     assert not [name for name in PREFILTER_FILES if (tmp_path / "w1" / name).exists()]
 
@@ -686,7 +686,7 @@ def test_a_prefiltered_ingest_that_fails_does_not_keep_its_big_files(session, co
         ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})
 
     (day,) = (tmp_path / "data" / "sources" / "sars-cov-2").iterdir()
-    assert sorted(path.name for path in day.iterdir()) == ["SOURCE.json", "metadata.tsv.xz"]
+    assert sorted(path.name for path in day.iterdir()) == ["SOURCE.json"]
 
 
 def test_a_context_set_that_changes_withdraws_nothing_outside_the_home_country(session, covid_feed, tmp_path):
