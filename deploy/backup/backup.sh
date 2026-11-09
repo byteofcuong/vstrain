@@ -1,9 +1,9 @@
 #!/bin/sh
 # Sao lưu database và thư mục bản dựng. Chạy trong service `backup` (image postgres:16):
 #
-#   sh backup.sh loop     mỗi giờ: bản của hôm nay (UTC) chưa có thì sao lưu. Service chạy lệnh này.
-#   sh backup.sh tick     một vòng của loop: chỉ làm phần của hôm nay còn thiếu
-#   sh backup.sh once     sao lưu ngay, ghi đè bản của hôm nay, rồi dọn bản quá hạn
+#   sh backup.sh loop     mỗi giờ: cặp của hôm nay (UTC) chưa đủ thì sao lưu. Service chạy lệnh này.
+#   sh backup.sh tick     một vòng của loop: thiếu một nửa của cặp hôm nay thì làm lại cả cặp
+#   sh backup.sh once     sao lưu ngay vào cặp mang giờ (`…-YYYYMMDD-HHMMSS…`), không đụng cặp của hôm nay
 #   sh backup.sh status   thoát mã 0 khi bản dump và bản nén mới nhất là của hôm nay hoặc hôm qua (healthcheck)
 #   sh backup.sh prune    chỉ dọn bản quá hạn
 #   sh backup.sh drill    diễn tập: dump, khôi phục vào vietstrain_restore, so số dòng mọi bảng, rồi xoá nó
@@ -15,6 +15,10 @@
 #   VS_BUILDS_DIR        thư mục bản dựng cần nén (mặc định /srv/builds)
 #   VS_BACKUP_KEEP_DAYS  số ngày giữ bản (mặc định 14; số nguyên ≥ 1)
 #   VS_BACKUP_TODAY      ngày YYYYMMDD thay cho hôm nay; chỉ để test
+#
+# Một lần sao lưu là một cặp (Phase 64, A7, specs/SPEC-trien-khai.md): bản dump trước, bản nén thư mục bản dựng sau,
+# rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén. Bản dựng được ghi ra đĩa trước khi database
+# trỏ tới nó và chỉ bị xoá sau nhiều ngày, nên bản nén lấy sau bản dump có đủ những gì bản dump trỏ tới.
 #   VS_DRILL_DB          database mà diễn tập khôi phục vào rồi xoá (mặc định vietstrain_restore); test đặt tên riêng
 set -u
 
@@ -22,6 +26,10 @@ backup_dir=${VS_BACKUP_DIR:-/backups}
 builds_dir=${VS_BUILDS_DIR:-/srv/builds}
 here=$(dirname "$0")
 restore_db=${VS_DRILL_DB:-vietstrain_restore}
+
+# Tên của bản hằng ngày (`…-YYYYMMDD…`) và của bản `once` (`…-YYYYMMDD-HHMMSS…`).
+DUMP_NAMES='^vietstrain-[0-9]{8}(-[0-9]{6})?\.dump$'
+ARCHIVE_NAMES='^builds-[0-9]{8}(-[0-9]{6})?\.tar\.gz$'
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) backup: $*" >&2; }
 
@@ -64,8 +72,8 @@ cutoff_day() {
 
 prune() {
     cutoff=$(cutoff_day) || return 1
-    prune_kind "$backup_dir/db" vietstrain- '^vietstrain-[0-9]{8}\.dump$' "$cutoff"
-    prune_kind "$backup_dir/builds" builds- '^builds-[0-9]{8}\.tar\.gz$' "$cutoff"
+    prune_kind "$backup_dir/db" vietstrain- "$DUMP_NAMES" "$cutoff"
+    prune_kind "$backup_dir/builds" builds- "$ARCHIVE_NAMES" "$cutoff"
 }
 
 # Tệp tạm có tên ngẫu nhiên (mktemp), không dựa vào số tiến trình: trong mỗi container, service và một lần chạy tay
@@ -82,69 +90,69 @@ clean_stale_tmp() {
     return 0
 }
 
-# Ghi ra tệp tạm, kiểm đọc được, rồi mới đổi tên: không bao giờ có một bản dở mang tên của bản thật. Chỉ dọn bản
-# quá hạn của loại này sau khi bản của hôm nay đã thành.
-dump_today() {
-    dump="$backup_dir/db/vietstrain-$(today).dump"
-    mkdir -p "$backup_dir/db" || return 1
-    tmp=$(new_tmp "$dump") || return 1
-    if ! pg_dump -Fc -f "$tmp"; then
+# Bản publish hiện hành mà database đang ghi (`build.path`), mỗi dòng một đường dẫn; rỗng khi database không có bảng
+# `build` (database thử của test).
+current_publications() {
+    [ "$(psql -At -c "SELECT to_regclass('public.build') IS NOT NULL")" = t ] || return 0
+    psql -At -c "SELECT path FROM build WHERE is_current AND path IS NOT NULL ORDER BY path"
+}
+
+# Sao lưu một cặp mang nhãn `stamp` (ngày, hay ngày-giờ của `once`): ghi cả hai ra tệp tạm, kiểm từng tệp đọc được và
+# bản nén có đủ bản publish hiện hành, rồi mới đổi tên. Không bao giờ có một bản dở mang tên của bản thật, và một cặp
+# hỏng không thay cặp cũ. Xong thì dọn bản quá hạn.
+backup_pair() {
+    stamp=$1
+    dump="$backup_dir/db/vietstrain-$stamp.dump"
+    archive="$backup_dir/builds/builds-$stamp.tar.gz"
+    mkdir -p "$backup_dir/db" "$backup_dir/builds" || return 1
+    # Đọc trước khi dump: bản publish hiện hành lúc này vẫn còn trên đĩa khi nén (chúng chỉ bị xoá sau nhiều ngày).
+    expected=$(current_publications) || { log "không đọc được danh sách bản publish hiện hành"; return 1; }
+    dump_tmp=$(new_tmp "$dump") || return 1
+    archive_tmp=$(new_tmp "$archive") || { rm -f "$dump_tmp"; return 1; }
+    listing=$(mktemp) || { rm -f "$dump_tmp" "$archive_tmp"; return 1; }
+    status=1
+    if ! pg_dump -Fc -f "$dump_tmp"; then
         log "pg_dump hỏng"
-        rm -f "$tmp"
-        return 1
-    fi
-    if [ ! -s "$tmp" ] || ! pg_restore --list "$tmp" > /dev/null; then
+    elif [ ! -s "$dump_tmp" ] || ! pg_restore --list "$dump_tmp" > /dev/null; then
         log "bản dump không đọc được"
-        rm -f "$tmp"
-        return 1
-    fi
-    if ! mv -f "$tmp" "$dump"; then
-        rm -f "$tmp"
-        return 1
-    fi
-    log "đã sao lưu database: $(basename "$dump") ($(du -h "$dump" | cut -f1))"
-    cutoff=$(cutoff_day) || return 1
-    prune_kind "$backup_dir/db" vietstrain- '^vietstrain-[0-9]{8}\.dump$' "$cutoff"
-}
-
-archive_today() {
-    archive="$backup_dir/builds/builds-$(today).tar.gz"
-    mkdir -p "$backup_dir/builds" || return 1
-    tmp=$(new_tmp "$archive") || return 1
     # tar thoát mã 1 khi một tệp đổi trong lúc nén: coi là hỏng, thử lại ở vòng sau.
-    if ! tar -czf "$tmp" -C "$builds_dir" . || ! tar -tzf "$tmp" > /dev/null; then
+    elif ! tar -czf "$archive_tmp" -C "$builds_dir" . || ! tar -tzf "$archive_tmp" > "$listing"; then
         log "nén thư mục bản dựng hỏng"
-        rm -f "$tmp"
-        return 1
+    else
+        status=0
+        for path in $expected; do
+            if ! grep -qxF "./$path/" "$listing"; then
+                log "bản nén thiếu bản publish hiện hành $path"
+                status=1
+            fi
+        done
     fi
-    if ! mv -f "$tmp" "$archive"; then
-        rm -f "$tmp"
-        return 1
+    if [ $status -eq 0 ] && mv -f "$dump_tmp" "$dump" && mv -f "$archive_tmp" "$archive"; then
+        log "đã sao lưu: $(basename "$dump") ($(du -h "$dump" | cut -f1)), $(basename "$archive") ($(du -h "$archive" | cut -f1))"
+    else
+        status=1
     fi
-    log "đã sao lưu bản dựng: $(basename "$archive") ($(du -h "$archive" | cut -f1))"
-    cutoff=$(cutoff_day) || return 1
-    prune_kind "$backup_dir/builds" builds- '^builds-[0-9]{8}\.tar\.gz$' "$cutoff"
+    rm -f "$dump_tmp" "$archive_tmp" "$listing"
+    [ $status -eq 0 ] || return 1
+    prune
 }
 
-# Database và bản dựng được sao lưu độc lập: bước nén hỏng không kéo bản dump tốt theo, và ngược lại.
+# Sao lưu ngay, vào một cặp mang ngày giờ (UTC): không ghi đè cặp hằng ngày hay một cặp `once` trước đó.
 backup_once() {
     keep_days > /dev/null || return 1
     clean_stale_tmp
-    result=0
-    dump_today || result=1
-    archive_today || result=1
-    return $result
+    backup_pair "$(today)-$(date -u +%H%M%S)"
 }
 
-# Một vòng của service: chỉ làm phần của hôm nay (UTC) còn thiếu.
+# Một vòng của service: cặp của hôm nay (UTC) thiếu một nửa thì làm lại cả cặp, để hai nửa luôn cùng một lần.
 tick() {
     keep_days > /dev/null || return 1
     clean_stale_tmp
     day=$(today)
-    result=0
-    [ -e "$backup_dir/db/vietstrain-$day.dump" ] || dump_today || result=1
-    [ -e "$backup_dir/builds/builds-$day.tar.gz" ] || archive_today || result=1
-    return $result
+    if [ -e "$backup_dir/db/vietstrain-$day.dump" ] && [ -e "$backup_dir/builds/builds-$day.tar.gz" ]; then
+        return 0
+    fi
+    backup_pair "$day"
 }
 
 loop() {
@@ -175,8 +183,8 @@ fresh_kind() {  # thư mục, tiền tố, mẫu tên, ngày sớm nhất đư�
 report_status() {
     yesterday=$(date -u -d "$(today) -1 days" +%Y%m%d) || return 1
     result=0
-    fresh_kind "$backup_dir/db" vietstrain- '^vietstrain-[0-9]{8}\.dump$' "$yesterday" || result=1
-    fresh_kind "$backup_dir/builds" builds- '^builds-[0-9]{8}\.tar\.gz$' "$yesterday" || result=1
+    fresh_kind "$backup_dir/db" vietstrain- "$DUMP_NAMES" "$yesterday" || result=1
+    fresh_kind "$backup_dir/builds" builds- "$ARCHIVE_NAMES" "$yesterday" || result=1
     return $result
 }
 
@@ -272,7 +280,7 @@ drill() {
         status=0
     fi
     echo "bản dump của diễn tập: $(du -h "$work/drill.dump" 2> /dev/null | cut -f1)"
-    newest=$(ls -1 "$backup_dir/builds" 2> /dev/null | grep -E '^builds-[0-9]{8}\.tar\.gz$' | sort | tail -n 1)
+    newest=$(ls -1 "$backup_dir/builds" 2> /dev/null | grep -E "$ARCHIVE_NAMES" | sort | tail -n 1)
     if [ -n "$newest" ]; then
         if entries=$(tar -tzf "$backup_dir/builds/$newest" | wc -l); then
             echo "bản nén mới nhất $newest đọc được: $entries mục"

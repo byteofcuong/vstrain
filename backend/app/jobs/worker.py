@@ -25,6 +25,7 @@ from app.accounts import service as accounts
 from app.build.prune import prune_builds
 from app.jobs import presence, queue
 from app.jobs.cleanup import purge_work_dirs
+from app.jobs.hardening import forbid_inspection
 from app.jobs.schedule import BUILD_JOB, enqueue_due_builds, enqueue_due_ingests
 from app.jobs.steps import Handler, JobContext, JobStopped
 
@@ -329,6 +330,8 @@ def main(argv: list[str] | None = None) -> None:
     except ValueError as error:
         parser.error(str(error))
 
+    # Trước khi nhận job nào: công cụ mà job chạy cùng UID không được đọc môi trường của worker (Đ4, Phase 64).
+    forbid_inspection()
     general = builds_trees(kinds)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     stop = threading.Event()

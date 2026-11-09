@@ -1,0 +1,22 @@
+# HTTPS cho bản triển khai, khi không có reverse proxy có TLS đứng trước (docs/VAN-HANH.md). Chồng lên file prod:
+#
+#   docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.prod-https.yml --env-file deploy/.env up -d
+#
+# Thư mục VS_CERT_DIR phải có `vstrain.crt` (chuỗi chứng chỉ đầy đủ) và `vstrain.key`. Cổng 80 chỉ còn chuyển hướng
+# sang HTTPS. Khi tên miền đã ổn định, đặt VS_HSTS_MAX_AGE=31536000 (xem nginx-https.conf.template).
+
+services:
+  web:
+    environment:
+      VS_HTTPS_PORT: ${VS_HTTPS_PORT:-443}     # cổng HTTPS người dùng thấy, cho lệnh chuyển hướng
+      VS_HSTS_MAX_AGE: ${VS_HSTS_MAX_AGE:-0}
+    ports: !override
+      - "${VS_HTTP_BIND:-0.0.0.0:80}:80"
+      - "${VS_HTTPS_BIND:-0.0.0.0:443}:443"
+    # Image nginx tự ghi conf.d/default.conf từ template, nên file đó không được là một mount chỉ đọc.
+    volumes: !override
+      - ./nginx-https.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx:/etc/nginx/vstrain:ro
+      - ${VS_CERT_DIR:?đặt VS_CERT_DIR trong deploy/.env}:/etc/nginx/certs:ro
+      - ../frontend/dist:/usr/share/nginx/html:ro
+      - ${VS_HOST_DATA:?đặt VS_HOST_DATA trong deploy/.env}/builds:/srv/builds:ro

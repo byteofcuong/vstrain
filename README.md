@@ -126,11 +126,11 @@ Webapp khi đó ở <https://127.0.0.1:8443> (trình duyệt cảnh báo vì ch�
 
 ## Sao lưu và khôi phục
 
-Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vietstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: bản của hôm nay (giờ UTC) chưa có thì sao lưu, nên khởi động lại không tạo thêm bản. Database và bản dựng được sao lưu độc lập: một bước hỏng không kéo bước kia theo. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu dengue hiện có, một ngày là khoảng 52 MB (database) và dưới 1 MB (bản dựng), nên 14 ngày chiếm chừng 750 MB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
+Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vietstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: cặp của hôm nay (giờ UTC) chưa đủ thì sao lưu, nên khởi động lại không tạo thêm bản. Một lần sao lưu là một cặp (Phase 64): bản dump trước, bản nén sau, rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén; một nửa hỏng thì cả cặp không mang tên thật và được làm lại. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu dengue hiện có, một ngày là khoảng 52 MB (database) và dưới 1 MB (bản dựng), nên 14 ngày chiếm chừng 750 MB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
 
 ```bash
 B="docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain"
-$B/backup.sh once        # sao lưu ngay
+$B/backup.sh once        # sao lưu ngay, vào cặp mang giờ (…-YYYYMMDD-HHMMSS…); không ghi đè cặp của hôm nay
 $B/backup.sh drill       # diễn tập: dump, khôi phục vào vietstrain_restore, so số dòng mọi bảng, rồi xoá nó
 $B/restore.sh /backups/db/vietstrain-20261023.dump      # khôi phục vào database vietstrain_restore
 ```
@@ -147,7 +147,9 @@ $DC exec db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain_restore
 $DC up -d
 ```
 
-Các bản dựng: giải nén bản lưu ra một thư mục tạm, kiểm, rồi mới thay `data/builds`. Bản sao lưu nằm trên cùng máy với database; muốn chống mất máy thì chép `backups/` sang nơi khác.
+Các bản dựng: giải nén bản lưu ra một thư mục tạm, kiểm, rồi mới thay `data/builds`. Bản sao lưu nằm trên cùng máy với database; muốn chống mất máy thì chép `backups/` sang nơi khác (`docs/VAN-HANH.md`, mục "Sao lưu ra ngoài máy").
+
+Lên một server thật: `deploy/docker-compose.prod.yml` và hướng dẫn ở `docs/VAN-HANH.md` (cài lần đầu, HTTPS, nâng cấp, quay lại bản trước, sao lưu ra ngoài máy).
 
 ## Test
 

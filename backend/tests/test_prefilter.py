@@ -81,7 +81,9 @@ def test_a_crowded_month_does_not_crowd_out_another_month_of_the_same_country():
         return {"strain": name, "country": country, "date": date, "region": "Asia", "length": "29000"}
 
     crowded = [row(f"Laos/M{n}/2021", "Laos", "2021-01-05") for n in range(1, 6)]
-    pool = context_pool([*crowded, row("Laos/N1/2021", "Laos", "2021-02-05"), row("Fiji/A/2021", "Fiji", "2021-01-05")], with_pool(3))
+    pool = context_pool(
+        [*crowded, row("Laos/N1/2021", "Laos", "2021-02-05"), row("Fiji/A/2021", "Fiji", "2021-01-05")], with_pool(3)
+    )
 
     assert "Laos/N1/2021" in pool
     assert "Fiji/A/2021" in pool

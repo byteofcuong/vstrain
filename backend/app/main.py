@@ -33,13 +33,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(
-    title="VStrain API",
-    version="0.1.0",
-    docs_url="/api/docs",
-    openapi_url="/api/openapi.json",
-    lifespan=lifespan,
+# Tài liệu API chỉ khi `VS_API_DOCS` bật (mặc định); bản triển khai tắt nó (Phase 64, A8).
+_DOCS = (
+    {"docs_url": "/api/docs", "redoc_url": "/api/redoc", "openapi_url": "/api/openapi.json"}
+    if settings.api_docs
+    else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 )
+app = FastAPI(title="VStrain API", version="0.1.0", lifespan=lifespan, **_DOCS)
 install_error_handlers(app)
 app.include_router(auth_router)
 app.include_router(admin_router)

@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # fixture đứng yên trong lúc test (Phase 51); lệnh `schedule-hold` vẫn là cách tạm dừng khi vận hành.
     build_schedule: bool = True
     cookie_secure: bool = False  # cookie phiên chỉ đi qua HTTPS; bật khi triển khai sau HTTPS
+    # Tài liệu API (`/api/docs`, `/api/redoc`, `/api/openapi.json`). Bật cho máy phát triển; bản triển khai tắt
+    # (`deploy/docker-compose.prod.yml`, Phase 64).
+    api_docs: bool = True
     # Thư mục mà service `backup` ghi bản sao lưu (`db/`, `builds/`), mount chỉ đọc vào `api`: băng cảnh báo của admin
     # báo khi bản mới nhất cũ hơn hôm qua (Phase 56). Rỗng: không xét (stack không sao lưu, như stack e2e).
     backup_dir: str | None = None

@@ -115,7 +115,7 @@ dir=$(new_dir)
 mkdir -p "$dir/source/dengue/b000001"
 echo '{}' > "$dir/source/dengue/b000001/tree.json"
 touch_dumps "$dir" 20200101
-PGDATABASE=$scratch VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source VS_BACKUP_TODAY=20261023 sh "$backup" once
+PGDATABASE=$scratch VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source VS_BACKUP_TODAY=20261023 sh "$backup" tick
 expect "sao lưu thoát mã 0" [ $? -eq 0 ]
 expect "có bản dump của hôm nay" exists "$dir/db/vietstrain-20261023.dump"
 expect "có bản nén của hôm nay" exists "$dir/builds/builds-20261023.tar.gz"
@@ -161,6 +161,60 @@ check_counts 'job 5\nsample 3\n' 'job 5\nsample 3\n' 'job 5\nlạ 1\nsample 3\n'
 expect "đếm: bản khôi phục thừa một bảng thì hỏng" [ $? -ne 0 ]
 check_counts 'job 0\nsample 0\n' 'job 0\nsample 0\n' 'job 0\nsample 0\n'
 expect "đếm: database rỗng thì hỏng (diễn tập trên dữ liệu thật phải có dòng)" [ $? -ne 0 ]
+
+# --- Một lần sao lưu là một cặp (Phase 64, A7) ---
+
+pair_dir=$(new_dir)
+mkdir -p "$pair_dir/source/dengue/b000001/p-aaa"
+echo '{}' > "$pair_dir/source/dengue/b000001/p-aaa/tree.json"
+pair() {  # lệnh, ngày
+    PGDATABASE=$scratch VS_BACKUP_DIR=$pair_dir VS_BUILDS_DIR=$pair_dir/source VS_BACKUP_TODAY=$2 \
+        sh "$backup" "$1" >/dev/null 2>&1
+}
+
+# `once` không ghi đè cặp hằng ngày đã có: nó ghi một cặp mang giờ.
+echo tốt > "$pair_dir/db/vietstrain-20261023.dump"
+echo tốt > "$pair_dir/builds/builds-20261023.tar.gz"
+pair once 20261023
+expect "once thoát mã 0" [ $? -eq 0 ]
+expect "once không ghi đè bản dump hằng ngày" [ "$(cat "$pair_dir/db/vietstrain-20261023.dump")" = tốt ]
+expect "once không ghi đè bản nén hằng ngày" [ "$(cat "$pair_dir/builds/builds-20261023.tar.gz")" = tốt ]
+expect "once ghi một bản dump mang giờ" [ -n "$(ls "$pair_dir/db" | grep -E '^vietstrain-20261023-[0-9]{6}\.dump$')" ]
+expect "once ghi một bản nén mang giờ" [ -n "$(ls "$pair_dir/builds" | grep -E '^builds-20261023-[0-9]{6}\.tar\.gz$')" ]
+
+# Thiếu một nửa của cặp hôm nay: `tick` làm lại cả cặp, không ghép bản dump cũ với bản nén mới.
+echo cũ > "$pair_dir/db/vietstrain-20261024.dump"
+pair tick 20261024
+expect "tick thoát mã 0" [ $? -eq 0 ]
+expect "tick làm lại bản dump của cặp" pg_restore --list "$pair_dir/db/vietstrain-20261024.dump" >/dev/null
+expect "tick ghi bản nén của cặp" exists "$pair_dir/builds/builds-20261024.tar.gz"
+
+# Bản nén phải có mọi bản publish hiện hành mà database ghi; bản không còn hiện hành thì không cần.
+psql -q -d "$scratch" -v ON_ERROR_STOP=1 \
+    -c "CREATE TABLE build (path text, is_current boolean)" \
+    -c "INSERT INTO build VALUES ('dengue/b000001/p-aaa', true), ('dengue/b000000/p-old', false), (NULL, true)" \
+    || exit 1
+pair tick 20261025
+expect "cặp có đủ bản publish hiện hành thì qua" [ $? -eq 0 ]
+expect "cặp có đủ bản publish hiện hành mang tên thật" exists "$pair_dir/db/vietstrain-20261025.dump"
+psql -q -d "$scratch" -c "INSERT INTO build VALUES ('dengue/b000002/p-bbb', true)"
+pair tick 20261026
+expect "bản nén thiếu một bản publish hiện hành thì hỏng" [ $? -ne 0 ]
+expect "cặp hỏng không mang tên thật (dump)" missing "$pair_dir/db/vietstrain-20261026.dump"
+expect "cặp hỏng không mang tên thật (bản nén)" missing "$pair_dir/builds/builds-20261026.tar.gz"
+expect "cặp hỏng không để lại tệp tạm" [ -z "$(find "$pair_dir" -name '*.tmp')" ]
+psql -q -d "$scratch" -c "DROP TABLE build"
+
+# Healthcheck và việc dọn bản quá hạn nhận cả cặp của `once`.
+status_dir=$(new_dir)
+: > "$status_dir/db/vietstrain-20261023-101010.dump"
+: > "$status_dir/builds/builds-20261023-101010.tar.gz"
+VS_BACKUP_DIR=$status_dir VS_BACKUP_TODAY=20261023 sh "$backup" status >/dev/null
+expect "healthcheck nhận cặp của once" [ $? -eq 0 ]
+: > "$status_dir/db/vietstrain-20200101-101010.dump"
+VS_BACKUP_DIR=$status_dir VS_BACKUP_TODAY=20261023 VS_BACKUP_KEEP_DAYS=14 sh "$backup" prune
+expect "dọn bản quá hạn nhận bản của once" missing "$status_dir/db/vietstrain-20200101-101010.dump"
+rm -rf "$status_dir" "$pair_dir"
 
 # Diễn tập khôi phục vào database riêng của test, không đụng vietstrain_restore (có thể đang giữ một bản cứu hộ).
 PGDATABASE=$scratch VS_DRILL_DB=${scratch}_drill_restore VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source \
@@ -244,17 +298,19 @@ PATH="$dir/fake:$PATH" PGDATABASE=$scratch VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir
 expect "bản dump không đọc được thì sao lưu hỏng" [ $? -ne 0 ]
 expect "bản dump không đọc được không thành bản của hôm nay" missing "$dir/db/vietstrain-20261023.dump"
 expect "bản dump không đọc được thì không dọn bản cũ" exists "$dir/db/vietstrain-20200101.dump"
-expect "dump hỏng vẫn nén thư mục bản dựng" exists "$dir/builds/builds-20261023.tar.gz"
+# Một lần sao lưu là một cặp (Phase 64): dump hỏng thì bản nén của lần đó cũng không mang tên thật.
+expect "dump hỏng thì không có bản nén nào của lần đó" [ -z "$(ls "$dir/builds" | grep '^builds-20261023')" ]
 rm -rf "$dir"
 dir=$(new_dir)
 touch_dumps "$dir" 20200101 20200102
 
 PGDATABASE=$scratch VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/khong-co VS_BACKUP_TODAY=20261023 sh "$backup" once 2>/dev/null
 expect "thư mục bản dựng không có thì sao lưu hỏng" [ $? -ne 0 ]
-# Database là phần không thay được: bước nén hỏng không được kéo bản dump tốt theo.
-expect "bước nén hỏng vẫn giữ bản dump của hôm nay" exists "$dir/db/vietstrain-20261023.dump"
-expect "bước nén hỏng không để lại bản nén của hôm nay" missing "$dir/builds/builds-20261023.tar.gz"
-expect "bước nén hỏng vẫn dọn bản dump quá hạn" missing "$dir/db/vietstrain-20200101.dump"
+# Một lần sao lưu là một cặp (Phase 64): bước nén hỏng thì bản dump của lần đó cũng không mang tên thật, để không
+# bao giờ có bản dump mà không có bản nén khớp với nó. Lần sau làm lại cả cặp.
+expect "bước nén hỏng thì không có bản dump nào của lần đó" [ -z "$(ls "$dir/db" | grep '^vietstrain-20261023')" ]
+expect "bước nén hỏng không để lại bản nén của lần đó" [ -z "$(ls "$dir/builds" | grep '^builds-20261023')" ]
+expect "bước nén hỏng thì không dọn bản dump cũ" exists "$dir/db/vietstrain-20200101.dump"
 expect "bước nén hỏng không dọn bản nén cũ" exists "$dir/builds/builds-20200101.tar.gz"
 rm -rf "$dir"
 
@@ -275,14 +331,15 @@ mkdir -p "$dir/source" "$dir/fake"
 printf '#!/bin/sh\nfor a in "$@"; do [ -n "${next:-}" ] && echo "$a" >> "%s/temp-names"; next=; [ "$a" = -f ] && next=1; done\nexec /usr/bin/pg_dump "$@"\n' "$dir" > "$dir/fake/pg_dump"
 printf '#!/bin/sh\n[ "$1" = -czf ] && echo "$2" >> "%s/temp-names"\nexec /bin/tar "$@"\n' "$dir" > "$dir/fake/tar"
 chmod +x "$dir/fake/"*
-for _ in 1 2; do
+for run in 1 2; do
     PATH="$dir/fake:$PATH" PGDATABASE=$scratch VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source VS_BACKUP_TODAY=20261023 \
         sh "$backup" once 2>/dev/null
+    [ "$run" = 1 ] && sleep 1  # `once` đặt tên theo giây
 done
 expect "tệp tạm của bản dump có phần ngẫu nhiên" \
-    [ "$(grep -cE '/vietstrain-20261023\.dump\.[A-Za-z0-9]{8}\.tmp$' "$dir/temp-names")" -eq 2 ]
+    [ "$(grep -cE '/vietstrain-20261023(-[0-9]{6})?\.dump\.[A-Za-z0-9]{8}\.tmp$' "$dir/temp-names")" -eq 2 ]
 expect "tệp tạm của bản nén có phần ngẫu nhiên" \
-    [ "$(grep -cE '/builds-20261023\.tar\.gz\.[A-Za-z0-9]{8}\.tmp$' "$dir/temp-names")" -eq 2 ]
+    [ "$(grep -cE '/builds-20261023(-[0-9]{6})?\.tar\.gz\.[A-Za-z0-9]{8}\.tmp$' "$dir/temp-names")" -eq 2 ]
 expect "hai lần chạy dùng bốn tệp tạm khác nhau" [ "$(sort -u "$dir/temp-names" | wc -l)" -eq 4 ]
 : > "$dir/db/ghi-chu.tmp"
 touch -d '2 days ago' "$dir/db/ghi-chu.tmp"
@@ -290,7 +347,7 @@ PGDATABASE=$scratch VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source VS_BACKUP_TODAY
 expect "dọn tệp tạm không đụng tệp .tmp không phải của nó" exists "$dir/db/ghi-chu.tmp"
 rm -rf "$dir"
 
-# Một vòng của service: chỉ làm phần của hôm nay còn thiếu.
+# Một vòng của service: đủ cặp của hôm nay thì không làm gì; thiếu một nửa thì làm lại cả cặp (Phase 64).
 dir=$(new_dir)
 mkdir -p "$dir/source" "$dir/fake"
 printf '#!/bin/sh\necho called >> "%s/pg_dump-calls"\nexec /usr/bin/pg_dump "$@"\n' "$dir" > "$dir/fake/pg_dump"
@@ -303,11 +360,11 @@ expect "vòng lặp: đủ hai tệp của hôm nay thì không nén lại" [ ! 
 rm -f "$dir/db/vietstrain-20261023.dump"
 tick
 expect "vòng lặp: thiếu bản dump thì dump" [ -s "$dir/db/vietstrain-20261023.dump" ]
-expect "vòng lặp: thiếu bản dump thì không nén lại" [ ! -s "$dir/builds/builds-20261023.tar.gz" ]
+expect "vòng lặp: thiếu bản dump thì nén lại cùng lần đó" [ -s "$dir/builds/builds-20261023.tar.gz" ]
 rm -f "$dir/builds/builds-20261023.tar.gz" "$dir/pg_dump-calls"
 tick
 expect "vòng lặp: thiếu bản nén thì nén" [ -s "$dir/builds/builds-20261023.tar.gz" ]
-expect "vòng lặp: thiếu bản nén thì không dump lại" missing "$dir/pg_dump-calls"
+expect "vòng lặp: thiếu bản nén thì dump lại cùng lần đó" exists "$dir/pg_dump-calls"
 rm -rf "$dir"
 
 # Trạng thái cho healthcheck của service: có bản dump của hôm nay hoặc hôm qua.
