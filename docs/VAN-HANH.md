@@ -192,4 +192,4 @@ docker run --rm -v "$PWD/backend:/src:ro" python:3.12-slim \
 
   Tách hẳn UID cần `sudo` hay root trong container, và khi đó worker không còn dừng được công cụ khi huỷ job hay quá giờ (`specs/SPEC-trien-khai.md`).
 - **Một server, một bản.** Không có bản dự phòng nóng; mất server thì phải dựng lại từ bản sao lưu đã chép ra ngoài.
-- **CI không chạy e2e hay dựng cây.** Hai việc đó cần stack Docker đầy đủ; chạy chúng trên máy trước khi nâng cấp (README, mục "Test").
+- **CI không chạy e2e, dựng cây, hay bộ test trong image worker** (Python 3.11 cùng Augur, Nextclade, IQ-TREE). Ba việc đó cần stack Docker đầy đủ và image `nextstrain/base` nặng vài GB; chạy chúng trên máy trước khi nâng cấp (README, mục "Test"). CI chạy pytest trên Python 3.12, như image API.

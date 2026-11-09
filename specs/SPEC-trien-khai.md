@@ -76,3 +76,51 @@ Quyết định của người dùng (2026-11-21):
 | D8 | CI chạy xanh trên GitHub ở commit của phase | `gh run watch` |
 | D9 | Kết quả `npm audit` và `pip-audit` ghi vào `docs/VAN-HANH.md`; lỗ hổng thật (nếu có) được báo người dùng trước khi nâng | chạy thật |
 | D10 | Mọi bộ test qua; mutation đủ; reviewer hai pha | pytest, vitest, e2e, `test-backup.sh` |
+
+## Kết quả (2026-11-21)
+
+| ID | Kết quả |
+|---|---|
+| D1 | đạt: `deploy/check_prod_compose.py` (máy và CI). Thiếu `VS_DB_PASSWORD`, `VS_HOST_DATA` hay `VS_HOST_BACKUPS` thì Compose từ chối; mọi service dài hạn `unless-stopped`; không mount `backend/`; `vendor/` chỉ đọc; chỉ `web` mở cổng; overlay HTTPS ghép được |
+| D2 | đạt: `deploy/check_prod_image.py`. Lần đầu báo `tests`, `e2e`, `.ruff_cache` trong image (review pha 2, phát hiện 1); thêm `backend/.dockerignore` thì đạt. Image `prod` không có `pytest`, `ruff`, chạy bằng UID 999; image `dev` có đủ |
+| D3 | đạt: stack prod chạy thật, project `vstrain-prodthu`, cổng 18180. `/api/health/live` 200; `/api/docs`, `/api/openapi.json`, `/api/redoc` 404; trang chủ và trang cây 200; cookie `vs_session`, `vs_device` có `Secure`. Xong thì `down -v`, không đụng project `vietstrain` |
+| D4 | đạt: `test_hardening.py` (hai cấu hình, mỗi cấu hình một tiến trình mới) |
+| D5 | đạt: `test_hardening.py`. Tiến trình đã gọi `forbid_inspection` không đọc được `environ` và `mem`, tiến trình đối chứng thì đọc được; worker gọi nó trước khi nhận job. Trên stack prod thử: `cat /proc/1/environ` trong worker bị từ chối, trong API (đối chứng) thì đọc được |
+| D6 | đạt: `test-backup.sh` 143 kiểm tra, 0 hỏng. Các test mới chạy trên script cũ: 141 kiểm tra, 12 hỏng. 8 test cũ ghi thiết kế "dump và bản nén độc lập" được viết lại theo thiết kế cặp; ý kiểm của chúng giữ nguyên (bản dở không mang tên thật, không dọn bản cũ khi hỏng, tệp tạm ngẫu nhiên) |
+| D7 | đạt: chạy thử trên stack prod các lệnh `backup.sh once`, `status`, `drill`, `enqueue`, truy vấn hàng đợi, và cả quy trình quay lại (số tài khoản 0 → 1 sau "nâng cấp" → 0 sau khi khôi phục và đổi tên database). Kịch bản: `do-dac/scripts/p64-trien-khai/thu_prod.sh` |
+| D8 | đạt: CI lượt hai (`gh run` 44961119473) xanh cả bốn job: backend (pytest 1.711 qua, 25 bỏ qua, với PostgreSQL 16), frontend (vitest, typecheck, lint), backup (`test-backup.sh` 143 kiểm tra, 0 hỏng), deploy (cấu hình và image prod đạt) |
+| D9 | đạt: `docs/VAN-HANH.md`, mục 8. Thư viện chạy: 0 lỗ hổng. Công cụ phát triển: `minimatch` (qua eslint), `pytest` 8.4.2. Chưa nâng phiên bản nào |
+| D10 | đạt: xem "Kiểm chứng" |
+
+Kiểm chứng:
+- pytest api 1.711 qua, 24 bỏ qua; worker 1.735 qua; ruff sạch.
+- vitest 831 qua; typecheck, lint sạch.
+- `npm run e2e` 158 qua, 1 bỏ qua; `npm run e2e:web` 167 qua, 1 bỏ qua (image dev build lại từ Dockerfile mới).
+- Mutation 15/15 bị bắt (`do-dac/scripts/mutation/mutants_p64.py`, `mutants_p64_list.py`).
+- CI lượt đầu: backend (pytest với PostgreSQL 16) và kiểm cấu hình qua; frontend hỏng ở `name.test.ts`, vì URL database của compose prod mang tên database cũ `vietstrain` mà test chưa cho phép ở dạng mật khẩu lấy từ biến. Đã sửa.
+
+Review hai pha:
+- **Pha 1** chỉ nhận yêu cầu và viết 23 mục kiểm.
+- **Pha 2** nhận patch và bằng chứng, kết luận: chấp nhận, không có phát hiện mức cao.
+
+| # | Mức | Phát hiện | Xử lý |
+|---|---|---|---|
+| 1 | trung bình | Không có `.dockerignore`: image prod mang theo test, cache, và mọi tệp lạc vào `backend/` | Sửa, có kiểm hỏng trước (`check_prod_image.py`), mutant H14 |
+| 2 | thấp | `psql` hỏng khi đọc bản publish hiện hành bị coi là danh sách rỗng: kiểm cặp qua mà không kiểm gì | Sửa, có test hỏng trước (`test-backup.sh`), mutant H15 |
+| 3 | thấp | CI không chạy `test-backup.sh`, và không chạy test của worker (Python 3.11) | Thêm job `backup` vào CI. Test của worker cần image `nextstrain/base` (vài GB), nên vẫn chạy trên máy; ghi là hạn chế |
+| 4 | thấp | Mật khẩu có `@`, `/`, `:` làm hỏng URL database | Giữ chú thích "chỉ chữ và số" ở `.env.example` và `VAN-HANH.md`, mục 2 |
+| 5 | thấp | Việc dọn bản quá hạn giữ bản dump mới nhất và bản nén mới nhất riêng rẽ | Không đổi: trong trường hợp thường, hai bản mới nhất là cùng một cặp |
+| 6 | thấp | Action của CI ghim theo tag, không theo SHA | Chấp nhận |
+
+Bản ghi đầy đủ: `do-dac/results/bang-chung/review-p64-pha{1,2}.txt`.
+
+## Điều cần biết
+
+- `docker compose -f deploy/docker-compose.yml` (máy phát triển) không đổi một dòng nào. Đích `dev` là stage cuối của hai Dockerfile, nên `build` không ghi `target` vẫn ra image có thư viện test.
+- `backend/.dockerignore` loại `tests/`, `e2e/` khỏi image. Máy phát triển và stack e2e mount cả `backend/`, nên vẫn có đủ.
+- `backup.sh once` nay ghi `vietstrain-YYYYMMDD-HHMMSS.dump` và `builds-YYYYMMDD-HHMMSS.tar.gz`. Script hay tài liệu nào tìm `vietstrain-YYYYMMDD.dump` sau khi chạy `once` phải tìm cả dạng có giờ.
+- Một lần sao lưu là một cặp, nên bước nén hỏng thì bản dump của lần đó cũng không giữ lại. Lần sau (tối đa một giờ) làm lại cả cặp.
+- Ở bản prod, `backup` chờ `init`. Lần chạy thử đầu cho thấy cặp đầu tiên của một bản cài mới là database rỗng (4 KB) mà `tick` không làm lại tới hôm sau.
+- `run --rm backup` ở bản prod kéo theo `prepare` và `init`; runbook dùng `--no-deps`.
+- `MSYS_NO_PATHCONV=1` đặt bằng `export` trong Git Bash cũng làm `curl -o /dev/null` hỏng (`curl.exe` nhận nguyên đường dẫn). Chỉ đặt nó cho lệnh docker.
+- `name.test.ts` quét repo tìm tên cũ `vietstrain`. File cấu hình mới mang tên database phải khớp một mẫu trong `KEPT`.
