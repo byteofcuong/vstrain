@@ -91,9 +91,11 @@ clean_stale_tmp() {
 }
 
 # Bản publish hiện hành mà database đang ghi (`build.path`), mỗi dòng một đường dẫn; rỗng khi database không có bảng
-# `build` (database thử của test).
+# `build` (database thử của test). psql hỏng là hỏng, không phải danh sách rỗng: không thì bước kiểm cặp qua mà không
+# kiểm gì (review P64 pha 2).
 current_publications() {
-    [ "$(psql -At -c "SELECT to_regclass('public.build') IS NOT NULL")" = t ] || return 0
+    has_build=$(psql -At -c "SELECT to_regclass('public.build') IS NOT NULL") || return 1
+    [ "$has_build" = t ] || return 0
     psql -At -c "SELECT path FROM build WHERE is_current AND path IS NOT NULL ORDER BY path"
 }
 

@@ -1,0 +1,12 @@
+# Không đưa vào image (Phase 64, specs/SPEC-trien-khai.md): image `prod` chỉ mang mã để chạy. Test, fixture của test
+# đầu-cuối và cache không cần ở đó; bí mật hay bản dump lạc vào backend/ không được theo image đi ra ngoài. Máy phát
+# triển và stack e2e mount cả thư mục backend/ lúc chạy, nên vẫn có đủ test và fixture.
+tests/
+e2e/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.env
+.env.*
+**/*.dump

@@ -40,8 +40,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -59,8 +59,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
@@ -70,10 +70,39 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
 
-  deploy:
+  # Sao lưu và khôi phục (deploy/backup/test-backup.sh), trong image postgres:16 như service `backup`, trên database
+  # dùng một lần của CI.
+  backup:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    container: postgres:16
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vietstrain
+          POSTGRES_PASSWORD: vietstrain   # database dùng một lần của CI
+          POSTGRES_DB: vietstrain
+        options: >-
+          --health-cmd "pg_isready -U vietstrain -d vietstrain"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PGHOST: db
+      PGUSER: vietstrain
+      PGPASSWORD: vietstrain
+      PGDATABASE: vietstrain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - run: sh deploy/backup/test-backup.sh
+
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
       # Cấu hình bản triển khai: mật khẩu bắt buộc, restart, không mount mã, không mở cổng database, tắt /api/docs.
       - run: python3 deploy/check_prod_compose.py
+      # Image prod của API: không thư viện test, không test, không cache, chạy bằng user 999.
+      - run: python3 deploy/check_prod_image.py

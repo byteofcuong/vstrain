@@ -39,6 +39,8 @@ const DOCS = glob(
 // Compose (tên volume), database của test.
 const KEPT = [
   new RegExp(`${OLD}:${OLD}@db(?::5432)?/${OLD}`, "g"),
+  // Bản triển khai: cùng user và database, mật khẩu lấy từ deploy/.env (Phase 64).
+  new RegExp(`${OLD}:\\$\\{VS_DB_PASSWORD[^}]*\\}@db:5432/${OLD}`, "g"),
   new RegExp(`(?:POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_DB|PGUSER|PGPASSWORD|PGDATABASE): ${OLD}\\b`, "g"),
   new RegExp(`-[Ud] ${OLD}\\b`, "g"),
   new RegExp(`"-[Ud]", "${OLD}"`, "g"),

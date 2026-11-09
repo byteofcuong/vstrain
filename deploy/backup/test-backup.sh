@@ -203,6 +203,15 @@ expect "bản nén thiếu một bản publish hiện hành thì hỏng" [ $? -n
 expect "cặp hỏng không mang tên thật (dump)" missing "$pair_dir/db/vietstrain-20261026.dump"
 expect "cặp hỏng không mang tên thật (bản nén)" missing "$pair_dir/builds/builds-20261026.tar.gz"
 expect "cặp hỏng không để lại tệp tạm" [ -z "$(find "$pair_dir" -name '*.tmp')" ]
+# psql không trả lời được (khác với database không có bảng `build`): không biết bản publish nào phải có, nên cặp hỏng
+# thay vì qua bước kiểm mà không kiểm gì (review P64 pha 2, phát hiện 2).
+mkdir -p "$pair_dir/broken"
+printf '#!/bin/sh\necho "psql: could not connect" >&2\nexit 2\n' > "$pair_dir/broken/psql"
+chmod +x "$pair_dir/broken/psql"
+PATH="$pair_dir/broken:$PATH" PGDATABASE=$scratch VS_BACKUP_DIR=$pair_dir VS_BUILDS_DIR=$pair_dir/source \
+    VS_BACKUP_TODAY=20261027 sh "$backup" tick >/dev/null 2>&1
+expect "psql hỏng thì cặp hỏng" [ $? -ne 0 ]
+expect "psql hỏng thì không có bản dump mang tên thật" missing "$pair_dir/db/vietstrain-20261027.dump"
 psql -q -d "$scratch" -c "DROP TABLE build"
 
 # Healthcheck và việc dọn bản quá hạn nhận cả cặp của `once`.
