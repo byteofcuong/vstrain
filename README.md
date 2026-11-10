@@ -223,7 +223,7 @@ backups/            bản sao lưu; không nằm trong git
 
 - Chạy trên một máy bằng Docker Compose; chưa triển khai lên server, chưa đo dưới tải. HTTPS mới được thử với chứng chỉ tự ký.
 - Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản mới làm cho DENV1; cây sởi và SARS-CoV-2 mới qua `augur validate`.
-- Mẫu nộp mặc định chưa công bố: chỉ người nộp và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Chưa có phân quyền theo phòng xét nghiệm. Chỉ dengue nhận mẫu nộp.
+- Mẫu nộp mặc định chưa công bố: chỉ thành viên của phòng xét nghiệm đã nộp nó và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Quyền theo phòng là bản tối thiểu: một tài khoản thuộc đúng một phòng, không có vai trò riêng trong phòng, không xoá phòng ([`specs/SPEC-quyen-lab.md`](specs/SPEC-quyen-lab.md)). Chỉ dengue nhận mẫu nộp.
 - Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh.
 - Chưa có đường lây trên bản đồ như Auspice: workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam. Chưa có bố cục unrooted và scatter. Kéo thả file chỉ nhận CSV và TSV, không nhận Excel hay node-data JSON như Auspice (danh sách đủ ở `specs/SPEC-parity.md`).
 - Không có lịch sử bản dựng: viewer chỉ mở bản publish hiện hành của mỗi dataset, không mở được cây của một ngày trước như đường dẫn `<dataset>@YYYY-MM-DD` của nextstrain.org. Giữ mọi bản tốn dung lượng, và mẫu đã ẩn hay bị rút vẫn còn trong các bản cũ.
@@ -231,7 +231,7 @@ backups/            bản sao lưu; không nằm trong git
 - Không có tự đăng ký và không có "quên mật khẩu" qua email (hệ thống không gửi thư): tài khoản do admin tạo, người quên mật khẩu nhờ admin đặt lại. Mật khẩu admin đặt không bị ép đổi ở lần đăng nhập đầu.
 - Mỗi lần nộp tới 20 chuỗi; chuỗi của mẫu đã nộp không sửa được (chuỗi khác là mẫu khác).
 - Vùng của 34 đơn vị hành chính mới chưa có nguồn chính thức nên chưa được gán; mã đơn vị là mã nội bộ.
-- Cách chọn mẫu bối cảnh thế giới cho mỗi cây là một quy tắc đơn giản (luân phiên theo nước và năm), chưa theo độ gần di truyền.
+- Mẫu bối cảnh thế giới của cây dengue và cây sởi được chọn bằng một quy tắc đơn giản (luân phiên theo nước và năm), chưa theo độ gần di truyền. Chỉ cây SARS-CoV-2 chọn bối cảnh theo độ gần di truyền với mẫu Việt Nam (`priorities: proximity` của workflow ncov; [`specs/SPEC-covid-proximity.md`](specs/SPEC-covid-proximity.md)).
 
 ## Dữ liệu và công cụ của bên khác
 
