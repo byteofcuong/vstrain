@@ -410,7 +410,7 @@ class Submission(Base):
 
     sample_id: Mapped[int] = mapped_column(ForeignKey("sample.id", ondelete="CASCADE"), primary_key=True)
     # Không xoá được tài khoản đã nộp mẫu: admin khoá tài khoản chứ không xoá, để mẫu luôn có người chịu trách nhiệm.
-    # Chỉ để biết ai đã nộp; quyền tính theo `lab_id` (`app/submissions/ownership.py`).
+    # Chỉ để biết ai đã nộp; quyền tính theo `lab_id` (`app/ownership.py`).
     submitter_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
     # Phòng sở hữu mẫu, ghi lúc nộp (Phase 58).
     lab_id: Mapped[int] = mapped_column(ForeignKey("lab.id", ondelete="RESTRICT"), index=True)
