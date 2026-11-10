@@ -1,6 +1,6 @@
 # Kết quả đo
 
-Tài liệu này trả lời một câu hỏi: năm vấn đề đã đo được ở Nextstrain có được xử lý trong ứng dụng này không. Mỗi tiêu chí dưới đây được đặt ngưỡng **trước khi viết mã** (mục Success Criteria của [`SPEC.md`](../SPEC.md)); ngưỡng không được sửa sau khi đo.
+Tài liệu này trả lời một câu hỏi: năm vấn đề đã đo được ở Nextstrain có được xử lý trong ứng dụng này không. Mỗi tiêu chí dưới đây được đặt ngưỡng **trước khi viết mã** (mục Success Criteria của [`SPEC.md`](../SPEC.md)); không ngưỡng nào được nới sau khi đo. Bộ tiêu chí thì có đổi: tiêu chí 2 bị bỏ ở Phase 24 (ADR-011), 3d và 3e được thêm ở Phase 42. Cách đọc lại các kết quả sau review 2026-11-17 ở mục "Đọc lại sau review".
 
 ## Điều kiện đo
 
@@ -14,7 +14,7 @@ Tài liệu này trả lời một câu hỏi: năm vấn đề đã đo đượ
 
 | # | Tiêu chí | Ngưỡng | Baseline (Nextstrain) | Kết quả trên ứng dụng | Đạt |
 |---|---|---|---|---|---|
-| 1 | Nộp một genome hợp lệ vào cây ≤ 5.000 tip, tip tạm hiện công khai | ≤ 30 giây | Dựng lại cả cây: 2.020 giây | 2,4 giây ở cây 4.949 tip; 1,1 giây ở cây 1.964 tip | có |
+| 1 | Nộp một genome hợp lệ vào cây ≤ 5.000 tip, tip tạm hiện trên cây (từ Phase 38 chỉ người nộp và admin thấy, tới khi mẫu được công bố) | ≤ 30 giây | Dựng lại cả cây: 2.020 giây | 2,4 giây ở cây 4.949 tip; 1,1 giây ở cây 1.964 tip | có |
 | 1b | Mẫu gắn tạm có hàng xóm gần nhất trùng với cây dựng lại | ≥ 85% | Prototype: 88–91% | 95 trong 100 mẫu | có |
 | 2 | Build không chạy lại bước gióng hàng; thời gian từng bước được ghi; N = 2.000 không chậm hơn baseline | ≤ 771 giây | 771 giây, trong đó gióng 72 giây | 755, 770, 770 giây trên cùng tập mẫu; mỗi bước có thời gian và log trong database | có, sát ngưỡng |
 | 3 | Cây 35 nghìn tip: thời gian tới khung hình đầu | ≤ 1 giây | Auspice 4,44 giây | 0,47 giây (trung vị 5 lần, qua nginx) | có |
@@ -31,7 +31,7 @@ Hai tiêu chí của các mốc sau, đo thêm vì chúng trả lời cùng năm
 | Tiêu chí | Baseline | Kết quả |
 |---|---|---|
 | Sửa một cách viết địa danh chưa khớp, tới lúc người xem thấy tỉnh mới trên cây | Sửa file TSV trong repo rồi chạy lại cả workflow (771 giây ở 2.000 chuỗi) | 0,64 giây; không job dựng cây nào được xếp, `tree.json` giữ nguyên hash |
-| Mẫu nộp thành tip chính thức mà không ai gõ lệnh | Lịch nằm ngoài ứng dụng (GitHub Actions), chạy lại dù dữ liệu có đổi hay không | Worker tự xét mỗi phút, chỉ dựng khi tập mẫu đổi; một lần xét tốn 19–64 ms mỗi bộ dữ liệu |
+| Mẫu nộp thành tip chính thức mà không ai gõ lệnh | Lịch nằm ngoài ứng dụng (GitHub Actions): nạp hằng ngày, `check-new-data` bỏ dựng cây khi sha256 của cả tập dữ liệu không đổi; không có đường cho mẫu chưa lên GenBank | Worker tự xét mỗi phút, chỉ dựng khi tập mẫu đổi; một lần xét tốn 19–64 ms mỗi bộ dữ liệu |
 
 ## Đo lại sau khi đưa dựng cây về workflow của Nextstrain (2026-10-26)
 
@@ -196,6 +196,99 @@ nó vào cây. Tập mẫu gần nhất trong cây chính thức trùng hẳn v�
 
 - Số liệu: `thoi_gian_nop_r1_genome.json`, `thoi_gian_nop_r1_gen_e.json`, `gan_tam_r1_denv1.json`,
   `gan_tam_r1_denv1_e.json`, `tip_gen_e_r1.json`.
+
+## Đọc lại sau review (2026-11-17, sửa ở Phase 65)
+
+Ngày 2026-11-17 tám reviewer đọc lại toàn bộ ứng dụng và đối chiếu từng phần với mã của Nextstrain. Số đo ở các mục
+trên giữ nguyên; mục này nói chúng chứng minh được gì, sửa các so sánh không công bằng, và thêm hai phép đo baseline
+mà review yêu cầu. Câu "năm vấn đề đều được xử lý" ở các bản trước không còn đúng với mã cuối.
+
+**Năm vấn đề, sau cùng:**
+
+| Vấn đề | Trạng thái | Vì sao |
+|---|---|---|
+| 1. Mẫu mới phải chờ dựng lại cả cây | Né bằng tip tạm | Dựng cây vẫn mất 6–22 phút (mục "Dựng lại 12 cây"). Mẫu mới có vị trí ước lượng sau 2–3 giây, rồi vào cây chính thức ở lần dựng sau (Phase 52) |
+| 2. Mỗi lần dựng cây gióng hàng lại | Bỏ | Từ Phase 24 cây dựng bằng chính workflow của Nextstrain (ADR-011), nên gióng lại mỗi lần; đổi lấy kết quả khoa học như Nextstrain (K9) |
+| 3. Viewer chậm ở cây lớn | Giải | Ở cây 35 nghìn tip như tiêu chí 3; ở cây thật DENV1 cũng nhanh hơn rõ (bảng dưới) |
+| 4. Địa danh Việt Nam | Giải phần mô hình | Cấp miền, vùng, tỉnh và hiệu lực theo thời gian là thật; con số "2% lên 18%" thì phần lớn làm được bằng vài luật của Augur (dưới) |
+| 5. Tên mẫu và tham số | Giải trong bối cảnh web | Mã nội bộ là cùng mẫu thiết kế mà workflow dengue đã dùng (`strain_id_field: "accession"`); điểm mới là không tham số nào của người dùng tới được dòng lệnh |
+
+**Tiêu chí 1: baseline đúng là Nextclade.** Baseline ở bảng tổng hợp là dựng lại cả cây (2.020 giây ở 5.000 mẫu). Người
+dùng Nextstrain muốn biết một genome mới rơi vào đâu thì không dựng lại cây: họ chạy `nextclade run --input-tree`, hoặc
+mở Nextclade Web với tham số `input-tree` (`nextclade-web/src/io/loadInputs.ts`, dòng 9). Đo lệnh đó trên cùng cây DENV1
+hiện hành (build 270, 1.733 tip), cùng reference và tham số mà tip tạm dùng, 8 luồng, mỗi lần một genome:
+
+| Đường | Trung vị | 5 lần |
+|---|---|---|
+| `nextclade run --input-tree`, chạy tay trong container worker | 0,36 giây | 0,33 – 0,37 |
+| Nộp qua VStrain tới khi tip tạm hiện (R1, cây 1.727 tip) | 2,53 giây | 1,76 – 4,22 (10 lần) |
+
+Đặt mẫu thì VStrain chậm hơn lệnh tay khoảng 2 giây (hàng đợi job, ghi database, trình duyệt đọc lại), vì nó chạy đúng
+lệnh đó. Phần VStrain thêm là vòng đời của mẫu: lưu, riêng tư theo mẫu, gắn lại sau mỗi lần dựng, tự vào cây chính
+thức, báo lý do khi không vào. Script `do-dac/scripts/p65-don-dep/do_nextclade_cli.py`; số liệu `nextclade_cli_p65.json`.
+
+**Tiêu chí 3: cây cỡ thật.** Tiêu chí 3 chỉ đo ở cây tổng hợp 35 nghìn tip, trong khi cây thật lớn nhất có 2.932 tip.
+Số đo Auspice ở các cỡ nhỏ hơn (giai đoạn đầu, cây tổng hợp):
+
+| Tip | 1 nghìn | 5 nghìn | 10 nghìn | 35 nghìn |
+|---|---|---|---|---|
+| Auspice: tới khi cây hiện | 0,37 giây | 0,85 giây | 1,32 giây | 4,44 giây |
+| Auspice: lọc theo ngày, long task dài nhất | 78 ms | 242 ms | 513 ms | 1.677 ms |
+| Auspice: đổi màu, long task dài nhất | 114 ms | 364 ms | 682 ms | 2.491 ms |
+
+Đo thêm trên cây DENV1 thật (build 270, 1.733 tip), Auspice 3.0.0 (`auspice view` trong image worker) và VStrain qua
+nginx, cùng máy, cùng buổi, 5 lần (trung vị, bỏ lần khởi động):
+
+| Thao tác | Auspice: main thread | VStrain: main thread |
+|---|---|---|
+| Tới khi cây hiện | 1,29 giây | 0,31 giây |
+| Đổi màu | 1.173 ms (long task dài nhất 620 ms) | 22 ms |
+| Lọc theo ngày | 1.994 ms (1.397 ms) | 36 ms |
+| Đổi sang bố cục toả tròn | 2.767 ms (1.336 ms) | 47 ms |
+
+- Cây thật nặng hơn cây tổng hợp cùng cỡ nhiều với Auspice (nhiều cột, đột biến trên nhánh): ở lượt đo này cây tổng hợp
+  1 nghìn tip lọc theo ngày bận 79 ms, cây DENV1 1.994 ms.
+- Máy lúc đo chậm hơn giai đoạn đầu: cây tổng hợp 1 nghìn tip lượt này mất 0,75 giây tới khi hiện (giai đoạn đầu 0,37).
+  Vì vậy chỉ so hai cột của bảng này với nhau, không so với bảng trên.
+- Hai harness khác nhau: Auspice đo theo task của Chromium (`TaskDuration`), cửa sổ 1.600 × 900; VStrain đo task của
+  main thread, cửa sổ 1.920 × 1.080. Script `do-dac/scripts/auspice-profiling/do_trinh_duyet.mjs`,
+  `do-dac/scripts/p61-viewer-url/do_viewer_p61.mjs`; số liệu `auspice_denv1_p65.json`, `auspice_synth_1000_p65.json`,
+  `viewer_denv1_p65.json`.
+
+**Tiêu chí 4: 88 không phải năng lực của Augur.** 88 là số bản ghi mà GenBank đã ghi tên tỉnh ở `division`. Ngưỡng 781
+đúng bằng tổng ba chuỗi đã biết: 562 bản ghi "Nha Trang" (một tên thay thế; Augur không có luật cho Nha Trang), 131
+"Hanoi" (luật mặc định `Hanoi/*` của Augur đưa nó vào `location`, nên không thành tỉnh) và 88. Phần hơn thật là cấp vùng
+(1.524 bản ghi chỉ ra được vùng), hiệu lực theo thời gian (bộ 63 và bộ 34 tỉnh) và sửa tên thay thế mà không dựng lại
+cây. Trên cây DENV1, mẫu Việt Nam chỉ có hai tỉnh: con số này là hạ tầng sẵn cho dữ liệu của phòng xét nghiệm, không
+phải "từ 2% lên 18%" về hiểu biết dịch tễ. Baseline của 4c có một định nghĩa: Augur ra đúng tỉnh 245 trong 331 cách viết
+(74%) khi bỏ qua khác biệt dấu và dấu cách; luật của Augur chỉ đổi 30 giá trị trong đó.
+
+**Tiêu chí 5: điều kiện của baseline.** Tiêu chí 5 đo `augur tree` gọi trực tiếp. Workflow dengue dùng accession làm
+mã mẫu, nên tên tiếng Việt không làm nó hỏng. Với 5b, chuỗi tấn công chỉ chạy khi chính người gõ lệnh đưa nó vào
+`--tree-builder-args`: với dòng lệnh thì không phải lỗ hổng. Nó chỉ thành lỗ hổng khi một ứng dụng web nhận tham số từ
+người dùng rồi chuyển cho Augur, là bối cảnh của VStrain.
+
+**Lịch.** Bản trước ghi lịch của Nextstrain "chạy lại dù dữ liệu có đổi hay không". Sai: workflow dengue nạp dữ liệu
+hằng ngày, rồi job `check-new-data` so sha256 của cả tập dữ liệu và bỏ bước dựng cây khi nó không đổi. VStrain so ở mức
+từng cây (tập mẫu được chọn), và xét lịch ngay trong ứng dụng; hơn ở độ mịn, không phải ở ý tưởng.
+
+**Cái giá đã đo và các hạn chế còn lại.**
+
+- Cách chọn mẫu dồn 75% vào Việt Nam (K10, Phase 62a) giữ được nguồn du nhập và clade của tip Việt Nam, nhưng phần sâu
+  của cây kém hơn cách chọn của upstream: độ tin cậy về nước ở 20 nút cổ nhất 0,52 so với 0,69; ngày gốc dao động
+  2,6 năm giữa các lần dựng so với 0,5; 51–55 nước bối cảnh so với 82–88. Viewer ghi chú điều này cạnh ngày (Phase 62b)
+  và trỏ tới cây toàn cầu của Nextstrain.
+- Sao lưu nằm cùng máy; `docs/VAN-HANH.md` hướng dẫn chép ra ngoài và thử khôi phục, mã không tự gửi đi đâu (Phase 64).
+- Worker chạy công cụ ngoài cùng UID với chính nó; chỉ có `PR_SET_DUMPABLE` chặn đọc môi trường (Phase 64).
+- VStrain phụ thuộc Nextstrain nhiều hơn tên gọi gợi ý: dữ liệu curate từ `data.nextstrain.org`, workflow ghim một
+  commit, viewer tự viết phải theo Auspice.
+
+**Đề xuất gửi upstream (không làm trong đồ án):**
+
+1. `augur/data/geolocation_rules.tsv`: thêm luật cho Nha Trang (→ Khánh Hòa), sửa ba luật lạ `Binh Dinh` → `Binhdinh`,
+   `Tra Vinh` → `Travinh`, `Central Region` → `Vietnam` (dòng 45126, 45154, 45137).
+2. Auspice `src/util/treeJsonProcessing.ts`, dòng 182: `nodesArray.push(...flattenTree(treeRootNode))` trải mảng vào
+   tham số hàm và tràn stack ở khoảng 100 nghìn tip; thay bằng một vòng lặp là đủ.
 
 ## Điều ứng dụng không làm tốt hơn
 

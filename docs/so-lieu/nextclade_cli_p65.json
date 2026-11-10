@@ -1,0 +1,35 @@
+{
+  "dataset": "dengue-denv1",
+  "build": 270,
+  "tree": "/data/builds/dengue-denv1/b000270/auspice.json",
+  "tips": 1733,
+  "threads": 8,
+  "runs": [
+    {
+      "sample": "S0859016",
+      "seconds": 0.37,
+      "errors": []
+    },
+    {
+      "sample": "S0591976",
+      "seconds": 0.36,
+      "errors": []
+    },
+    {
+      "sample": "S0591974",
+      "seconds": 0.36,
+      "errors": []
+    },
+    {
+      "sample": "S0591963",
+      "seconds": 0.36,
+      "errors": []
+    },
+    {
+      "sample": "S0591962",
+      "seconds": 0.33,
+      "errors": []
+    }
+  ],
+  "median_seconds": 0.36
+}

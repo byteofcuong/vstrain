@@ -11,7 +11,7 @@ Người dùng:
 - **Người nộp** (phòng xét nghiệm): nộp chuỗi kèm metadata, thấy mẫu của mình trên cây trong vòng chưa tới một phút.
 - **Admin:** theo dõi job, chạy build, sửa địa danh chưa khớp.
 
-Thành công nghĩa là năm vấn đề đã đo được ở Nextstrain đều được xử lý và đo lại được (mục Success Criteria).
+Mục tiêu ban đầu là năm vấn đề đã đo được ở Nextstrain đều được xử lý và đo lại được (mục Success Criteria). Đọc lại sau review 2026-11-17 (`docs/KET-QUA.md`, mục "Đọc lại sau review"): ba vấn đề được giải (3 viewer ở cây lớn, 4 địa danh, 5 tên mẫu và tham số), một được né bằng tip tạm (1: dựng cây vẫn mất 6–22 phút; mẫu mới có vị trí ước lượng sau vài giây), một bị bỏ để đổi lấy đúng khoa học (2: từ P24 cây dựng bằng chính workflow của Nextstrain, nên gióng lại mỗi lần; ADR-011). VStrain là lớp vận hành và dữ liệu cho phòng xét nghiệm trong nước, đặt trên phần khoa học không đổi của Nextstrain; không phải một Nextstrain nhanh hơn.
 
 ## Capability map
 
@@ -183,15 +183,15 @@ Ngưỡng dưới đây suy từ số đo baseline; cột cuối ghi nguồn.
 
 | # | Tiêu chí | Ngưỡng | Baseline đã đo |
 |---|---|---|---|
-| 1 | Nộp một genome hợp lệ vào dataset ≤ 5000 tip, tip tạm hiện trên cây | ≤ 30 giây từ lúc nộp | Dựng lại toàn bộ: 2020 s |
+| 1 | Nộp một genome hợp lệ vào dataset ≤ 5000 tip, tip tạm hiện trên cây | ≤ 30 giây từ lúc nộp | Dựng lại toàn bộ: 2020 s. Baseline đúng hơn (P65): `nextclade run --input-tree` chạy tay, 0,36 s trên cây DENV1 1.733 tip; VStrain chạy đúng lệnh đó, phần thêm là vòng đời của mẫu |
 | 1b | Mẫu đặt tạm có hàng xóm gần nhất trùng với cây dựng lại | ≥ 85% | Prototype A: 88–91% (trần 94–97%) |
-| 2 | Build không chạy lại bước gióng hàng; thời gian từng bước được ghi | Build N = 2000 không chậm hơn 771 s | P1: 771 s, trong đó `align` 72 s |
+| 2 | Build không chạy lại bước gióng hàng; thời gian từng bước được ghi | Build N = 2000 không chậm hơn 771 s. **Bỏ từ P24** (ADR-011): cây dựng bằng workflow của Nextstrain, gióng lại mỗi lần; chỉ còn "thời gian từng bước được ghi" | P1: 771 s, trong đó `align` 72 s |
 | 3 | Dataset 35k tip: thời gian tới khung hình đầu | ≤ 1 giây | Auspice 4,44 s; prototype B 0,44 s |
 | 3b | Dataset 35k tip: lọc hoặc đổi màu | ≤ 100 ms main thread bận | Auspice 1971–2879 ms |
 | 3c | Hover và click vào tip cho đúng mẫu | Có | Prototype B chưa có |
 | 4 | 4.305 bản ghi dengue Việt Nam: gán được tỉnh | ≥ 781 bản ghi (18,1%) | Nextstrain: 88 (2,0%) |
 | 4b | Gán được tỉnh hoặc vùng | 2.306 bản ghi (53,6%), tức mọi giá trị không trống | — |
-| 4c | 331 cách viết của 63 tỉnh ra đúng tỉnh | ≥ 95% | Augur chỉ đổi 30/331 giá trị |
+| 4c | 331 cách viết của 63 tỉnh ra đúng tỉnh | ≥ 95% | Augur ra đúng tỉnh 245/331 (74%), khi bỏ qua khác biệt dấu và dấu cách; trong đó luật của Augur chỉ đổi 30 giá trị, phần còn lại vốn đã đúng tên (một định nghĩa, thống nhất ở P65) |
 | 5 | Mẫu tên "Hà_Nội/01/2024" đi trọn luồng nộp và build | Qua | `augur tree` thoát mã 2 |
 | 5b | Chuỗi tấn công trong tham số không được thực thi | Không tạo file, job bị từ chối | `--tree-builder-args` thực thi lệnh |
 

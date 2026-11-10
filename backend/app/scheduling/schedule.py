@@ -1,8 +1,10 @@
 """Lịch build: xếp việc dựng lại cây của một dataset khi tới hạn và khi cây sẽ khác đi.
 
-Với Nextstrain, lịch nằm ngoài ứng dụng (GitHub Actions chạy lại cả workflow theo giờ). Ở đây worker tự xét, và
-chỉ dựng lại khi tập mẫu sẽ được chọn khác với tập mẫu của cây đang được phát: việc chọn mẫu là tất định, nên
-cùng đầu vào thì dựng lại chỉ tốn máy mà ra đúng cây cũ.
+Với Nextstrain, lịch nằm ngoài ứng dụng: GitHub Actions nạp dữ liệu hằng ngày, rồi job `check-new-data` so sha256
+của cả tập dữ liệu đã curate và bỏ bước dựng cây khi nó không đổi (`ingest-to-phylogenetic.yaml` của
+`nextstrain/dengue`). Ở đây worker tự xét, và so ở mức từng cây: chỉ dựng lại khi tập mẫu sẽ được chọn khác với tập
+mẫu của cây đang được phát. Một bản ghi mới không được chọn vào cây nào thì không cây nào dựng lại; việc chọn mẫu là
+tất định, nên cùng đầu vào thì dựng lại chỉ tốn máy mà ra đúng cây cũ.
 """
 
 import datetime as dt
