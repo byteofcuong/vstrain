@@ -82,16 +82,16 @@ Cookie phiên có cờ `Secure`: qua HTTP thuần, trình duyệt không gửi l
 ## 5. Sao lưu
 
 Service `backup` sao lưu mỗi ngày một **cặp** vào `VS_HOST_BACKUPS`:
-- `db/vietstrain-YYYYMMDD.dump`: `pg_dump -Fc` của database;
+- `db/vstrain-YYYYMMDD.dump`: `pg_dump -Fc` của database;
 - `builds/builds-YYYYMMDD.tar.gz`: thư mục bản dựng.
 
 Bản dump làm trước, bản nén làm sau. Sau đó script kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén; thiếu thì cả cặp hỏng và được làm lại sau một giờ. Bản dựng được ghi ra đĩa trước khi database trỏ tới nó, và chỉ bị xoá sau nhiều ngày, nên một cặp luôn khớp nhau.
 
 ```bash
-B="$P run --rm --no-deps backup sh /opt/vietstrain"    # --no-deps: không chạy lại prepare, init
+B="$P run --rm --no-deps backup sh /opt/vstrain"    # --no-deps: không chạy lại prepare, init
 $B/backup.sh once      # sao lưu ngay vào cặp mang giờ (…-YYYYMMDD-HHMMSS…), không đụng cặp của hôm nay
 $B/backup.sh status    # cặp mới nhất là của hôm nay hay hôm qua
-$B/backup.sh drill     # diễn tập: dump, khôi phục vào vietstrain_restore, so số dòng mọi bảng, rồi xoá nó
+$B/backup.sh drill     # diễn tập: dump, khôi phục vào vstrain_restore, so số dòng mọi bảng, rồi xoá nó
 ```
 
 ### Sao lưu ra ngoài máy
@@ -134,7 +134,7 @@ $P ps && curl -s http://127.0.0.1/api/health
 Kiểm hàng đợi trước khi nâng cấp. Nâng cấp khởi động lại worker, nên cắt ngang job đang dựng cây; job đó bị đánh hỏng sau 90 giây, và lịch không thử lại trước hạn kế tiếp. Xem ở trang Quản trị, hay bằng:
 
 ```bash
-$P exec -T db psql -U vietstrain -d vietstrain -c "SELECT id, kind, status FROM job WHERE status IN ('queued','running')"
+$P exec -T db psql -U vstrain -d vstrain -c "SELECT id, kind, status FROM job WHERE status IN ('queued','running')"
 ```
 
 ## 7. Quay lại bản trước
@@ -146,20 +146,20 @@ git checkout "$(cat deploy/.ban-truoc)"
 docker image tag vstrain-api:truoc-nang-cap vstrain-api:prod
 docker image tag vstrain-worker:truoc-nang-cap vstrain-worker:prod
 (cd frontend && npm ci && npm run build)
-# Khôi phục database của cặp trước nâng cấp vào vietstrain_restore (restore.sh không bao giờ ghi vào database đang chạy):
-MSYS_NO_PATHCONV=1 $P run --rm --no-deps backup sh /opt/vietstrain/restore.sh /backups/db/vietstrain-<nhãn>.dump
+# Khôi phục database của cặp trước nâng cấp vào vstrain_restore (restore.sh không bao giờ ghi vào database đang chạy):
+MSYS_NO_PATHCONV=1 $P run --rm --no-deps backup sh /opt/vstrain/restore.sh /backups/db/vstrain-<nhãn>.dump
 $P stop api worker ingest backup
-$P exec -T db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain RENAME TO vietstrain_old"
-$P exec -T db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain_restore RENAME TO vietstrain"
+$P exec -T db psql -U vstrain -d postgres -c "ALTER DATABASE vstrain RENAME TO vstrain_old"
+$P exec -T db psql -U vstrain -d postgres -c "ALTER DATABASE vstrain_restore RENAME TO vstrain"
 $P up -d --no-build
 ```
 
 `MSYS_NO_PATHCONV=1` chỉ cần khi chạy trong Git Bash trên Windows.
 
-Bản dựng: giải nén `builds-<nhãn>.tar.gz` của cùng cặp ra một thư mục tạm, kiểm nó, rồi thay `VS_HOST_DATA/builds`. Khi bản cũ đã chạy ổn vài ngày, xoá `vietstrain_old`:
+Bản dựng: giải nén `builds-<nhãn>.tar.gz` của cùng cặp ra một thư mục tạm, kiểm nó, rồi thay `VS_HOST_DATA/builds`. Khi bản cũ đã chạy ổn vài ngày, xoá `vstrain_old`:
 
 ```bash
-$P exec -T db psql -U vietstrain -d postgres -c "DROP DATABASE vietstrain_old"
+$P exec -T db psql -U vstrain -d postgres -c "DROP DATABASE vstrain_old"
 ```
 
 ## 8. Soát lỗ hổng của thư viện

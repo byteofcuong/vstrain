@@ -6,8 +6,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const PROJECT = "vstrain-e2e";
-/** Project Compose của stack phát triển (giữ tên cũ, ADR-014); chỉ để lớp chặn biết mà từ chối. */
-export const DEV_PROJECT = "vietstrain";
+/** Project Compose của stack phát triển (tên mới từ Phase 65); chỉ để lớp chặn biết mà từ chối. */
+export const DEV_PROJECT = "vstrain";
 export const DATABASE = "vstrain_e2e";
 export const API = "http://127.0.0.1:18000";
 export const WEB = "http://127.0.0.1:18080";

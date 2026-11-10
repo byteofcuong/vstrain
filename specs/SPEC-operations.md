@@ -237,6 +237,7 @@ Ba lỗ hổng vận hành tới commit `003702a`: database và các bản dựn
 ### Sao lưu và khôi phục
 
 - Service compose `backup`, image `postgres:16` (đã có; không thêm image hay dependency). Script nằm ở `deploy/backup/`, gắn vào container chỉ đọc.
+- Từ Phase 65 (`SPEC-don-dep.md`), database, user và tên file mang tên `vstrain`: `backups/db/vstrain-YYYYMMDD.dump`, `vstrain_restore`. Phần dưới giữ tên lúc viết.
 - **Mỗi ngày một bản** (ngày UTC): `backups/db/vietstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và `backups/builds/builds-YYYYMMDD.tar.gz` (thư mục `data/builds`, gắn chỉ đọc). `backups/` nằm ở gốc repo, không vào git.
 - Service kiểm mỗi giờ và chỉ làm **phần còn thiếu** của hôm nay: thiếu bản dump thì dump, thiếu bản nén thì nén. Khởi động lại container không tạo bản thứ hai trong ngày, và một phần hỏng được thử lại sau một giờ. Lỗi được ghi ra log của container; service không thoát vì một lần hỏng.
 - **Database và bản dựng sao lưu độc lập** (sau review): bước nén hỏng không kéo bản dump tốt theo, và ngược lại. Database là phần không thay được.

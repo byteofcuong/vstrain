@@ -1,6 +1,6 @@
 """Fixture dùng chung.
 
-Test chạy trên database riêng `vietstrain_test`. Tên database được đổi trong `settings` ngay khi pytest nạp
+Test chạy trên database riêng `vstrain_test`. Tên database được đổi trong `settings` ngay khi pytest nạp
 file này, trước khi `app.db` tạo engine, nên mã nào mở kết nối trong lúc test cũng không chạm database chính.
 Vì vậy `app.db` và `app.main` chỉ được import bên trong fixture.
 """

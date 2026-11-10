@@ -6,7 +6,7 @@
 #   sh backup.sh once     sao lưu ngay vào cặp mang giờ (`…-YYYYMMDD-HHMMSS…`), không đụng cặp của hôm nay
 #   sh backup.sh status   thoát mã 0 khi bản dump và bản nén mới nhất là của hôm nay hoặc hôm qua (healthcheck)
 #   sh backup.sh prune    chỉ dọn bản quá hạn
-#   sh backup.sh drill    diễn tập: dump, khôi phục vào vietstrain_restore, so số dòng mọi bảng, rồi xoá nó
+#   sh backup.sh drill    diễn tập: dump, khôi phục vào vstrain_restore, so số dòng mọi bảng, rồi xoá nó
 #   sh backup.sh compare <database> <database>   so số dòng mọi bảng của hai database
 #   sh backup.sh check-counts <trước> <sau> <khôi phục>   kiểm số đếm như diễn tập (dùng trong test)
 #
@@ -19,16 +19,16 @@
 # Một lần sao lưu là một cặp (Phase 64, A7, specs/SPEC-trien-khai.md): bản dump trước, bản nén thư mục bản dựng sau,
 # rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén. Bản dựng được ghi ra đĩa trước khi database
 # trỏ tới nó và chỉ bị xoá sau nhiều ngày, nên bản nén lấy sau bản dump có đủ những gì bản dump trỏ tới.
-#   VS_DRILL_DB          database mà diễn tập khôi phục vào rồi xoá (mặc định vietstrain_restore); test đặt tên riêng
+#   VS_DRILL_DB          database mà diễn tập khôi phục vào rồi xoá (mặc định vstrain_restore); test đặt tên riêng
 set -u
 
 backup_dir=${VS_BACKUP_DIR:-/backups}
 builds_dir=${VS_BUILDS_DIR:-/srv/builds}
 here=$(dirname "$0")
-restore_db=${VS_DRILL_DB:-vietstrain_restore}
+restore_db=${VS_DRILL_DB:-vstrain_restore}
 
 # Tên của bản hằng ngày (`…-YYYYMMDD…`) và của bản `once` (`…-YYYYMMDD-HHMMSS…`).
-DUMP_NAMES='^vietstrain-[0-9]{8}(-[0-9]{6})?\.dump$'
+DUMP_NAMES='^vstrain-[0-9]{8}(-[0-9]{6})?\.dump$'
 ARCHIVE_NAMES='^builds-[0-9]{8}(-[0-9]{6})?\.tar\.gz$'
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) backup: $*" >&2; }
@@ -72,7 +72,7 @@ cutoff_day() {
 
 prune() {
     cutoff=$(cutoff_day) || return 1
-    prune_kind "$backup_dir/db" vietstrain- "$DUMP_NAMES" "$cutoff"
+    prune_kind "$backup_dir/db" vstrain- "$DUMP_NAMES" "$cutoff"
     prune_kind "$backup_dir/builds" builds- "$ARCHIVE_NAMES" "$cutoff"
 }
 
@@ -84,7 +84,7 @@ new_tmp() {
 
 clean_stale_tmp() {
     [ -d "$backup_dir/db" ] \
-        && find "$backup_dir/db" -maxdepth 1 -type f -name 'vietstrain-*.dump.*.tmp' -mmin +1440 -exec rm -f {} +
+        && find "$backup_dir/db" -maxdepth 1 -type f -name 'vstrain-*.dump.*.tmp' -mmin +1440 -exec rm -f {} +
     [ -d "$backup_dir/builds" ] \
         && find "$backup_dir/builds" -maxdepth 1 -type f -name 'builds-*.tar.gz.*.tmp' -mmin +1440 -exec rm -f {} +
     return 0
@@ -104,7 +104,7 @@ current_publications() {
 # hỏng không thay cặp cũ. Xong thì dọn bản quá hạn.
 backup_pair() {
     stamp=$1
-    dump="$backup_dir/db/vietstrain-$stamp.dump"
+    dump="$backup_dir/db/vstrain-$stamp.dump"
     archive="$backup_dir/builds/builds-$stamp.tar.gz"
     mkdir -p "$backup_dir/db" "$backup_dir/builds" || return 1
     # Đọc trước khi dump: bản publish hiện hành lúc này vẫn còn trên đĩa khi nén (chúng chỉ bị xoá sau nhiều ngày).
@@ -151,7 +151,7 @@ tick() {
     keep_days > /dev/null || return 1
     clean_stale_tmp
     day=$(today)
-    if [ -e "$backup_dir/db/vietstrain-$day.dump" ] && [ -e "$backup_dir/builds/builds-$day.tar.gz" ]; then
+    if [ -e "$backup_dir/db/vstrain-$day.dump" ] && [ -e "$backup_dir/builds/builds-$day.tar.gz" ]; then
         return 0
     fi
     backup_pair "$day"
@@ -185,7 +185,7 @@ fresh_kind() {  # thư mục, tiền tố, mẫu tên, ngày sớm nhất đư�
 report_status() {
     yesterday=$(date -u -d "$(today) -1 days" +%Y%m%d) || return 1
     result=0
-    fresh_kind "$backup_dir/db" vietstrain- "$DUMP_NAMES" "$yesterday" || result=1
+    fresh_kind "$backup_dir/db" vstrain- "$DUMP_NAMES" "$yesterday" || result=1
     fresh_kind "$backup_dir/builds" builds- "$ARCHIVE_NAMES" "$yesterday" || result=1
     return $result
 }
@@ -265,8 +265,8 @@ check_counts() {
     return $status
 }
 
-# Diễn tập khôi phục: đếm, dump, đếm lại, khôi phục vào vietstrain_restore, kiểm số dòng, kiểm bản nén mới nhất
-# đọc được, rồi xoá vietstrain_restore.
+# Diễn tập khôi phục: đếm, dump, đếm lại, khôi phục vào vstrain_restore, kiểm số dòng, kiểm bản nén mới nhất
+# đọc được, rồi xoá vstrain_restore.
 drill() {
     live=${PGDATABASE:?PGDATABASE chưa đặt}
     # Database của diễn tập bị xoá ở cuối, nên tên của nó phải qua cùng lớp chặn với restore.sh trước khi làm gì.

@@ -14,8 +14,8 @@ const CODE = glob(
       "../../backend/tests/**/*.py",
       "../../backend/migrations/**/*.py",
       "../../backend/*.{toml,ini,txt}",
-      "../../deploy/**/*.{yml,conf,template,sh,Dockerfile}",
-      "!../../deploy/backup/**",
+      "../../deploy/**/*.{yml,conf,template,sh,Dockerfile,py,example}",
+      "../../.github/**/*.yml",
       "./**/*.{ts,tsx,css}",
       "../e2e/**/*.{ts,mjs}",
       "../scripts/**/*.mjs",
@@ -35,25 +35,9 @@ const DOCS = glob(
   }),
 );
 
-// Các dạng của tên cũ được giữ vì chúng là tên của database và dữ liệu: user, mật khẩu, tên database, project
-// Compose (tên volume), database của test.
-const KEPT = [
-  new RegExp(`${OLD}:${OLD}@db(?::5432)?/${OLD}`, "g"),
-  // Bản triển khai: cùng user và database, mật khẩu lấy từ deploy/.env (Phase 64).
-  new RegExp(`${OLD}:\\$\\{VS_DB_PASSWORD[^}]*\\}@db:5432/${OLD}`, "g"),
-  new RegExp(`(?:POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_DB|PGUSER|PGPASSWORD|PGDATABASE): ${OLD}\\b`, "g"),
-  new RegExp(`-[Ud] ${OLD}\\b`, "g"),
-  new RegExp(`"-[Ud]", "${OLD}"`, "g"),
-  new RegExp(`^name: ${OLD}$`, "gm"),
-  // Tên project của stack phát triển, để lớp chặn của test đầu-cuối từ chối nó (Phase 51).
-  new RegExp(`DEV_PROJECT = "${OLD}"`, "g"),
-  new RegExp(`db/${OLD}\\b`, "g"),
-  new RegExp(`${OLD}_(?:test|restore|old)\\b`, "g"),
-  // Thư mục mount của service `backup`.
-  new RegExp(`/opt/${OLD}\\b`, "g"),
-  // Tên package của frontend và backend (người dùng không đổi `package.json`, `pyproject.toml`).
-  new RegExp(`${OLD}-(?:frontend|backend)\\b`, "g"),
-];
+// Database, user, project Compose và file sao lưu mang tên mới từ Phase 65 (`specs/SPEC-don-dep.md`). Tên cũ chỉ còn ở
+// tên package của frontend và backend (người dùng không đổi `package.json`, `pyproject.toml`).
+const KEPT = [new RegExp(`${OLD}-(?:frontend|backend)\\b`, "g")];
 
 // Tài liệu được nhắc tên hiển thị cũ: quyết định đổi tên.
 const MAY_NAME_OLD = [/ADR-014-ten-vstrain\.md$/];

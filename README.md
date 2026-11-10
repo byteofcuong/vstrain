@@ -126,13 +126,13 @@ Webapp khi đó ở <https://127.0.0.1:8443> (trình duyệt cảnh báo vì ch�
 
 ## Sao lưu và khôi phục
 
-Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vietstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: cặp của hôm nay (giờ UTC) chưa đủ thì sao lưu, nên khởi động lại không tạo thêm bản. Một lần sao lưu là một cặp (Phase 64): bản dump trước, bản nén sau, rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén; một nửa hỏng thì cả cặp không mang tên thật và được làm lại. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu dengue hiện có, một ngày là khoảng 52 MB (database) và dưới 1 MB (bản dựng), nên 14 ngày chiếm chừng 750 MB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
+Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: cặp của hôm nay (giờ UTC) chưa đủ thì sao lưu, nên khởi động lại không tạo thêm bản. Một lần sao lưu là một cặp (Phase 64): bản dump trước, bản nén sau, rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén; một nửa hỏng thì cả cặp không mang tên thật và được làm lại. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu dengue hiện có, một ngày là khoảng 52 MB (database) và dưới 1 MB (bản dựng), nên 14 ngày chiếm chừng 750 MB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
 
 ```bash
-B="docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain"
+B="docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain"
 $B/backup.sh once        # sao lưu ngay, vào cặp mang giờ (…-YYYYMMDD-HHMMSS…); không ghi đè cặp của hôm nay
-$B/backup.sh drill       # diễn tập: dump, khôi phục vào vietstrain_restore, so số dòng mọi bảng, rồi xoá nó
-$B/restore.sh /backups/db/vietstrain-20261023.dump      # khôi phục vào database vietstrain_restore
+$B/backup.sh drill       # diễn tập: dump, khôi phục vào vstrain_restore, so số dòng mọi bảng, rồi xoá nó
+$B/restore.sh /backups/db/vstrain-20261023.dump      # khôi phục vào database vstrain_restore
 ```
 
 Trong Git Bash, đặt `MSYS_NO_PATHCONV=1` trước các lệnh có đường dẫn bắt đầu bằng `/`.
@@ -142,8 +142,8 @@ Trong Git Bash, đặt `MSYS_NO_PATHCONV=1` trước các lệnh có đường d
 ```bash
 DC="docker compose -f deploy/docker-compose.yml"
 $DC stop api worker ingest backup
-$DC exec db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain RENAME TO vietstrain_old"
-$DC exec db psql -U vietstrain -d postgres -c "ALTER DATABASE vietstrain_restore RENAME TO vietstrain"
+$DC exec db psql -U vstrain -d postgres -c "ALTER DATABASE vstrain RENAME TO vstrain_old"
+$DC exec db psql -U vstrain -d postgres -c "ALTER DATABASE vstrain_restore RENAME TO vstrain"
 $DC up -d
 ```
 
@@ -160,7 +160,7 @@ docker compose -f deploy/docker-compose.yml exec api pytest
 docker compose -f deploy/docker-compose.yml exec worker pytest
 docker compose -f deploy/docker-compose.yml exec api ruff check .
 # Sao lưu và khôi phục: chạy trong container backup, trên database thử riêng
-docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/test-backup.sh
+docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain/test-backup.sh
 
 # Frontend (trong frontend/)
 npm run test        # logic, vitest

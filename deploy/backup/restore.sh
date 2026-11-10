@@ -1,8 +1,8 @@
 #!/bin/sh
-# Khôi phục một bản `pg_dump -Fc` vào một database riêng (mặc định `vietstrain_restore`), không bao giờ vào database
+# Khôi phục một bản `pg_dump -Fc` vào một database riêng (mặc định `vstrain_restore`), không bao giờ vào database
 # đang chạy. Chạy trong service `backup`:
 #
-#   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/restore.sh /backups/db/<tệp>.dump
+#   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain/restore.sh /backups/db/<tệp>.dump
 #
 # Database đích bị xoá rồi tạo lại. Xong thì in số dòng của các bảng chính. Đưa bản khôi phục thành database chính
 # là việc làm tay: README, mục "Sao lưu và khôi phục".
@@ -19,16 +19,16 @@ if [ "${1:-}" = --check ]; then
     target=${2-}
 else
     dump=${1:-}
-    target=${2-vietstrain_restore}
+    target=${2-vstrain_restore}
     if [ -z "$dump" ]; then
         echo "Dùng: sh restore.sh <tệp dump> [database đích] | --check <database>" >&2
         exit 2
     fi
 fi
-live=$(echo "${PGDATABASE:-vietstrain}" | tr '[:upper:]' '[:lower:]')
+live=$(echo "${PGDATABASE:-vstrain}" | tr '[:upper:]' '[:lower:]')
 
 # Chỉ nhận tên kết thúc bằng `_restore` (danh sách cho phép, không phải danh sách cấm): database chính, database hệ
-# thống, và bản cũ giữ lại sau khi đổi tên theo README (`vietstrain_old`) đều không thể bị xoá nhầm.
+# thống, và bản cũ giữ lại sau khi đổi tên theo README (`vstrain_old`) đều không thể bị xoá nhầm.
 case $target in
     '' | [!a-z_]* | *[!a-z0-9_]*)
         log "tên database đích '$target' không hợp lệ (chỉ chữ thường, số, gạch dưới; không bắt đầu bằng số)"

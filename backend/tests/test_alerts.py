@@ -161,7 +161,7 @@ def backups(root: Path, *, dumps: list[str] = (), archives: list[str] = ()) -> P
     (root / "db").mkdir(parents=True)
     (root / "builds").mkdir()
     for day in dumps:
-        (root / f"db/vietstrain-{day}.dump").write_bytes(b"x")
+        (root / f"db/vstrain-{day}.dump").write_bytes(b"x")
     for day in archives:
         (root / f"builds/builds-{day}.tar.gz").write_bytes(b"x")
     return root
@@ -177,13 +177,25 @@ def test_backups_of_today_or_yesterday_are_fine(session, workers_alive, tmp_path
 def test_an_old_or_missing_backup_is_an_error_for_each_part(session, workers_alive, tmp_path):
     # Tên lạ (bản tạm, bản đặt tên tay) không được tính là bản sao lưu.
     root = backups(tmp_path, dumps=["20261102"], archives=[])
-    (root / "db/vietstrain-20261104.dump.abc.tmp").write_bytes(b"x")
-    (root / "db/vietstrain-truoc-p55-20261104.dump").write_bytes(b"x")
+    (root / "db/vstrain-20261104.dump.abc.tmp").write_bytes(b"x")
+    (root / "db/vstrain-truoc-p55-20261104.dump").write_bytes(b"x")
+    # Bản mang tên cũ (trước Phase 65) không còn là bản sao lưu của hệ thống. Tên ghép từ hai nửa: `name.test.ts` chặn
+    # tên cũ trong mã.
+    (root / f"db/{'viet' + 'strain'}-20261104.dump").write_bytes(b"x")
 
     assert current(session, backup_dir=str(root)) == [
         {"kind": "backup_stale", "level": "error", "values": {"part": "db", "newest": "2026-11-02"}},
         {"kind": "backup_stale", "level": "error", "values": {"part": "builds", "newest": None}},
     ]
+
+
+def test_a_pair_written_by_once_counts_as_a_backup(session, workers_alive, tmp_path):
+    # `backup.sh once` ghi một cặp mang giờ (Phase 64): băng cảnh báo nhận nó như healthcheck của service.
+    root = backups(tmp_path, dumps=["20261101"], archives=["20261101"])
+    (root / "db/vstrain-20261104-101500.dump").write_bytes(b"x")
+    (root / "builds/builds-20261104-101500.tar.gz").write_bytes(b"x")
+
+    assert current(session, backup_dir=str(root)) == []
 
 
 def test_a_backup_folder_that_is_not_there_is_an_error_and_no_folder_set_says_nothing(session, workers_alive, tmp_path):

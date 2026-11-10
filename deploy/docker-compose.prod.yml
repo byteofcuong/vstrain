@@ -11,7 +11,7 @@
 name: ${VS_PROJECT:-vstrain}
 
 x-database: &database
-  VS_DATABASE_URL: postgresql+psycopg://vietstrain:${VS_DB_PASSWORD:?đặt VS_DB_PASSWORD trong deploy/.env}@db:5432/vietstrain
+  VS_DATABASE_URL: postgresql+psycopg://vstrain:${VS_DB_PASSWORD:?đặt VS_DB_PASSWORD trong deploy/.env}@db:5432/vstrain
 
 x-backend: &backend
   image: vstrain-api:prod
@@ -35,14 +35,14 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: vietstrain
+      POSTGRES_USER: vstrain
       POSTGRES_PASSWORD: ${VS_DB_PASSWORD:?đặt VS_DB_PASSWORD trong deploy/.env}
-      POSTGRES_DB: vietstrain
+      POSTGRES_DB: vstrain
     volumes:
       - pgdata:/var/lib/postgresql/data
     # Không mở cổng: chỉ các service trong mạng của project nói chuyện với database.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U vietstrain -d vietstrain"]
+      test: ["CMD-SHELL", "pg_isready -U vstrain -d vstrain"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -129,18 +129,18 @@ services:
         condition: service_completed_successfully
     environment:
       PGHOST: db
-      PGUSER: vietstrain
+      PGUSER: vstrain
       PGPASSWORD: ${VS_DB_PASSWORD:?đặt VS_DB_PASSWORD trong deploy/.env}
-      PGDATABASE: vietstrain
+      PGDATABASE: vstrain
       VS_BACKUP_KEEP_DAYS: ${VS_BACKUP_KEEP_DAYS:-14}
     volumes:
-      - ./backup:/opt/vietstrain:ro
+      - ./backup:/opt/vstrain:ro
       - ${VS_HOST_BACKUPS:?đặt VS_HOST_BACKUPS trong deploy/.env}:/backups
       - ${VS_HOST_DATA:?đặt VS_HOST_DATA trong deploy/.env}/builds:/srv/builds:ro
-    command: ["sh", "/opt/vietstrain/backup.sh", "loop"]
+    command: ["sh", "/opt/vstrain/backup.sh", "loop"]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "sh", "/opt/vietstrain/backup.sh", "status"]
+      test: ["CMD", "sh", "/opt/vstrain/backup.sh", "status"]
       interval: 15m
       timeout: 30s
       start_period: 30m

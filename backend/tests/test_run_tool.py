@@ -88,7 +88,7 @@ def test_the_result_reports_wall_time_cpu_time_and_peak_memory(tmp_path):
 
 
 def test_the_child_sees_a_minimal_environment_without_the_database_url(tmp_path, monkeypatch):
-    monkeypatch.setenv("VS_DATABASE_URL", "postgresql://user:secret@db/vietstrain")
+    monkeypatch.setenv("VS_DATABASE_URL", "postgresql://user:secret@db/vstrain")
     dump = "import json, os; print(json.dumps(dict(os.environ)))"
 
     result = run(tmp_path, "python3", "-c", dump, env={"AUGUR_RECURSION_LIMIT": "100000"})

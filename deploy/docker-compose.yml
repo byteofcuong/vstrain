@@ -1,5 +1,5 @@
 # Chạy: docker compose -f deploy/docker-compose.yml up -d --build   (từ thư mục gốc của repo)
-name: vietstrain
+name: vstrain
 
 # Phần chung của các service chạy mã backend (cùng một image).
 x-backend: &backend
@@ -8,7 +8,7 @@ x-backend: &backend
     context: ../backend
     dockerfile: ../deploy/api.Dockerfile
   environment:
-    VS_DATABASE_URL: postgresql+psycopg://vietstrain:vietstrain@db:5432/vietstrain
+    VS_DATABASE_URL: postgresql+psycopg://vstrain:vstrain@db:5432/vstrain
     VS_DATA_DIR: /data
     VS_WORK_DIR: /work
     VS_BACKUP_DIR: /backups          # chỉ `api` mount thư mục này (băng cảnh báo của admin, Phase 56)
@@ -21,15 +21,15 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: vietstrain
-      POSTGRES_PASSWORD: vietstrain   # chỉ dùng cho máy phát triển; cổng chỉ mở trên 127.0.0.1
-      POSTGRES_DB: vietstrain
+      POSTGRES_USER: vstrain
+      POSTGRES_PASSWORD: vstrain   # chỉ dùng cho máy phát triển; cổng chỉ mở trên 127.0.0.1
+      POSTGRES_DB: vstrain
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U vietstrain -d vietstrain"]
+      test: ["CMD-SHELL", "pg_isready -U vstrain -d vstrain"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -97,19 +97,19 @@ services:
         condition: service_healthy
     environment:
       PGHOST: db
-      PGUSER: vietstrain
-      PGPASSWORD: vietstrain   # như service `db`: chỉ dùng cho máy phát triển
-      PGDATABASE: vietstrain
+      PGUSER: vstrain
+      PGPASSWORD: vstrain   # như service `db`: chỉ dùng cho máy phát triển
+      PGDATABASE: vstrain
       VS_BACKUP_KEEP_DAYS: ${VS_BACKUP_KEEP_DAYS:-14}
     volumes:
-      - ./backup:/opt/vietstrain:ro
+      - ./backup:/opt/vstrain:ro
       - ../backups:/backups
       - ../data/builds:/srv/builds:ro
-    command: ["sh", "/opt/vietstrain/backup.sh", "loop"]
+    command: ["sh", "/opt/vstrain/backup.sh", "loop"]
     restart: on-failure
     # "unhealthy" ở `docker compose ps` khi bản dump mới nhất cũ hơn hôm qua: sao lưu đang hỏng.
     healthcheck:
-      test: ["CMD", "sh", "/opt/vietstrain/backup.sh", "status"]
+      test: ["CMD", "sh", "/opt/vstrain/backup.sh", "status"]
       interval: 15m
       timeout: 30s
       start_period: 30m

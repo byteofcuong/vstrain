@@ -12,7 +12,7 @@ from app.build.publish import store_tree
 from app.config import settings
 from app.models import Build, BuildSample, DatasetDef, Sample
 
-TEST_DATABASE = "vietstrain_test"
+TEST_DATABASE = "vstrain_test"
 
 
 def database_url(name: str) -> str:

@@ -66,9 +66,9 @@ Xem một job:    docker compose -f deploy/docker-compose.yml run --rm api pytho
 Log của worker: docker compose -f deploy/docker-compose.yml logs -f worker ingest
 Tạm dừng lịch:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli schedule-hold --minutes 30 --reason "bảo trì"   (gỡ: schedule-release; trên trang /admin/datasets cũng làm được; xem specs/SPEC-tam-dung-lich.md, specs/SPEC-bao-hong.md. Tắt hẳn lịch dựng cây: VS_BUILD_SCHEDULE=off, như stack e2e)
 Tạo tài khoản:  docker compose -f deploy/docker-compose.yml exec api python -m app.cli create-user --email ten@donvi.vn --name "Tên hiển thị" --role submitter --lab "Tên phòng"   (phòng chưa có thì tạo; mẫu thuộc về phòng, specs/SPEC-quyen-lab.md)
-Sao lưu ngay:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh once
-Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/backup.sh drill
-Test sao lưu:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vietstrain/test-backup.sh
+Sao lưu ngay:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain/backup.sh once
+Diễn tập khôi phục: docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain/backup.sh drill
+Test sao lưu:   docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain/test-backup.sh
 ```
 
 Có hai worker: `worker` nhận mọi loại job; `ingest` ở làn nhanh (`python -m app.jobs.worker --lane fast`): kiểm tra mẫu vừa nộp, publish lại một build, gắn lại tip tạm, để các việc đó không phải chờ một lần dựng cây đang chạy (Phase 56). `worker` còn tự xét lịch build của các dataset mỗi phút (ADR-010), xếp việc nạp GenBank mỗi ngày một lần sau `VS_INGEST_HOUR_UTC` (mặc định 20 giờ UTC; lỡ giờ thì nạp bù ở lượt xét đầu tiên sau đó; `specs/SPEC-ingest-genbank.md`) và, lúc rảnh, dọn thư mục làm việc cũ, phiên đăng nhập hết hạn, nhật ký quá hạn (`VS_AUDIT_RETENTION_DAYS`, mặc định 365), bản publish đã bị thay thế và build cũ (`VS_PUBLICATION_RETENTION_DAYS`, mặc định 7; `VS_KEEP_BUILDS`, mặc định 5; xem `specs/SPEC-operations.md`). Chỉ chạy một worker chung. Mỗi worker ghi dấu hiệu còn sống theo vai (`worker_presence`); `/api/health` báo `degraded` và trả 503 khi một vai im quá 5 phút hoặc một vai được chờ (`VS_EXPECTED_WORKERS`, mặc định `all;fast`) vắng mặt; healthcheck của container dùng `/api/health/live`. Trang admin có băng cảnh báo (`GET /api/admin/alerts`: worker vắng, job hỏng, việc chờ lâu, lần nạp, sao lưu, lịch tạm dừng; `specs/SPEC-bao-hong.md`).
@@ -79,7 +79,7 @@ Bộ test đầy đủ chạy được ở cả hai image. Trong image `api` (Py
 
 Trong Git Bash, lệnh có đường dẫn kiểu `/data/...` phải đặt `MSYS_NO_PATHCONV=1` ở trước, nếu không Git Bash đổi nó thành đường dẫn Windows. PowerShell không cần.
 
-`init` chạy migration rồi nạp dữ liệu địa danh (`python -m app.cli init-db`); nó cũng tự chạy mỗi lần khởi động và chạy lại bao nhiêu lần cũng được. Test dùng database riêng `vietstrain_test`, được tạo lại ở đầu mỗi phiên test.
+`init` chạy migration rồi nạp dữ liệu địa danh (`python -m app.cli init-db`); nó cũng tự chạy mỗi lần khởi động và chạy lại bao nhiêu lần cũng được. Test dùng database riêng `vstrain_test`, được tạo lại ở đầu mỗi phiên test.
 
 ### Frontend
 

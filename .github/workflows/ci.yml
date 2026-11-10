@@ -22,18 +22,18 @@ jobs:
       db:
         image: postgres:16
         env:
-          POSTGRES_USER: vietstrain
-          POSTGRES_PASSWORD: vietstrain   # database dùng một lần của CI
-          POSTGRES_DB: vietstrain
+          POSTGRES_USER: vstrain
+          POSTGRES_PASSWORD: vstrain   # database dùng một lần của CI
+          POSTGRES_DB: vstrain
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U vietstrain -d vietstrain"
+          --health-cmd "pg_isready -U vstrain -d vstrain"
           --health-interval 3s
           --health-timeout 3s
           --health-retries 20
     env:
-      VS_DATABASE_URL: postgresql+psycopg://vietstrain:vietstrain@localhost:5432/vietstrain
+      VS_DATABASE_URL: postgresql+psycopg://vstrain:vstrain@localhost:5432/vstrain
       VS_DATA_DIR: /tmp/vstrain/data
       VS_WORK_DIR: /tmp/vstrain/work
     defaults:
@@ -80,19 +80,19 @@ jobs:
       db:
         image: postgres:16
         env:
-          POSTGRES_USER: vietstrain
-          POSTGRES_PASSWORD: vietstrain   # database dùng một lần của CI
-          POSTGRES_DB: vietstrain
+          POSTGRES_USER: vstrain
+          POSTGRES_PASSWORD: vstrain   # database dùng một lần của CI
+          POSTGRES_DB: vstrain
         options: >-
-          --health-cmd "pg_isready -U vietstrain -d vietstrain"
+          --health-cmd "pg_isready -U vstrain -d vstrain"
           --health-interval 3s
           --health-timeout 3s
           --health-retries 20
     env:
       PGHOST: db
-      PGUSER: vietstrain
-      PGPASSWORD: vietstrain
-      PGDATABASE: vietstrain
+      PGUSER: vstrain
+      PGPASSWORD: vstrain
+      PGDATABASE: vstrain
     steps:
       - uses: actions/checkout@v5
       - run: sh deploy/backup/test-backup.sh

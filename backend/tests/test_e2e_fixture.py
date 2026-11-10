@@ -8,8 +8,8 @@ from e2e.fixture import choose_dengue, require_e2e_database, round_robin, synthe
 @pytest.mark.parametrize(
     "url",
     [
-        "postgresql+psycopg://vietstrain:vietstrain@db:5432/vietstrain",
-        "postgresql+psycopg://vietstrain:vietstrain@db:5432/vietstrain_test",
+        "postgresql+psycopg://vstrain:vstrain@db:5432/vstrain",
+        "postgresql+psycopg://vstrain:vstrain@db:5432/vstrain_test",
         "postgresql+psycopg://vstrain_e2e:e2e@db:5432/vstrain_e2e_old",
     ],
 )

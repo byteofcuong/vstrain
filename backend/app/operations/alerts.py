@@ -27,10 +27,11 @@ SLOW_FAST_LANE = dt.timedelta(minutes=10)
 SLOW_OTHER = dt.timedelta(hours=12)
 # Lần nạp thành công gần nhất cũ hơn chu kỳ của nguồn cộng chừng này thì đã lỡ ít nhất một lần.
 INGEST_SLACK = dt.timedelta(hours=12)
-# Tên file (kèm thư mục con) mà `deploy/backup/backup.sh` ghi; ngày đọc từ tên như script đó.
+# Tên file (kèm thư mục con) mà `deploy/backup/backup.sh` ghi, cả cặp hằng ngày lẫn cặp mang giờ của `once` (Phase 64);
+# ngày đọc từ tên như script đó.
 BACKUP_PARTS = {
-    "db": re.compile(r"^db/vietstrain-(\d{8})\.dump$"),
-    "builds": re.compile(r"^builds/builds-(\d{8})\.tar\.gz$"),
+    "db": re.compile(r"^db/vstrain-(\d{8})(?:-\d{6})?\.dump$"),
+    "builds": re.compile(r"^builds/builds-(\d{8})(?:-\d{6})?\.tar\.gz$"),
 }
 _LEVELS = {"error": 0, "warning": 1, "info": 2}
 
