@@ -45,8 +45,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements*.txt
-      - run: pip install -r requirements.txt -r requirements-dev.txt
+          cache-dependency-path: backend/requirements*.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
       - run: ruff check .
       - run: ruff format --check .
       # Test đánh dấu `tools` (Augur, Nextclade, IQ-TREE) tự bỏ qua: chúng chỉ chạy trong image worker.

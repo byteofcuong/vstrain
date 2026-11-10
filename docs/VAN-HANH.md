@@ -164,21 +164,17 @@ $P exec -T db psql -U vietstrain -d postgres -c "DROP DATABASE vietstrain_old"
 
 ## 8. Soát lỗ hổng của thư viện
 
-Chạy ngày 2026-11-21, trên các file khoá của commit Phase 64:
-
-| Lệnh | Kết quả |
-|---|---|
-| `npm audit --omit=dev` (thư viện vào bản build) | 0 lỗ hổng |
-| `npm audit` (cả công cụ phát triển) | 9 mức trung bình, cùng một gốc: `minimatch` 10.2.6 (GHSA-g3hv-75wg-m249, từ chối dịch vụ khi khớp một mẫu glob dựng sẵn), kéo vào qua `eslint` và `typescript-eslint` |
-| `pip-audit -r backend/requirements.txt -r backend/requirements-dev.txt` | 1 lỗ hổng: `pytest` 8.4.2 (PYSEC-2026-1845, sửa ở 9.0.3). Thư viện chạy (`requirements.txt`): 0 |
-
-Cả hai lỗ hổng còn lại nằm trong công cụ chỉ chạy trên máy phát triển và trên CI. Chúng không có trong image `prod` (`pytest`) hay trong frontend đã build (`minimatch`). `minimatch` chỉ đọc mẫu glob trong cấu hình lint của chính repo; `pytest` chỉ chạy test của repo. Vì vậy chưa nâng phiên bản: nâng `pytest` lên 9 là đổi một phiên bản lớn, cần chạy lại cả hai bộ test.
+| Ngày | Lệnh | Kết quả |
+|---|---|---|
+| 2026-11-21 (Phase 64) | `npm audit` | 9 mức trung bình, cùng một gốc: `minimatch` 10.2.6 (GHSA-g3hv-75wg-m249), qua `eslint` và `typescript-eslint`; `npm audit --omit=dev`: 0 |
+| 2026-11-21 (Phase 64) | `pip-audit` trên `requirements*.txt` | `pytest` 8.4.2 (PYSEC-2026-1845); thư viện chạy: 0 |
+| 2026-11-22 (Phase 65) | `npm audit` sau `npm audit fix` | 0 (`minimatch` 11.0.9, `eslint` 10.15.0, `typescript-eslint` 8.73.0) |
+| 2026-11-22 (Phase 65) | `pip-audit --require-hashes` trên hai file khoá | 0 (`pytest` 9.0.3) |
 
 Chạy lại trước mỗi lần nâng cấp. `pip-audit` không có trong image; chạy nó trong một container dùng một lần:
 
 ```bash
-docker run --rm -v "$PWD/backend:/src:ro" python:3.12-slim \
-  python -c "import subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'pip-audit']); sys.exit(subprocess.call([sys.executable, '-m', 'pip_audit', '-r', '/src/requirements.txt', '-r', '/src/requirements-dev.txt']))"
+docker run --rm -v "$PWD/backend:/src:ro" python:3.12-slim   python -c "import subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'pip-audit']); sys.exit(subprocess.call([sys.executable, '-m', 'pip_audit', '--require-hashes', '-r', '/src/requirements.lock', '-r', '/src/requirements-dev.lock']))"
 (cd frontend && npm audit)
 ```
 

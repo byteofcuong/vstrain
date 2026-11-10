@@ -6,9 +6,10 @@
 FROM python:3.12-slim AS base
 
 WORKDIR /srv/backend
-# Cài thư viện trước để tận dụng cache.
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# Cài thư viện trước để tận dụng cache. File khoá có hash của mọi gói, kể cả gói phụ thuộc (Phase 65; sinh lại bằng
+# pip-compile, README mục "Cập nhật thư viện").
+COPY requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY . .
 ENV PYTHONPATH=/srv/backend PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
@@ -17,5 +18,5 @@ RUN groupadd --system --gid 999 vstrain && useradd --system --uid 999 --gid 999 
 USER vstrain
 
 FROM base AS dev
-COPY requirements-dev.txt ./
-RUN pip install --no-cache-dir -r requirements-dev.txt
+COPY requirements-dev.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements-dev.lock

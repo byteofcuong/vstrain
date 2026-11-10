@@ -7,8 +7,9 @@ FROM nextstrain/base:build-20260930T105229Z AS base
 
 # Thư viện của backend nằm trong một venv riêng, để không đụng tới các gói Python mà Augur phụ thuộc.
 RUN python3 -m venv /opt/vstrain
-COPY requirements.txt /tmp/
-RUN /opt/vstrain/bin/pip install --no-cache-dir -r /tmp/requirements.txt
+# File khoá có hash của mọi gói, kể cả gói phụ thuộc (Phase 65).
+COPY requirements.lock /tmp/
+RUN /opt/vstrain/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock
 
 # Thư mục làm việc của job thuộc về user thường; volume gắn vào đây thừa hưởng quyền này.
 RUN mkdir -p /work && chown nextstrain:nextstrain /work
@@ -26,6 +27,6 @@ FROM base AS prod
 
 FROM base AS dev
 USER root
-COPY requirements-dev.txt /tmp/
-RUN /opt/vstrain/bin/pip install --no-cache-dir -r /tmp/requirements-dev.txt
+COPY requirements-dev.lock /tmp/
+RUN /opt/vstrain/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements-dev.lock
 USER nextstrain
