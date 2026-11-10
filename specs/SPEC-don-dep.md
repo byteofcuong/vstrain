@@ -45,7 +45,7 @@ Bốn phần, mỗi phần một commit.
   4. đặt lại mật khẩu;
   5. chép volume `vietstrain_pgdata` sang `vstrain_pgdata`;
   6. khôi phục `drill`.
-- Volume cũ được giữ tới khi người dùng cho xoá.
+- Volume cũ được giữ tới khi người dùng cho xoá (đã xoá sau phase).
 - `name.test.ts` bỏ các mẫu cho phép tên cũ. Từ đó tên cũ chỉ còn được nhắc trong tài liệu lịch sử, ADR-014 và hướng dẫn chuyển bản cài cũ.
 
 **C.**
@@ -120,7 +120,7 @@ Báo cáo đồ án (bản đầy đủ và bản gọn) sửa theo cùng nguồ
   dùng đường dẫn module cũ; chúng là bằng chứng lịch sử, không chạy lại.
 - Số đo Auspice của Phase 65 chạy `auspice view` trong image worker; máy lúc đo chậm hơn giai đoạn đầu (cây tổng hợp
   1 nghìn tip 0,75 so với 0,37 giây), nên chỉ so với VStrain đo cùng buổi.
-- Volume `vietstrain_pgdata`, `vietstrain_work` và các bản dump tên cũ còn giữ, chờ người dùng cho xoá.
+- Volume `vietstrain_pgdata`, `vietstrain_work` và các bản dump tên cũ đã xoá sau khi kiểm bản mới (người dùng cho phép).
 
 ## Kiểm chứng
 
