@@ -12,7 +12,7 @@ from app.build.selection import NotBuildable, buildable, choose, select_samples
 from app.models import Build, DatasetDef, Sample, SampleAlignment, SampleSequence
 from app.pathogens import get_pathogen
 from app.pathogens.registry import PATHOGENS
-from tests.support import add_sample
+from tests.support import add_pathogen, add_sample
 
 
 def add_sequence(session, sample: Sample, sequence: str) -> None:
@@ -344,6 +344,7 @@ def test_only_accepted_samples_are_chosen(session, status):
 )
 def test_choosing_samples_for_a_tree_the_workflow_cannot_make_is_refused(session, pathogen, serotype, gene):
     add_genome(session, "Vietnam", 2019)
+    add_pathogen(session, pathogen)
     dataset = make_dataset(session, slug="other", pathogen=pathogen, serotype=serotype, gene=gene, lineage=None)
 
     assert not buildable(dataset)

@@ -9,14 +9,17 @@ from pydantic import Field
 from sqlalchemy import func, select
 
 from app.accounts.api import AdminUser
-from app.accounts.service import record
 from app.apimodel import ApiModel
+from app.audit import record
 from app.build.selection import NotBuildable
 from app.config import settings
 from app.db import SessionDep
 from app.errors import INVALID_PARAMETERS, ApiError, invalid_parameter
 from app.jobs import presence
-from app.jobs.schedule import (
+from app.models import DatasetDef, Job, JobStatus, JobStep, ScheduleCheck
+from app.operations import alerts, jobs, places
+from app.pathogens.registry import PATHOGENS
+from app.scheduling.schedule import (
     HOLD_MAX_MINUTES,
     HOLD_REASON_CHARS,
     BuildAlreadyWaiting,
@@ -25,9 +28,6 @@ from app.jobs.schedule import (
     request_build,
     schedule_hold,
 )
-from app.models import DatasetDef, Job, JobStatus, JobStep, ScheduleCheck
-from app.operations import alerts, jobs, places
-from app.pathogens.registry import PATHOGENS
 
 router = APIRouter(prefix="/api/admin", tags=["operations"])
 

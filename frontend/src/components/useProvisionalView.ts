@@ -1,0 +1,116 @@
+import { useEffect, useMemo } from "react";
+
+import type { Placements } from "../api";
+import type { Manifest } from "../data/load";
+import { codesSelectionMask } from "../map/placement";
+import type { MapData } from "../map/types";
+import type { Column } from "../tree/columns";
+import type { Filters } from "../tree/filter";
+import type { Tree } from "../tree/parse";
+import { attachProvisional, provisionalMask, unknownFilterColumns, type Provisional } from "../tree/provisional";
+
+/** Các tip tạm của dataset: đang tải, đã có, hoặc tải không được (cây vẫn xem được, chỉ thiếu tip tạm). */
+export type PlacementsState = { state: "loading" } | ({ state: "ready" } & Placements) | { state: "error" };
+
+/** Tip tạm như bản đồ đếm: mã tỉnh, mã vùng, có đang hiện không, có phải mẫu nước nhà không. */
+export interface MapProvisional {
+  units: (string | null)[];
+  regions: (string | null)[];
+  visible: Uint8Array;
+  home: Uint8Array;
+}
+
+export interface ProvisionalView {
+  provisional: Provisional | null;
+  provisionalVisible: Uint8Array | null;
+  /** Các cột đang lọc mà tip tạm không có giá trị (thanh bên nói vì sao tip tạm bị ẩn). */
+  provisionalHiddenBy: string[];
+  mapProvisional: MapProvisional | null;
+  /** Chỉ số của tip tạm đang chọn; -1 khi không có. */
+  provisionalIndex: number;
+}
+
+/**
+ * Tip tạm trên cây đang mở (Phase 34; tách khỏi `OpenDataset`, Phase 65): gắn vào cây, lọc như tip của build, đếm trên
+ * bản đồ, và chọn mẫu mà địa chỉ trang chỉ vào.
+ */
+export function useProvisionalView({
+  tree,
+  manifest,
+  placements,
+  filters,
+  mapData,
+  placesState,
+  showProvisional,
+  columns,
+  homeCountry,
+  selectedProvisional,
+  wantedTip,
+  selectProvisional,
+  selectTip,
+}: {
+  tree: Tree | null;
+  manifest: Manifest | null;
+  placements: PlacementsState;
+  filters: Filters;
+  mapData: MapData | null;
+  placesState: "loading" | "ready" | "error";
+  showProvisional: boolean;
+  columns: ReadonlyMap<string, Column>;
+  homeCountry: string;
+  selectedProvisional: string | null;
+  wantedTip: string | null;
+  selectProvisional(id: string | null): void;
+  selectTip(tip: number): void;
+}): ProvisionalView {
+  // Tip tạm chỉ có nghĩa với cây của đúng build mà chúng được gắn vào: build của trang khác đi thì bỏ qua.
+  const provisional = useMemo(() => {
+    if (!tree || !manifest || placements.state !== "ready" || placements.buildId !== manifest.build.id) return null;
+    const attached = attachProvisional(tree, placements.items);
+    return attached.tips.length > 0 ? attached : null;
+  }, [tree, manifest, placements]);
+  // Bộ lọc địa bàn cho tip tạm: xếp từ mã tỉnh, mã vùng của chúng, cùng luật và cùng lúc với tip của build (bản đồ
+  // và danh mục địa bàn đã tải xong; trước đó tip của build cũng chưa bị lọc theo địa bàn).
+  const provisionalInArea = useMemo(() => {
+    if (!provisional || !filters.area || !mapData || placesState !== "ready") return null;
+    const units = provisional.tips.map((tip) => tip.unitCode);
+    const regions = provisional.tips.map((tip) => tip.regionCode);
+    return codesSelectionMask(mapData, filters.area, units, regions);
+  }, [provisional, filters.area, mapData, placesState]);
+  const provisionalVisible = useMemo(() => {
+    if (!provisional) return null;
+    return showProvisional
+      ? provisionalMask(provisional, filters, columns, provisionalInArea)
+      : new Uint8Array(provisional.tips.length);
+  }, [provisional, showProvisional, filters, columns, provisionalInArea]);
+  const provisionalHiddenBy = useMemo(
+    () => (provisional ? unknownFilterColumns(provisional, filters) : []),
+    [provisional, filters],
+  );
+  // Bản đồ đếm tip tạm chỉ khi chúng đang được hiện trên cây (công tắc ở thanh bên).
+  const mapProvisional = useMemo(
+    () =>
+      provisional && provisionalVisible && showProvisional
+        ? {
+            units: provisional.tips.map((tip) => tip.unitCode),
+            regions: provisional.tips.map((tip) => tip.regionCode),
+            visible: provisionalVisible,
+            home: Uint8Array.from(provisional.tips, (tip) => (tip.attributes.country === homeCountry ? 1 : 0)),
+          }
+        : null,
+    [provisional, provisionalVisible, showProvisional, homeCountry],
+  );
+  const provisionalIndex = provisional
+    ? provisional.tips.findIndex((one) => one.internalId === selectedProvisional)
+    : -1;
+
+  // Địa chỉ trang chỉ vào một mẫu: chọn nó khi cây và các tip tạm đã về. Mẫu đã thành tip chính thức thì chọn
+  // tip đó.
+  useEffect(() => {
+    if (!wantedTip || !tree || placements.state === "loading") return;
+    if (provisional?.tips.some((one) => one.internalId === wantedTip)) selectProvisional(wantedTip);
+    else if (tree.tipNames.includes(wantedTip)) selectTip(tree.tipNames.indexOf(wantedTip));
+  }, [wantedTip, tree, placements.state, provisional, selectProvisional, selectTip]);
+
+  return { provisional, provisionalVisible, provisionalHiddenBy, mapProvisional, provisionalIndex };
+}

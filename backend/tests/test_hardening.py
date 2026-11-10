@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.jobs import worker as worker_module
+from app.scheduling import worker as worker_module
 
 DOCS = ("/api/docs", "/api/openapi.json", "/api/redoc")
 STATUSES = (

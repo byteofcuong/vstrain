@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session, aliased
 
 from app.jobs import presence
 from app.jobs.queue import FAST_LANE
-from app.jobs.schedule import INGEST_JOB, schedule_hold
 from app.models import Job, JobStatus
 from app.pathogens.registry import Pathogen
+from app.scheduling.schedule import INGEST_JOB, schedule_hold
 
 FAILED_WINDOW = dt.timedelta(hours=24)
 # Chờ lâu hơn thế là bất thường: việc của làn nhanh chạy trong vài giây; việc khác (dựng cây) có thể xếp hàng vài giờ

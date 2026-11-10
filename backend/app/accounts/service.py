@@ -9,13 +9,13 @@ import functools
 import hashlib
 import re
 import secrets
-from typing import Any
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.accounts.passwords import WeakPassword, check_policy, hash_password, same_password, verify_password
+from app.audit import record
 from app.models import AppUser, AuditLog, Lab, TrustedDevice, UserRole, UserSession
 
 # Phiên hết hạn sau 7 ngày không dùng, và muộn nhất 30 ngày sau lúc đăng nhập dù vẫn đang dùng.
@@ -85,11 +85,6 @@ def _is_email(email: str) -> bool:
     surrogate lẻ không viết được thành UTF-8, nên chúng không được đi tới câu truy vấn.
     """
     return len(email) <= 254 and email.isprintable() and _EMAIL.fullmatch(email) is not None
-
-
-def record(session: Session, actor_id: int | None, action: str, subject: str | None = None, **detail: Any) -> None:
-    """Thêm một dòng nhật ký. Không bao giờ đưa mật khẩu hay token vào `detail`."""
-    session.add(AuditLog(actor_id=actor_id, action=action, subject=subject, detail=detail))
 
 
 def _is_name(name: str) -> bool:

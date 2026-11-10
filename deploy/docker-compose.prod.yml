@@ -112,12 +112,12 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
-    command: ["python", "-m", "app.jobs.worker"]
+    command: ["python", "-m", "app.scheduling.worker"]
 
   # Làn nhanh: kiểm tra mẫu vừa nộp, publish lại, gắn lại tip tạm (Phase 56).
   ingest:
     <<: *worker
-    command: ["python", "-m", "app.jobs.worker", "--lane", "fast"]
+    command: ["python", "-m", "app.scheduling.worker", "--lane", "fast"]
 
   # Sao lưu mỗi ngày một cặp (database rồi thư mục bản dựng) vào VS_HOST_BACKUPS. Thư mục đó vẫn nằm trên máy này:
   # chép nó ra ngoài theo docs/VAN-HANH.md, mục "Sao lưu ra ngoài máy".

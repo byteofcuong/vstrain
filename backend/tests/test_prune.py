@@ -15,8 +15,8 @@ from app.build.prune import prune_builds
 from app.build.publish import build_folder
 from app.config import Settings, settings
 from app.jobs import queue
-from app.jobs.worker import _housekeeping
 from app.models import AuditLog, Build, BuildSample, DatasetDef
+from app.scheduling.worker import _housekeeping
 from tests.support import add_sample
 
 NOW = dt.datetime(2026, 10, 14, 12, 0, tzinfo=dt.UTC)
@@ -508,7 +508,7 @@ def test_no_row_is_removed_when_the_folder_of_its_dataset_is_not_there(session, 
 
 
 def test_the_worker_takes_its_retention_and_the_number_of_builds_to_keep_from_the_settings(monkeypatch):
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     seen = {}
 

@@ -12,10 +12,10 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.accounts.service import record
+from app.audit import record
 from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
-from app.jobs.schedule import queue_republish
+from app.jobs.republish import queue_republish
 from app.models import AdminUnit, AppUser, PlaceAlias, Sample
 
 _UNIT_CODE = re.compile(r"[a-z0-9]+:[a-z0-9-]+")

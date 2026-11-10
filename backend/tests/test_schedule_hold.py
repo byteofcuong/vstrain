@@ -13,8 +13,10 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 from app import cli
-from app.jobs import schedule
-from app.jobs.schedule import (
+from app.models import AuditLog, ScheduleHold
+from app.pathogens import get_pathogen
+from app.scheduling import schedule
+from app.scheduling.schedule import (
     enqueue_due_builds,
     enqueue_due_ingests,
     hold_schedule,
@@ -22,8 +24,6 @@ from app.jobs.schedule import (
     request_build,
     schedule_hold,
 )
-from app.models import AuditLog, ScheduleHold
-from app.pathogens import get_pathogen
 from tests.test_build_selection import add_genome
 from tests.test_schedule import NOW, at, build_jobs, ingest_jobs, scheduled
 

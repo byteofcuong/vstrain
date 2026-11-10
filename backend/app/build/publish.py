@@ -34,6 +34,7 @@ from app.config import settings
 from app.jobs import queue
 from app.models import AdminUnit, Build, BuildSample, DatasetDef, Lab, Sample, Submission
 from app.pathogens.registry import PATHOGENS
+from app.samples.importer import ACKNOWLEDGEMENTS
 from app.samples.queries import is_public, lock_for_publish
 
 FORMAT_VERSION = 2
@@ -57,7 +58,6 @@ WEBAPP_COLUMNS = (
 # Phòng đã nộp mẫu (Phase 58, G6): tên hiện tại của phòng, chỉ ở cây của mầm bệnh nhận mẫu nộp; tip GenBank để trống.
 LAB_COLUMN = Attribute("lab", "Phòng nộp mẫu", "Submitting lab")
 # Lời ghi công của bản ghi GenBank; mẫu nộp không bao giờ có các trường này trong bản publish.
-ACKNOWLEDGEMENTS = ("authors", "institution", "url")
 # File do `build_dataset` để lại cạnh cây trong thư mục build.
 FREQUENCIES_SOURCE = "tip-frequencies.json"
 # Chuỗi gốc, khi workflow ghi nó ra file riêng thay vì vào cây (ncov).

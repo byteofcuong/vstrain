@@ -4,13 +4,13 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.build.align import align_batch
 from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleAlignment, SampleSequence
 from app.pathogens import Lineage, get_pathogen
 from app.samples.importer import import_genbank, read_fasta
+from app.submissions.align import align_batch
 from app.submissions.kinds import genome_min_length
 from tests.support import add_sample
 
@@ -137,7 +137,7 @@ def test_aligning_again_replaces_the_previous_result(session, context):
 def test_divergence_threshold_keeps_sylvatic_genotypes_and_rejects_other_serotypes(percent_different, status):
     # Số quan sát trên 21.909 genome: trong một serotype tối đa khoảng 19% (genotype rừng của DENV2),
     # khác serotype khoảng 31%.
-    from app.build.align import _alignment
+    from app.submissions.align import _alignment
 
     length = DENV1.reference_length
     aligned = "A" * length

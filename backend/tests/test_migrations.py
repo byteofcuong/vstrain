@@ -47,6 +47,8 @@ def test_the_status_of_samples_is_not_dropped_while_some_of_them_are_not_public(
     try:
         schema.upgrade(url)
         with engine.begin() as connection:
+            # Từ 0025 mẫu trỏ tới một mầm bệnh có thật; `init-db` ghi các dòng này.
+            connection.execute(text("INSERT INTO pathogen VALUES ('dengue', 'Sốt xuất huyết', 'Dengue')"))
             connection.execute(
                 text(
                     "INSERT INTO sample (display_name, pathogen, source, status, geo_status, published_at) "
@@ -604,6 +606,58 @@ def test_every_submitter_becomes_a_lab_and_owns_the_samples_they_sent():
 
         schema.upgrade(url)
         assert "lab" in table_names(url)
+    finally:
+        engine.dispose()
+        drop_database(name)
+
+
+def test_every_pathogen_already_named_by_a_sample_or_a_dataset_gets_a_row_and_unknown_ones_are_refused_after():
+    # Phase 65 (Z7): bảng `pathogen` nhận mọi mã đã có trong `sample` và `dataset_def`, với tên tạm là chính mã đó
+    # (`init-db` ghi tên thật từ registry ngay sau); downgrade bỏ bảng và giữ nguyên dữ liệu.
+    name = f"{TEST_DATABASE}_pathogens"
+    url = recreate_database(name)
+    engine = create_engine(url)
+    try:
+        schema.upgrade(url, "0024")
+        with engine.begin() as connection:
+            for pathogen in ("dengue", "dengue", "zika"):
+                connection.execute(
+                    text(
+                        "INSERT INTO sample (display_name, pathogen, source, status, geo_status) "
+                        "VALUES ('x', :p, 'genbank', 'accepted', 'missing')"
+                    ),
+                    {"p": pathogen},
+                )
+            connection.execute(
+                text(
+                    "INSERT INTO dataset_def (slug, title, pathogen, serotype, gene, min_length, max_samples) "
+                    "VALUES ('measles-n450', 'x', 'measles', 'all', 'N450', 400, 10)"
+                )
+            )
+
+        schema.upgrade(url)
+        with engine.begin() as connection:
+            rows = connection.execute(text("SELECT id, name_vi, name_en FROM pathogen ORDER BY id")).all()
+            assert [tuple(row) for row in rows] == [
+                ("dengue", "dengue", "dengue"),
+                ("measles", "measles", "measles"),
+                ("zika", "zika", "zika"),
+            ]
+        with pytest.raises(IntegrityError, match="fk_sample_pathogen_pathogen"), engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO sample (display_name, pathogen, source, status, geo_status) "
+                    "VALUES ('x', 'rsv', 'genbank', 'accepted', 'missing')"
+                )
+            )
+
+        schema.downgrade(url, "0024")
+        assert "pathogen" not in table_names(url)
+        with engine.begin() as connection:
+            assert connection.execute(text("SELECT count(*) FROM sample")).scalar_one() == 3
+
+        schema.upgrade(url)
+        assert "pathogen" in table_names(url)
     finally:
         engine.dispose()
         drop_database(name)

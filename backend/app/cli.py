@@ -16,15 +16,17 @@ from sqlalchemy.orm import Session
 from app import schema
 from app.accounts import labs
 from app.accounts import service as accounts
-from app.build.datasets import seed_datasets
+from app.build.datasets import seed_datasets, seed_pathogens
 from app.build.selection import NotBuildable
 from app.db import SessionLocal
 from app.geo.seed import seed_geo
-from app.jobs import queue, schedule
-from app.jobs.schedule import BUILD_JOB, BuildAlreadyWaiting, request_build
+from app.jobs import queue
+from app.jobs.republish import queue_republish
 from app.models import Build, Job, JobStep
 from app.samples.importer import import_genbank
 from app.samples.report import geo_report
+from app.scheduling import schedule
+from app.scheduling.schedule import BUILD_JOB, BuildAlreadyWaiting, request_build
 from app.submissions.ingest import queue_gene_coverage
 
 
@@ -39,6 +41,8 @@ def init_db(args: argparse.Namespace) -> None:
     schema.upgrade()
     run_seed_geo(args)
     with SessionLocal.begin() as session:
+        # Dataset trỏ tới mầm bệnh của nó (khoá ngoại, Phase 65): mầm bệnh trước.
+        seed_pathogens(session)
         created = seed_datasets(session)
     print(f"Đã tạo {created} dataset mặc định.")
     with SessionLocal.begin() as session:
@@ -55,7 +59,7 @@ def run_import_genbank(args: argparse.Namespace) -> None:
             args.metadata,
             args.sequences,
             pathogen=args.pathogen,
-            before_commit=lambda changed: schedule.queue_republish(session, changed),
+            before_commit=lambda changed: queue_republish(session, changed),
         )
     summary = dataclasses.asdict(report) | {"changed": len(report.changed)}
     json.dump(summary, sys.stdout, ensure_ascii=False, indent=2)

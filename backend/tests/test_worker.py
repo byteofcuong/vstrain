@@ -8,8 +8,8 @@ from sqlalchemy import func, select, text, update
 
 from app.jobs import queue
 from app.jobs.steps import JobContext
-from app.jobs.worker import Worker
 from app.models import Job, JobStep
+from app.scheduling.worker import Worker
 from tests.test_run_tool import SPAWN_CHILD, is_running
 
 
@@ -151,7 +151,7 @@ def test_run_forever_stops_when_asked(session, tmp_path):
 
 @pytest.mark.tools
 def test_tool_versions_handler_reports_the_tools_of_the_worker_image(session, tmp_path):
-    from app.jobs.handlers import HANDLERS
+    from app.scheduling.handlers import HANDLERS
 
     job = queue.enqueue(session, "tool_versions")
 
@@ -205,7 +205,7 @@ def test_run_forever_survives_an_error_outside_any_handler(session, tmp_path):
 
 
 def test_a_job_with_an_unknown_parameter_is_rejected(session, tmp_path):
-    from app.jobs.handlers import HANDLERS
+    from app.scheduling.handlers import HANDLERS
 
     jobs = [
         queue.enqueue(session, "build_dataset", {"dataset": "dengue-denv1", "tree_builder_args": "; touch pwned"}),
@@ -238,7 +238,7 @@ def test_a_worker_limited_to_some_kinds_does_not_touch_the_others(session, tmp_p
 
 
 def test_the_kinds_a_worker_is_limited_to_must_be_ones_it_can_run():
-    from app.jobs.worker import selected_kinds
+    from app.scheduling.worker import selected_kinds
 
     handlers = {"quick": None, "slow": None}
 
@@ -336,7 +336,7 @@ def test_an_idle_worker_does_its_housekeeping_and_keeps_what_it_changed(session,
 
 
 def test_only_a_worker_that_builds_trees_checks_the_build_schedule():
-    from app.jobs.worker import builds_trees
+    from app.scheduling.worker import builds_trees
 
     assert builds_trees(None)
     assert builds_trees(frozenset({"build_dataset", "place_pending"}))
@@ -346,7 +346,7 @@ def test_only_a_worker_that_builds_trees_checks_the_build_schedule():
 @pytest.mark.parametrize("builds", [True, False])
 def test_the_schedule_of_a_worker_follows_the_build_schedule_setting(monkeypatch, builds):
     # Phase 51: stack e2e đặt `VS_BUILD_SCHEDULE=off`; lượt xét lịch của worker chung phải nhận đúng cờ đó.
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     calls = []
     monkeypatch.setattr(worker_module, "check_schedules", lambda session, hour, *, builds: calls.append((hour, builds)))
@@ -457,7 +457,7 @@ def test_an_idle_worker_reports_that_it_is_alive_at_start_and_then_no_more_often
 ):
     import threading
 
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     reports = []
     monkeypatch.setattr(worker_module.presence, "report", lambda _s, role, name: reports.append((role, name)))
@@ -473,7 +473,7 @@ def test_an_idle_worker_reports_that_it_is_alive_at_start_and_then_no_more_often
 def test_an_idle_worker_keeps_reporting_while_it_waits(session, tmp_path, monkeypatch):
     import threading
 
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     reports = []
     monkeypatch.setattr(worker_module.presence, "report", lambda _s, role, _name: reports.append(role))
@@ -489,7 +489,7 @@ def test_an_idle_worker_keeps_reporting_while_it_waits(session, tmp_path, monkey
 def test_a_worker_without_a_role_does_not_report(session, tmp_path, monkeypatch):
     import threading
 
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     reports = []
     monkeypatch.setattr(worker_module.presence, "report", lambda *args: reports.append(args))
@@ -553,7 +553,7 @@ def test_a_worker_without_a_role_does_not_report_while_a_job_runs_either(committ
 def test_a_failure_to_report_does_not_stop_the_worker(session, tmp_path, monkeypatch):
     import threading
 
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     def broken(*_args) -> None:
         raise RuntimeError("database went away")
@@ -579,7 +579,7 @@ def test_a_failure_to_report_does_not_stop_the_worker(session, tmp_path, monkeyp
     ],
 )
 def test_main_gives_each_worker_the_role_of_the_kinds_it_takes(monkeypatch, argv, role, kinds):
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     seen = {}
 
@@ -608,7 +608,7 @@ def test_the_fast_lane_takes_the_work_someone_is_waiting_for():
 
 
 def test_a_worker_is_given_a_lane_or_kinds_but_not_both(monkeypatch, capsys):
-    from app.jobs import worker as worker_module
+    from app.scheduling import worker as worker_module
 
     monkeypatch.setattr(worker_module.signal, "signal", lambda *_args: None)
     with pytest.raises(SystemExit):
@@ -629,7 +629,7 @@ T0 = dt.datetime(2026, 11, 4, 10, 0, tzinfo=dt.UTC)
 
 def guard_after(steps: list[tuple[float, float]]) -> list[bool]:
     """Câu trả lời của `SleepGuard` cho từng lần xét: (giây của database, giây đơn điệu) tính từ lần đầu."""
-    from app.jobs.worker import SleepGuard
+    from app.scheduling.worker import SleepGuard
 
     ticks = iter(monotonic for _, monotonic in steps)
     guard = SleepGuard(grace=dt.timedelta(seconds=90), monotonic=lambda: next(ticks))

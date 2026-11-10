@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.build.publish import store_tree
 from app.config import settings
-from app.models import Build, BuildSample, DatasetDef, Sample
+from app.models import Build, BuildSample, DatasetDef, PathogenDef, Sample
 
 TEST_DATABASE = "vstrain_test"
 
@@ -37,6 +37,13 @@ def drop_database(name: str) -> None:
 
 
 _sample_numbers = itertools.count(1)
+
+
+def add_pathogen(session: Session, pathogen: str) -> None:
+    """Thêm dòng `pathogen` cho một mầm bệnh không có trong registry (khoá ngoại, Phase 65); đã có thì để nguyên."""
+    if session.get(PathogenDef, pathogen) is None:
+        session.add(PathogenDef(id=pathogen, name_vi=pathogen, name_en=pathogen))
+        session.flush()
 
 
 def add_sample(session: Session, **fields: Any) -> Sample:

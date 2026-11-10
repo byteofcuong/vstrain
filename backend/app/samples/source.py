@@ -29,7 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.jobs.schedule import queue_republish
+from app.jobs.republish import queue_republish
 from app.jobs.steps import JobContext
 from app.models import Sample, SampleStatus
 from app.pathogens.registry import PATHOGENS, Source

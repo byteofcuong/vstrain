@@ -186,7 +186,7 @@ def test_worker_presence_uses_the_clock_of_the_database(session):
 
 def test_the_housekeeping_of_the_general_worker_forgets_roles_silent_for_a_week(session, tmp_path, monkeypatch):
     from app.config import settings
-    from app.jobs.worker import _housekeeping
+    from app.scheduling.worker import _housekeeping
 
     monkeypatch.setattr(settings, "data_dir", str(tmp_path))
     seen_ago(session, "gone", 7 * 86400 + 60)

@@ -1,12 +1,30 @@
-"""Các dataset mặc định, tạo cùng lúc khởi tạo database, theo `[[datasets]]` của từng `pathogen.toml`."""
+"""Mầm bệnh và các dataset mặc định, tạo cùng lúc khởi tạo database, theo từng `pathogen.toml`."""
 
 from collections.abc import Iterable
 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import DatasetDef
+from app.models import DatasetDef, PathogenDef
 from app.pathogens.registry import PATHOGENS, Pathogen
+
+
+def seed_pathogens(session: Session, pathogens: Iterable[Pathogen] | None = None) -> int:
+    """Ghi mã và tên của mọi mầm bệnh trong cấu hình vào bảng `pathogen` (Phase 65): thêm cái chưa có, sửa tên cái đã
+    có. Dòng của mầm bệnh đã bỏ khỏi cấu hình được giữ, vì mẫu và dataset cũ còn trỏ tới nó."""
+    rows = [
+        {"id": pathogen.id, "name_vi": pathogen.name_vi, "name_en": pathogen.name_en}
+        for pathogen in (PATHOGENS.values() if pathogens is None else pathogens)
+    ]
+    if not rows:
+        return 0
+    statement = insert(PathogenDef).values(rows)
+    statement = statement.on_conflict_do_update(
+        index_elements=[PathogenDef.id],
+        set_={"name_vi": statement.excluded.name_vi, "name_en": statement.excluded.name_en},
+    )
+    session.execute(statement)
+    return len(rows)
 
 
 def seed_datasets(session: Session, pathogens: Iterable[Pathogen] | None = None) -> int:

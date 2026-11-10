@@ -14,7 +14,6 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.build.align import RawSequence, is_nucleotide_text, raw_sequences
 from app.build.deep_json import load_json
 from app.build.publish import build_folder, builds_root
 from app.config import settings
@@ -30,11 +29,12 @@ from app.models import (
     SampleStatus,
     Submission,
 )
+from app.ownership import samples_of
 from app.pathogens import Lineage, get_lineage
 from app.pathogens.lineage import GENOME, GeneReference
 from app.pathogens.registry import PATHOGENS
+from app.submissions.align import RawSequence, is_nucleotide_text, raw_sequences
 from app.submissions.kinds import fits
-from app.submissions.ownership import samples_of
 
 _TIMEOUT_SECONDS = 600
 

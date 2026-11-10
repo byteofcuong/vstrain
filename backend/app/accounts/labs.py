@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts.service import UserNotFound, record
 from app.models import AppUser, Lab, UserRole
-from app.submissions.ownership import sample_count_of_lab, samples_of
+from app.ownership import sample_count_of_lab, samples_of
 
 MAX_NAME = 100
 
@@ -111,7 +111,7 @@ def rename_lab(session: Session, actor: AppUser, lab_id: int, name: str) -> Lab:
     """Đổi tên một phòng, rồi xếp publish lại mọi build hiện hành có mẫu của phòng làm tip: tên phòng là một cột của
     bản publish. Cây không được dựng lại."""
     # Import lúc gọi: `schedule` kéo theo cả hàng đợi job, mà module này được `service` import.
-    from app.jobs.schedule import queue_republish
+    from app.jobs.republish import queue_republish
 
     cleaned = clean_name(name)
     lab = _locked_lab(session, lab_id)

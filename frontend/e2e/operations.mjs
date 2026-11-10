@@ -39,6 +39,9 @@ export function createSmallDataset() {
   return dataset;
 }
 
+/** Mầm bệnh không có `pathogen.toml`, chỉ dataset tạm dưới đây dùng. */
+const UNKNOWN_PATHOGEN = "e2e-none";
+
 /**
  * Một dataset tạm của một mầm bệnh không có `pathogen.toml`: workflow không có đích cho nó, nên "Dựng ngay" bị
  * từ chối và không job nào được xếp.
@@ -46,9 +49,11 @@ export function createSmallDataset() {
 export function createUnbuildableDataset() {
   const tag = randomBytes(4).toString("hex");
   const dataset = { tag, slug: `e2e-${tag}`, title: `Bộ không dựng được ${tag}` };
+  // Dataset trỏ tới một mầm bệnh có dòng trong bảng `pathogen` (khoá ngoại, Phase 65).
+  sql(`INSERT INTO pathogen (id, name_vi, name_en) VALUES ('${UNKNOWN_PATHOGEN}', 'x', 'x') ON CONFLICT DO NOTHING`);
   sql(
     `INSERT INTO dataset_def (slug, title, pathogen, serotype, gene, min_length, max_samples)
-     VALUES ('${dataset.slug}', '${dataset.title}', 'e2e-none', 'all', 'genome', 1, 10)`,
+     VALUES ('${dataset.slug}', '${dataset.title}', '${UNKNOWN_PATHOGEN}', 'all', 'genome', 1, 10)`,
   );
   return dataset;
 }
@@ -75,6 +80,10 @@ export function removeDataset(dataset) {
   sql(`DELETE FROM job WHERE params->>'dataset' = '${slug}'`);
   sql(`DELETE FROM dataset_def WHERE slug = '${slug}'`);
   sql(`DELETE FROM audit_log WHERE subject = 'dataset:${slug}'`);
+  sql(
+    `DELETE FROM pathogen p WHERE p.id = '${UNKNOWN_PATHOGEN}'
+       AND NOT EXISTS (SELECT 1 FROM dataset_def d WHERE d.pathogen = p.id)`,
+  );
   return Number(
     sql(
       `SELECT (SELECT count(*) FROM job WHERE params->>'dataset' = '${slug}')

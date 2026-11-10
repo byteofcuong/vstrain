@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
-from app.jobs import presence, schedule
+from app.jobs import presence
 from app.models import Job
 from app.operations import alerts
 from app.pathogens import get_pathogen
+from app.scheduling import schedule
 
 TODAY = dt.date(2026, 11, 4)
 

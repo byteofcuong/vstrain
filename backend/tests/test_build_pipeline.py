@@ -31,7 +31,7 @@ from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
 from app.submissions.placement import tree_reference
 from tests.publish_check import check_publication
-from tests.support import add_sample, make_build
+from tests.support import add_pathogen, add_sample, make_build
 from tests.test_build_selection import add_genome, add_sequence, add_submitted, ncov_genome
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -67,6 +67,7 @@ def test_a_build_for_an_unknown_dataset_fails_without_running_anything(session, 
 def test_a_tree_the_workflow_cannot_make_fails_before_anything_is_recorded(session, tmp_path, pathogen, serotype, gene):
     # Job đã nằm sẵn trong hàng đợi (xếp trước khi dataset bị đổi, hay xếp bằng tay vào bảng job) cũng phải dừng.
     slug = f"{pathogen}-{serotype}-{gene.lower()}"
+    add_pathogen(session, pathogen)
     session.add(
         DatasetDef(slug=slug, title="x", pathogen=pathogen, serotype=serotype, gene=gene, min_length=1, max_samples=10)
     )

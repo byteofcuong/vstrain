@@ -9,7 +9,7 @@ from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.models import Build, DatasetDef
-from tests.support import add_sample, make_build
+from tests.support import add_pathogen, add_sample, make_build
 
 
 @pytest.fixture
@@ -102,6 +102,7 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
 
 
 def test_a_dataset_of_a_pathogen_the_registry_no_longer_has_is_named_by_its_id(session, client, data_dir):
+    add_pathogen(session, "zika")
     session.add(
         DatasetDef(
             slug="zika-x", title="Zika", pathogen="zika", serotype="x", gene="genome", min_length=1, max_samples=1
@@ -152,6 +153,7 @@ def test_each_tree_says_how_it_shows_dates(session, client, data_dir):
         ("synth-35000", "sars-cov-2", "synthetic", "genome"),
         ("zika-x", "zika", "x", "genome"),
     ]:
+        add_pathogen(session, pathogen)
         session.add(
             DatasetDef(
                 slug=slug, title=slug, pathogen=pathogen, serotype=serotype, gene=gene, min_length=1, max_samples=1

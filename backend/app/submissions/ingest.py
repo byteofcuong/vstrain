@@ -10,12 +10,12 @@ from typing import Any
 
 from sqlalchemy import false, or_, select
 
-from app.build.align import align_sequences, nextclade_version, raw_sequences, read_translations, store_alignments
 from app.jobs import queue
 from app.jobs.steps import JobContext
 from app.models import Job, JobStatus, Sample, SampleAlignment, SampleSequence, SampleStatus, Submission
 from app.pathogens import Lineage, Pathogen, get_lineage, get_pathogen
 from app.pathogens.registry import PATHOGENS
+from app.submissions.align import align_sequences, nextclade_version, raw_sequences, read_translations, store_alignments
 from app.submissions.kinds import (
     coverage_key,
     gene_coverage,

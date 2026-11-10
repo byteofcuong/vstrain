@@ -14,7 +14,7 @@ from app.build.publish import FORMAT_VERSION, publish_build
 from app.geo.seed import seed_geo
 from app.models import Build, BuildSample, DatasetDef, Job, Sample
 from tests.publish_check import check_publication
-from tests.support import BUILT_WITH_COMMIT, TOOL_VERSIONS, add_sample, make_build, rich_tree
+from tests.support import BUILT_WITH_COMMIT, TOOL_VERSIONS, add_pathogen, add_sample, make_build, rich_tree
 
 AWKWARD_NAME = 'Hà_Nội/01/2024 "mẫu" <b>'
 GENBANK_META = {"authors": "Nguyen et al.", "institution": "Viện Pasteur", "url": "https://www.ncbi.nlm.nih.gov/x"}
@@ -305,6 +305,7 @@ def test_a_root_sequence_kept_beside_the_tree_is_used_and_published(session, bui
 def test_a_build_of_a_pathogen_the_registry_no_longer_has_publishes_without_naming_a_repository(
     session, dataset, build, root
 ):
+    add_pathogen(session, "zika")
     dataset.pathogen = "zika"
     session.flush()
 

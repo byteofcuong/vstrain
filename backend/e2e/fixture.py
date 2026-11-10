@@ -275,10 +275,10 @@ def load(sources: Path) -> None:
     from app.config import settings
     from app.db import SessionLocal
     from app.jobs import queue
-    from app.jobs.schedule import BUILD_JOB
     from app.models import DatasetDef
     from app.pathogens.registry import PATHOGENS
     from app.samples.importer import import_genbank
+    from app.scheduling.schedule import BUILD_JOB
 
     require_e2e_database(settings.database_url)
     work = Path(settings.data_dir) / "fixture"

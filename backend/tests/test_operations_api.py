@@ -14,7 +14,7 @@ from app.build.pipeline import republish_build
 from app.build.publish import builds_root, publish_build
 from app.config import settings
 from app.geo.seed import seed_geo
-from app.jobs import queue, schedule
+from app.jobs import queue
 from app.jobs.steps import JobContext
 from app.models import (
     AppUser,
@@ -30,7 +30,8 @@ from app.models import (
     Submission,
 )
 from app.operations import jobs
-from tests.support import add_sample, make_build
+from app.scheduling import schedule
+from tests.support import add_pathogen, add_sample, make_build
 
 PASSWORD = "mật khẩu đủ dài"
 BROWSER = {"X-Requested-With": "vstrain"}
@@ -323,6 +324,7 @@ def test_a_failed_build_is_not_retried_while_another_build_of_the_dataset_is_wai
 
 
 def test_a_failed_build_of_a_tree_the_current_build_path_cannot_make_is_not_retried(session, client, admin):
+    add_pathogen(session, "zika")
     make_dataset(session, "zika-all", pathogen="zika", lineage=None, serotype="all", min_length=5000)
     broken = finished_job(session, "build_dataset", "failed", dataset="zika-all")
 
@@ -437,6 +439,7 @@ def test_an_administrator_asks_for_a_build_now_but_not_for_two_at_once(session, 
 
 
 def test_a_build_now_of_a_tree_the_current_build_path_cannot_make_is_refused_without_a_job(session, client, admin):
+    add_pathogen(session, "zika")
     make_dataset(session, "zika-all", pathogen="zika", lineage=None, serotype="all", min_length=1000)
 
     response = client.post("/api/admin/datasets/zika-all/builds", headers=BROWSER)

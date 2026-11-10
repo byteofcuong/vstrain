@@ -2,7 +2,8 @@
 
 `submission.submitter_id` chỉ còn để biết ai đã nộp. Test này đọc mã của `app/` và chỉ cho phép dùng nó ở đúng các chỗ
 dưới đây; một điều kiện quyền mới viết theo người (`Submission.submitter_id == user.id`) làm test hỏng. Mọi phép so
-`Submission.lab_id` nằm ở `app/submissions/ownership.py`, nơi tài khoản không có phòng được xử lý một lần.
+`Submission.lab_id` nằm ở `app/ownership.py` (trước Phase 65: `app/submissions/ownership.py`), nơi tài khoản không có
+phòng được xử lý một lần.
 """
 
 import ast
@@ -16,7 +17,7 @@ SUBMITTER_ID_ALLOWED = {
     ("submissions/service.py", "hold_limits"): "trần nộp tính theo tài khoản",
     ("submissions/service.py", "describe"): "tên người nộp ở danh sách",
 }
-LAB_COMPARISONS_ALLOWED = {"submissions/ownership.py"}
+LAB_COMPARISONS_ALLOWED = {"ownership.py"}
 
 
 def _uses(tree: ast.AST):

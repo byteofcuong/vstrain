@@ -25,7 +25,12 @@ def engine() -> Iterator[Engine]:
     """Database test được tạo mới và dựng schema bằng migration, một lần cho cả phiên test."""
     recreate_database(TEST_DATABASE)
     schema.upgrade(settings.database_url)
-    from app.db import engine
+    from app.build.datasets import seed_pathogens
+    from app.db import SessionLocal, engine
+
+    # Như `init-db`: mẫu và dataset của test trỏ tới mầm bệnh có thật (khoá ngoại, Phase 65).
+    with SessionLocal.begin() as session:
+        seed_pathogens(session)
 
     yield engine
     engine.dispose()

@@ -16,11 +16,11 @@ from typing import Any, Protocol, TypeVar
 from sqlalchemy import Select, delete, false, func, null, or_, select
 from sqlalchemy.orm import Session
 
-from app.accounts.service import record
+from app.audit import record
 from app.config import settings
 from app.geo.normalize import place_key, strip_diacritics
 from app.jobs import queue
-from app.jobs.schedule import queue_republish
+from app.jobs.republish import queue_republish
 from app.models import (
     AdminUnit,
     AppUser,
@@ -41,12 +41,12 @@ from app.models import (
     UnitLevel,
     UserRole,
 )
+from app.ownership import of_lab
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
 from app.samples.queries import lock_for_visibility_change, public_or
 from app.submissions.confidence import confidence
 from app.submissions.kinds import fits, kind_of, submission_min_length
-from app.submissions.ownership import of_lab
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,

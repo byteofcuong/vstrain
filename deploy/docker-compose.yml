@@ -79,14 +79,14 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
-    command: ["python", "-m", "app.jobs.worker"]
+    command: ["python", "-m", "app.scheduling.worker"]
     restart: on-failure            # worker tự bắt lỗi trong vòng lặp; đây là lớp dự phòng nếu tiến trình vẫn chết
 
   # Worker thứ hai, ở làn nhanh (Phase 56): kiểm tra mẫu vừa nộp, publish lại một build, gắn lại tip tạm (vài giây
   # mỗi việc). Không có nó, các việc này chờ tới khi `worker` dựng xong cây đang dựng, tức hàng chục phút.
   ingest:
     <<: *worker
-    command: ["python", "-m", "app.jobs.worker", "--lane", "fast"]
+    command: ["python", "-m", "app.scheduling.worker", "--lane", "fast"]
 
   # Sao lưu mỗi ngày một bản: database (`pg_dump -Fc`) và thư mục bản dựng, vào `backups/` ở gốc repo; giữ
   # VS_BACKUP_KEEP_DAYS ngày. Khôi phục và diễn tập: README, mục "Sao lưu và khôi phục".

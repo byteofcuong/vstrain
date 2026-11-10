@@ -16,10 +16,18 @@ from app.build import workflow
 from app.build.inputs import start_build
 from app.build.selection import Choice, NotBuildable, inputs_hash, select_samples
 from app.config import Settings
-from app.jobs import queue, schedule, worker
-from app.jobs.schedule import INGEST_JOB, BuildAlreadyWaiting, enqueue_due_builds, enqueue_due_ingests, request_build
+from app.jobs import queue
 from app.models import Build, DatasetDef, Job, SampleAlignment, SampleSequence, ScheduleCheck
 from app.pathogens import get_pathogen, registry
+from app.scheduling import schedule, worker
+from app.scheduling.schedule import (
+    INGEST_JOB,
+    BuildAlreadyWaiting,
+    enqueue_due_builds,
+    enqueue_due_ingests,
+    request_build,
+)
+from tests.support import add_pathogen
 from tests.test_build_selection import add_genome, add_submitted, make_dataset
 
 NOW = dt.datetime(2026, 10, 13, 12, 0, tzinfo=dt.UTC)
@@ -240,6 +248,7 @@ def test_a_build_that_just_ran_is_not_queued_again_when_its_inputs_are_the_same(
 def test_a_dataset_of_a_pathogen_without_a_config_is_left_out_of_the_schedule_without_stopping_it(session):
     # Sau review: một dòng `dataset_def` của mầm bệnh không có `pathogen.toml` (thêm tay, hay cấu hình bị gỡ) không
     # được làm hỏng cả lượt xét lịch.
+    add_pathogen(session, "zika")
     scheduled(session, slug="zika-all", pathogen="zika", serotype="all", lineage=None)
     genome = scheduled(session, slug="dengue-denv1")
     add_genome(session, "Vietnam", 2019)
@@ -254,6 +263,7 @@ def test_a_dataset_of_a_pathogen_without_a_config_is_left_out_of_the_schedule_wi
 
 def test_the_enqueue_command_refuses_a_tree_that_cannot_be_built_with_a_message(session, monkeypatch):
     # Sau review: lệnh dòng lệnh in một dòng lý do (như với dataset không có), không in traceback.
+    add_pathogen(session, "zika")
     scheduled(session, hours=None, slug="zika-all", pathogen="zika", serotype="all", lineage=None)
     monkeypatch.setattr(cli, "SessionLocal", SimpleNamespace(begin=lambda: contextlib.nullcontext(session)))
     args = argparse.Namespace(kind="build_dataset", params='{"dataset": "zika-all"}', priority=0)
@@ -742,6 +752,7 @@ def test_a_dataset_without_samples_is_also_left_alone_for_an_hour(session, count
 
 
 def test_a_dataset_the_workflow_cannot_build_is_recorded_as_such(session):
+    add_pathogen(session, "zika")
     dataset = scheduled(session, slug="zika-all", pathogen="zika", serotype="all", lineage=None)
 
     enqueue_due_builds(session, NOW)

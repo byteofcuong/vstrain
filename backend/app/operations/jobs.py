@@ -7,10 +7,10 @@ quyết định. Lần chạy lại là một job mới; job cũ được giữ 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.accounts.service import record
+from app.audit import record
 from app.jobs import queue
-from app.jobs.schedule import BUILD_JOB, request_build
 from app.models import AppUser, Job, JobStatus, Sample, Submission
+from app.scheduling.schedule import BUILD_JOB, request_build
 
 INGEST_JOB = "ingest_sample"
 

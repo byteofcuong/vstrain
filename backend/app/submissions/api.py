@@ -14,8 +14,8 @@ from sqlalchemy import and_, false, select
 from sqlalchemy.orm import Session
 
 from app.accounts.api import AdminUser, CurrentUser, SessionToken, current_user
-from app.accounts.service import record
 from app.apimodel import ApiModel
+from app.audit import record
 from app.build.deep_json import load_json
 from app.build.publish import build_folder, builds_root
 from app.db import SessionDep
@@ -32,6 +32,7 @@ from app.models import (
     Submission,
     UserRole,
 )
+from app.ownership import of_lab
 from app.pathogens.registry import PATHOGENS
 from app.samples.queries import lock_for_visibility_change, public_or
 from app.samples.visibility import WrongState, change_visibility
@@ -40,7 +41,6 @@ from app.submissions.attributes import provisional_attributes
 from app.submissions.confidence import confidence
 from app.submissions.export import MAX_ROWS as MAX_EXPORT_ROWS
 from app.submissions.export import submissions_tsv
-from app.submissions.ownership import of_lab
 from app.submissions.validate import (
     MAX_BATCH,
     MAX_FASTA_CHARS,

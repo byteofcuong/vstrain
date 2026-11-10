@@ -89,6 +89,18 @@ class SampleStatus(StrEnum):
     HIDDEN = "hidden"  # admin ẩn
 
 
+class PathogenDef(Base):
+    """Một mầm bệnh mà mẫu và dataset trỏ tới (Phase 65). Cấu hình nằm ở `pathogen.toml` (`app/pathogens/registry.py`);
+    bảng này chỉ giữ mã và tên, để database tự từ chối một mã lạ. `init-db` ghi tên từ registry; mầm bệnh đã bỏ khỏi
+    registry vẫn giữ dòng của nó khi còn mẫu hay dataset cũ trỏ tới."""
+
+    __tablename__ = "pathogen"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name_vi: Mapped[str] = mapped_column(String(200))
+    name_en: Mapped[str] = mapped_column(String(200))
+
+
 class Sample(Base):
     """Một mẫu: bản ghi GenBank hoặc mẫu do phòng xét nghiệm nộp.
 
@@ -116,7 +128,7 @@ class Sample(Base):
         unique=True,
     )
     display_name: Mapped[str] = mapped_column(String(300))  # tên hiển thị, không bao giờ đưa cho công cụ ngoài
-    pathogen: Mapped[str] = mapped_column(String(40))
+    pathogen: Mapped[str] = mapped_column(ForeignKey("pathogen.id", ondelete="RESTRICT"))
     source: Mapped[str] = mapped_column(String(20))  # 'genbank' | 'submission'
     # Chỉ mẫu 'accepted' là công khai và được vào build. Mẫu nộp bắt đầu ở 'received', rồi thành 'accepted' hoặc
     # 'rejected' sau bước kiểm tra chất lượng; admin đổi được giữa 'accepted' và 'hidden'.
@@ -215,7 +227,7 @@ class DatasetDef(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     slug: Mapped[str] = mapped_column(String(60), unique=True)  # tên trong URL, ví dụ 'dengue-denv1'
     title: Mapped[str] = mapped_column(String(200))
-    pathogen: Mapped[str] = mapped_column(String(40))
+    pathogen: Mapped[str] = mapped_column(ForeignKey("pathogen.id", ondelete="RESTRICT"))
     # Đích của workflow mà dataset dựng: `serotype` (hay "all") × `gene` (ví dụ "genome", "E").
     serotype: Mapped[str] = mapped_column(String(40))
     gene: Mapped[str] = mapped_column(String(40))

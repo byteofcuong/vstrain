@@ -1,4 +1,4 @@
-"""Worker: lấy job từ hàng đợi và chạy handler tương ứng. Chạy bằng `python -m app.jobs.worker`.
+"""Worker: lấy job từ hàng đợi và chạy handler tương ứng. Chạy bằng `python -m app.scheduling.worker`.
 
 Thêm `--lane fast` để worker chỉ nhận việc của làn nhanh (`queue.FAST_LANE`), hoặc `--only <loại job>...` để chỉ nhận
 vài loại job. Bản triển khai chạy hai worker: một cái nhận mọi loại, một cái ở làn nhanh, để người nộp không phải chờ
@@ -26,8 +26,8 @@ from app.build.prune import prune_builds
 from app.jobs import presence, queue
 from app.jobs.cleanup import purge_work_dirs
 from app.jobs.hardening import forbid_inspection
-from app.jobs.schedule import BUILD_JOB, enqueue_due_builds, enqueue_due_ingests
 from app.jobs.steps import Handler, JobContext, JobStopped
+from app.scheduling.schedule import BUILD_JOB, enqueue_due_builds, enqueue_due_ingests
 
 log = logging.getLogger(__name__)
 
@@ -318,9 +318,9 @@ def main(argv: list[str] | None = None) -> None:
     # Import ở đây để module này dùng được trong test mà không cần kết nối database chính.
     from app.config import settings
     from app.db import SessionLocal
-    from app.jobs.handlers import HANDLERS
+    from app.scheduling.handlers import HANDLERS
 
-    parser = argparse.ArgumentParser(prog="python -m app.jobs.worker", description="Worker chạy job nền")
+    parser = argparse.ArgumentParser(prog="python -m app.scheduling.worker", description="Worker chạy job nền")
     chosen = parser.add_mutually_exclusive_group()
     chosen.add_argument("--only", nargs="+", metavar="KIND", help="chỉ nhận các loại job này")
     chosen.add_argument("--lane", choices=[FAST_LANE_ROLE], help="chỉ nhận việc của làn nhanh")

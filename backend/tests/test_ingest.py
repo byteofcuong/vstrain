@@ -12,15 +12,11 @@ from sqlalchemy import delete, func, select
 
 from app.accounts import passwords
 from app.accounts import service as accounts
-from app.build.align import raw_sequences
 from app.build.selection import select_samples
 from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue
-from app.jobs.handlers import HANDLERS
-from app.jobs.schedule import enqueue_due_builds
 from app.jobs.steps import JobContext
-from app.jobs.worker import Worker
 from app.models import (
     Build,
     BuildSample,
@@ -34,7 +30,11 @@ from app.models import (
 )
 from app.pathogens import get_lineage
 from app.samples.importer import import_genbank, read_fasta
+from app.scheduling.handlers import HANDLERS
+from app.scheduling.schedule import enqueue_due_builds
+from app.scheduling.worker import Worker
 from app.submissions import service
+from app.submissions.align import raw_sequences
 from app.submissions.ingest import GENE_COVERAGE_JOB, ingest_sample, queue_gene_coverage
 from app.submissions.placement import node_names, place_on_build, place_pending
 from tests.support import add_sample

@@ -14,7 +14,6 @@ from sqlalchemy import func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.build.publish import ACKNOWLEDGEMENTS
 from app.config import settings
 from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
@@ -29,6 +28,9 @@ DEFAULT_COLUMNS = {field: field for field in SOURCE_FIELDS}
 PUBLISHED_COLUMNS = ("display_name", "collection_date_raw", "admin_unit_code", "region_code")
 # Trạng thái và lúc công bố chỉ ghi khi chèn mới: cập nhật không được làm hiện lại mẫu admin đã ẩn (Phase 53).
 _INSERT_ONLY = ("status", "published_at")
+
+# Cột ghi công của bản ghi nguồn (tác giả, cơ sở, liên kết), đi vào bản publish (`app/build/publish.py`).
+ACKNOWLEDGEMENTS = ("authors", "institution", "url")
 
 
 @dataclass

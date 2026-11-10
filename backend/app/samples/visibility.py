@@ -9,7 +9,7 @@ Ba việc phải đi cùng nhau trong một transaction:
 
 from sqlalchemy.orm import Session
 
-from app.jobs.schedule import queue_republish
+from app.jobs.republish import queue_republish
 from app.models import Sample, SampleStatus
 from app.samples.queries import lock_for_visibility_change
 from app.samples.source import WITHDRAWN
