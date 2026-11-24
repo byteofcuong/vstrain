@@ -386,7 +386,8 @@ def _store(
 ) -> Sample:
     """Lưu một mẫu đã qua kiểm tra ở trạng thái `received`, kèm chuỗi, lần nộp, job kiểm tra và dòng nhật ký.
 
-    `publish` sai thì `published_at` rỗng: mẫu chưa công bố. Ghi rõ rỗng, vì mặc định của cột là công khai.
+    `publish` sai thì `published_at` rỗng: mẫu chưa công bố. Từ migration 0018 cột không còn mặc định; ghi rõ rỗng cho
+    dễ đọc.
     """
     sample = Sample(
         display_name=cleaned.display_name,
@@ -402,8 +403,8 @@ def _store(
         region_code=unit.parent_code,
         geo_status="province",
         host=cleaned.host,
-        # `null()` chứ không phải `None`: với `None`, SQLAlchemy bỏ cột khỏi câu INSERT và database ghi mặc định
-        # `now()`, tức là công bố.
+        # `null()` chứ không phải `None`: với `None`, SQLAlchemy bỏ cột khỏi câu INSERT. Từ migration 0018 cột không
+        # còn mặc định `now()` nên kết quả cũng là rỗng, nhưng ghi rõ thì không phụ thuộc vào schema.
         published_at=func.now() if publish else null(),
     )
     session.add(sample)
@@ -578,6 +579,9 @@ def edit(
     Ném `LookupError`, `NotTheSubmitter`, `BeingChecked`, `NotEditable` hoặc `InvalidSubmission`; khi đó chưa có
     gì được ghi.
     """
+    # Trước mọi khoá dòng (Phase 66, A2): tên, ngày, địa danh là cột của bản publish; sửa xen giữa lúc một publish
+    # đọc và lúc build của nó thành bản hiện hành thì `queue_republish` không thấy build đó.
+    lock_for_visibility_change(session)
     found = session.execute(
         select(Sample, func.coalesce(of_lab(user), false()), Job.status, Submission)
         .join(Submission, Submission.sample_id == Sample.id)

@@ -17,6 +17,7 @@ from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
 from app.jobs.republish import queue_republish
 from app.models import AdminUnit, AppUser, PlaceAlias, Sample
+from app.samples.queries import lock_for_visibility_change
 
 _UNIT_CODE = re.compile(r"[a-z0-9]+:[a-z0-9-]+")
 _MAX_SPELLINGS = 5
@@ -114,6 +115,9 @@ def resolve_again(session: Session) -> list[int]:
 
 
 def _serialise_alias_changes(session: Session) -> None:
+    # Địa danh của mẫu là cột của bản publish: khoá advisory của việc đổi trạng thái công khai trước, rồi mới tới khoá
+    # của tên thay thế và các khoá dòng (Phase 66, A2).
+    lock_for_visibility_change(session)
     session.execute(select(func.pg_advisory_xact_lock(_ALIAS_LOCK)))
 
 

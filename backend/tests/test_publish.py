@@ -2,6 +2,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -12,7 +13,9 @@ from app import cli
 from app.build.columnar import tree_arrays
 from app.build.publish import FORMAT_VERSION, publish_build
 from app.geo.seed import seed_geo
+from app.jobs.republish import queue_republish
 from app.models import Build, BuildSample, DatasetDef, Job, Sample
+from app.samples.visibility import change_visibility
 from tests.publish_check import check_publication
 from tests.support import BUILT_WITH_COMMIT, TOOL_VERSIONS, add_pathogen, add_sample, make_build, rich_tree
 
@@ -130,6 +133,139 @@ def test_older_publications_that_still_hold_a_withheld_sample_are_removed_at_onc
     assert not [path for path in root.rglob("tree.json") if samples[0].internal_id in path.read_text(encoding="utf-8")]
 
 
+def test_hiding_a_sample_held_only_by_a_superseded_build_removes_it_from_every_publication(
+    session, dataset, samples, build, root, tmp_path, monkeypatch
+):
+    # Phase 66 (#2): mẫu chỉ nằm ở build cũ, không ở bản hiện hành. Trước đây không gì gỡ nó: bản publish của build cũ
+    # còn được phát ở URL cũ tới khi build bị dọn.
+    monkeypatch.setattr("app.build.publish.builds_root", lambda: root)
+    old = root / publish_build(session, build, root)
+    current = make_build(session, dataset, samples[1:], root, tmp_path)
+    publish_build(session, current, root)
+
+    change_visibility(session, samples[0], hide=True)
+    queued = session.scalars(select(Job).where(Job.kind == "publish_build", Job.status == "queued")).all()
+    for job in queued:
+        publish_build(session, session.get(Build, job.params["build_id"]), root)
+
+    assert [job.params for job in queued] == [{"build_id": build.id}]
+    assert not old.exists()
+    assert not [path for path in root.rglob("tree.json") if samples[0].internal_id in path.read_text(encoding="utf-8")]
+    session.expire_all()
+    assert (session.get(Build, current.id).is_current, session.get(Build, build.id).is_current) == (True, False)
+
+
+def test_republishing_an_old_build_first_does_not_remove_what_the_current_build_serves(
+    session, dataset, samples, build, root, tmp_path
+):
+    # Phase 66 (review pha 1): mẫu ở cả build cũ lẫn bản hiện hành. Publish lại build cũ chạy trước thì không được xoá
+    # bản publish mà build hiện hành đang trỏ tới: viewer sẽ hỏng tới khi job của build hiện hành xong.
+    publish_build(session, build, root)
+    current = make_build(session, dataset, samples, root, tmp_path)
+    serving = root / publish_build(session, current, root)
+
+    change_visibility(session, samples[0], hide=True)
+    queued = session.scalars(select(Job).where(Job.kind == "publish_build", Job.status == "queued")).all()
+    assert [job.params["build_id"] for job in queued] == [current.id, build.id]  # bản hiện hành trước
+
+    publish_build(session, build, root)  # thứ tự xấu nhất
+    assert serving.is_dir()
+    publish_build(session, current, root)
+    assert not [path for path in root.rglob("tree.json") if samples[0].internal_id in path.read_text(encoding="utf-8")]
+
+
+def test_a_change_that_is_not_about_privacy_republishes_only_the_current_build(
+    session, dataset, samples, build, root, tmp_path
+):
+    publish_build(session, build, root)
+    current = make_build(session, dataset, samples, root, tmp_path)
+    publish_build(session, current, root)
+
+    queue_republish(session, [samples[0].id])
+
+    queued = session.scalars(select(Job).where(Job.kind == "publish_build", Job.status == "queued")).all()
+    assert [job.params for job in queued] == [{"build_id": current.id}]
+
+
+def test_a_job_whose_build_id_is_not_a_number_does_not_stop_a_republication(session, build, samples, root):
+    # Phase 66 (B7): so bằng `as_integer()` trên mọi dòng job thì một tham số khác kiểu làm cả truy vấn hỏng.
+    publish_build(session, build, root)
+    session.add(Job(kind="publish_build", status="queued", params={"build_id": "x"}))
+    session.flush()
+
+    queue_republish(session, [samples[0].id])
+
+    queued = session.scalars(select(Job.params).where(Job.kind == "publish_build", Job.status == "queued")).all()
+    assert sorted(map(str, queued)) == sorted(map(str, [{"build_id": "x"}, {"build_id": build.id}]))
+
+
+def test_a_publication_folder_left_half_removed_is_written_again(session, build, root):
+    # Phase 66 (B6): `rmtree` ngắt giữa chừng để lại thư mục thiếu file; publish lại ra cùng hash không được coi
+    # nó là đủ.
+    folder = root / publish_build(session, build, root)
+    assert (folder / ".complete").is_file()
+    (folder / ".complete").unlink()
+    (folder / "tips.json").unlink()
+
+    again = root / publish_build(session, build, root)
+
+    assert again == folder
+    assert (folder / "tips.json").is_file() and (folder / ".complete").is_file()
+
+
+def test_a_complete_folder_written_before_the_completion_mark_existed_is_marked_in_place(session, build, root):
+    # Review P66 pha 2, phát hiện 1: dời thư mục đang phát đi rồi mới đặt bản mới vào là vài mili giây 404.
+    folder = root / publish_build(session, build, root)
+    (folder / ".complete").unlink()
+    (folder / "sentinel").write_bytes(b"still the same folder")
+
+    publish_build(session, build, root)
+
+    assert (folder / ".complete").is_file()
+    assert (folder / "sentinel").is_file()
+
+
+def test_a_folder_another_job_completes_meanwhile_is_not_moved_away(session, build, root, monkeypatch):
+    # Review P66 pha 2, phát hiện 1: một publish song song ghi xong cùng nội dung giữa lần kiểm đầu và lần dời.
+    folder = root / publish_build(session, build, root)
+    (folder / ".complete").unlink()
+    (folder / "tips.json").unlink()
+    real_write = Path.write_bytes
+
+    def write_bytes(self, data):
+        if self.name == ".complete" and self.parent.name.startswith(".tmp-"):
+            real_write(folder / "tips.json", b"{}")  # job kia vừa xong
+            real_write(folder / "sentinel", b"theirs")
+            real_write(folder / ".complete", b"")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+
+    publish_build(session, build, root)
+
+    assert (folder / "sentinel").is_file()
+
+
+def test_removing_withheld_publications_removes_the_completion_mark_first(
+    session, dataset, samples, build, root, monkeypatch
+):
+    old = root / publish_build(session, build, root)
+    samples[0].status = "hidden"
+    session.flush()
+    order: list[str] = []
+    real_unlink, real_rmtree = Path.unlink, shutil.rmtree
+    monkeypatch.setattr(
+        Path, "unlink", lambda self, *a, **k: (order.append(f"unlink {self.name}"), real_unlink(self, *a, **k))
+    )
+    monkeypatch.setattr(
+        shutil, "rmtree", lambda path, *a, **k: (order.append(f"rmtree {Path(path).name}"), real_rmtree(path, *a, **k))
+    )
+
+    publish_build(session, build, root)
+
+    assert order.index("unlink .complete") < order.index(f"rmtree {old.name}")
+
+
 def test_a_colour_kept_only_for_a_withheld_sample_leaves_the_publication_too(session, build, samples, root):
     # Review P53, phát hiện 5: workflow dựng thang màu từ đúng các giá trị có trong dữ liệu, nên một giá trị mà chỉ mẫu
     # bị giữ lại có (ở đây "Thailand" của tip thứ ba) vẫn nằm trong thang màu nếu không lọc.
@@ -206,7 +342,9 @@ def test_publishing_again_or_publishing_an_older_build_queues_no_placement(
 def test_a_publication_holds_the_tree_the_tips_the_metadata_and_one_file_per_column(session, build, samples, root):
     folder = root / publish_build(session, build, root)
 
+    # `.complete`: dấu thư mục đã đủ file (Phase 66, B6); nginx không phát tên bắt đầu bằng dấu chấm.
     assert sorted(path.name for path in folder.iterdir()) == [
+        ".complete",
         "auspice.json",
         "col.clade.json",
         "col.country.json",
@@ -371,7 +509,10 @@ def test_the_manifest_describes_the_dataset_and_every_file_with_its_size_and_has
     assert by_key["unit"]["title"] == {"vi": "Tỉnh, thành", "en": "Province"}
     assert (by_key["country"]["source"], by_key["country"]["hasConfidence"]) == ("workflow", True)
     assert (by_key["coverage"]["type"], by_key["role"]["source"]) == ("continuous", "webapp")
-    assert {entry["path"] for entry in listed.values()} == {path.name for path in folder.iterdir()} - {"manifest.json"}
+    assert {entry["path"] for entry in listed.values()} == {path.name for path in folder.iterdir()} - {
+        "manifest.json",
+        ".complete",
+    }
     for entry in listed.values():
         content = (folder / entry["path"]).read_bytes()
         assert (entry["bytes"], entry["sha256"]) == (len(content), hashlib.sha256(content).hexdigest())

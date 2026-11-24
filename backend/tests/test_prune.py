@@ -193,6 +193,24 @@ def test_old_builds_beyond_the_ones_kept_are_removed_with_their_files_and_their_
     del oldest, broken, older
 
 
+def test_a_build_folder_removed_only_in_part_keeps_no_completion_mark(session, tmp_path, monkeypatch):
+    # Phase 66 (B6): xoá dở thì dòng build ở lại; publish lại ra cùng hash không được coi phần còn sót là đủ file.
+    dataset = make_dataset(session)
+    old = make_build(session, tmp_path, dataset, created=90, published=90)
+    make_build(session, tmp_path, dataset, created=80, published=80, current=True)
+    mark = folder_of(tmp_path, dataset, old) / FIRST / ".complete"
+    mark.write_bytes(b"")
+
+    def stop(path, *args, **kwargs):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(prune.shutil, "rmtree", stop)
+
+    assert run(session, tmp_path, keep=0) == {"publications": 0, "builds": 0}
+    assert old.id in build_ids(session)
+    assert not mark.exists()
+
+
 def test_keeping_no_old_build_still_keeps_the_current_one(session, tmp_path):
     dataset = make_dataset(session)
     old = make_build(session, tmp_path, dataset, created=90, published=90)

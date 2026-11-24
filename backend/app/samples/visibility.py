@@ -4,7 +4,8 @@ Ba việc phải đi cùng nhau trong một transaction:
 - đổi trạng thái;
 - khi ẩn: xoá dấu "bị rút khỏi nguồn" (`withdrawn_at`), để quyết định của admin thay cho việc rút tự động; không thì lần
   nạp sau thấy bản ghi trở lại nguồn và tự hiện nó (A6);
-- xếp publish lại mọi build hiện hành có mẫu đó làm tip: file đã publish chỉ đổi khi publish lại (A4).
+- xếp publish lại mọi build hiện hành có mẫu đó làm tip: file đã publish chỉ đổi khi publish lại (A4); khi ẩn, cả
+  build cũ còn bản publish có nó (Phase 66).
 """
 
 from sqlalchemy.orm import Session
@@ -38,4 +39,6 @@ def change_visibility(session: Session, sample: Sample, *, hide: bool, reason: s
     if hide and WITHDRAWN in (sample.meta or {}):
         sample.meta = {key: value for key, value in sample.meta.items() if key != WITHDRAWN}
     session.flush()
-    return queue_republish(session, [sample.id])
+    # Ẩn thì cả build cũ còn bản publish có mẫu này cũng phải publish lại (Phase 66, #2); hiện lại thì chỉ cần bản
+    # hiện hành.
+    return queue_republish(session, [sample.id], superseded=hide)

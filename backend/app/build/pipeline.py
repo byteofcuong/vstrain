@@ -38,6 +38,7 @@ from app.config import settings
 from app.jobs import tools
 from app.jobs.steps import JobContext
 from app.models import Build, BuildSample, DatasetDef, OutcomeReason, Sample, SubmissionOutcome
+from app.samples.queries import lock_for_publish
 
 # Cây lớn làm Bio.Phylo vượt giới hạn đệ quy mặc định của Python (như ở phép đo P1).
 _AUGUR_ENV = {"AUGUR_RECURSION_LIMIT": "100000"}
@@ -96,6 +97,9 @@ def _record_outcomes(
     reasons = _drop_reasons(folder, dataset, sorted(submitted - tips))
     rows = {members[internal_id]: reason for internal_id, reason in reasons.items()}
     rows |= dict.fromkeys(overflow, OutcomeReason.NO_ROOM.value)
+    # Mẫu không còn chỗ không có `build_sample`, nên có thể đã bị xoá trong lúc workflow chạy (Phase 66, B3).
+    existing = set(session.scalars(select(Sample.id).where(Sample.id.in_(rows))))
+    rows = {sample_id: reason for sample_id, reason in rows.items() if sample_id in existing}
     session.execute(delete(SubmissionOutcome).where(SubmissionOutcome.dataset_id == dataset.id))
     session.add_all(
         SubmissionOutcome(sample_id=sample_id, dataset_id=dataset.id, build_id=build_id, reason=reason)
@@ -151,6 +155,9 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
 
     tree_target, frequencies_target = targets(dataset)
     with context.step("publish") as step:
+        # Trước mọi lần ghi (Phase 66, #3): `submission_outcome` giữ khoá KEY SHARE trên dòng mẫu, mà ẩn hay xoá mẫu lấy
+        # khoá advisory độc quyền rồi mới khoá dòng. Lấy khoá advisory sau lần ghi đó là vòng chờ.
+        lock_for_publish(session)
         auspice_path = phylogenetic / tree_target
         tips = tip_names(load_json(auspice_path.read_bytes()))
         # Workflow có thể bỏ mẫu (lọc, không cắt được gen, lệch đồng hồ): build chỉ giữ mẫu thật sự có trong cây.

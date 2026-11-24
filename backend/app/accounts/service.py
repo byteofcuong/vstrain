@@ -269,17 +269,22 @@ def log_in(
     được chờ bởi số lần đăng nhập có trần, không phải bởi mọi request đang tới.
     """
     email = normalize_email(email)
+    # Băm trước khi khoá (Phase 66, A4): khoá dòng rồi mới băm thì các lần thử song song vào một email có thật xếp hàng
+    # sau nhau, vào email lạ thì không, nên thời gian trả lời cho biết email nào có tài khoản.
+    stored = session.scalar(select(AppUser.password_hash).where(AppUser.email == email)) if _is_email(email) else None
+    correct = verify_password(password, stored if stored is not None else unknown_email_hash())
     # Khoá dòng: các lần thử chạy song song không vượt được bộ đếm, và trình duyệt quen của tài khoản thêm lần lượt.
     locked_row = select(AppUser).where(AppUser.email == email).with_for_update(key_share=True)
-    user = session.scalar(locked_row.execution_options(populate_existing=True)) if _is_email(email) else None
+    user = session.scalar(locked_row.execution_options(populate_existing=True)) if stored is not None else None
     if user is None:
-        verify_password(password, unknown_email_hash())
         record(session, None, "login_failed")
         session.flush()
         return None
+    if user.password_hash != stored:
+        # Mật khẩu vừa đổi giữa hai lần đọc: băm lại với bản dưới khoá.
+        correct = verify_password(password, user.password_hash)
     device = _known_device(session, user, device_token, now)
     counter: Counter = device if device is not None else user
-    correct = verify_password(password, user.password_hash)
     if _waiting(counter, now):
         # Đang chờ: lần thử này không được tính thêm và không kéo dài thời gian chờ.
         record(session, user.id, "login_refused")

@@ -50,6 +50,12 @@ export function alertLine(alert: AdminAlert, lang: Lang): AlertLine {
       });
     case "worker_missing":
       return line("alert_worker_missing", { role: named(ROLES, values.role, lang) });
+    case "publish_unfinished":
+      return line(
+        number(values.count) === 1 ? "alert_publish_unfinished_one" : "alert_publish_unfinished",
+        { count: number(values.count), builds: text(values.builds) },
+        "/admin/jobs",
+      );
     case "jobs_failed":
       return line("alert_jobs_failed", { count: number(values.count), id: text(values.latestId) }, "/admin/jobs");
     case "queue_slow":

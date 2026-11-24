@@ -7,10 +7,11 @@ import pytest
 from sqlalchemy import text
 
 from app.jobs import presence
-from app.models import Job
+from app.models import Build, BuildSample, DatasetDef, Job
 from app.operations import alerts
 from app.pathogens import get_pathogen
 from app.scheduling import schedule
+from tests.support import add_sample
 
 TODAY = dt.date(2026, 11, 4)
 
@@ -228,4 +229,48 @@ def test_errors_come_before_warnings(session, tmp_path):
         "error",
         "error",
         "warning",
+    ]
+
+
+def test_a_publication_that_failed_or_was_cancelled_and_was_not_run_again_is_an_error(session, workers_alive):
+    # Phase 66 (A3): ẩn trả 204 khi job publish lại mới chỉ được xếp; job đó hỏng hay bị huỷ thì mẫu còn trên bản
+    # đang phát. Không giới hạn thời gian như `jobs_failed`. Chỉ build hiện hành, hay build cũ còn giữ mẫu không công
+    # khai (review P66 pha 2); build đã bị dọn thì thôi.
+    dataset = DatasetDef(
+        slug="dengue-denv1",
+        title="DENV1",
+        pathogen="dengue",
+        serotype="denv1",
+        gene="genome",
+        min_length=5000,
+        max_samples=10,
+    )
+    session.add(dataset)
+    session.flush()
+    serving = Build(dataset_id=dataset.id, sample_count=1, is_current=True, path="dengue-denv1/b1/p-1")
+    holding, rerun, renamed = (
+        Build(dataset_id=dataset.id, sample_count=1, path=f"dengue-denv1/b{n}/p-1") for n in (2, 3, 4)
+    )
+    # Build đã bị dọn: `path` rỗng, dòng `build_sample` vẫn còn.
+    pruned = Build(dataset_id=dataset.id, sample_count=1, path=None)
+    session.add_all([serving, holding, rerun, renamed, pruned])
+    session.flush()
+    hidden = add_sample(session, status="hidden")
+    # `rerun` và `pruned` cũng giữ mẫu ẩn: chúng chỉ được bỏ qua vì có job sau, hay vì đã bị dọn.
+    for build in (holding, rerun, pruned):
+        session.add(BuildSample(build_id=build.id, sample_id=hidden.id, role="home"))
+    session.add(BuildSample(build_id=renamed.id, sample_id=add_sample(session).id, role="home"))
+    session.flush()
+    make_job(session, "publish_build", "failed", age="2 days", finished="2 days", params={"build_id": pruned.id})
+    make_job(session, "publish_build", "failed", age="3 days", finished="3 days", params={"build_id": serving.id})
+    make_job(session, "publish_build", "cancelled", age="2 days", finished="2 days", params={"build_id": holding.id})
+    make_job(session, "publish_build", "failed", age="2 days", finished="2 days", params={"build_id": rerun.id})
+    make_job(session, "publish_build", "succeeded", age="1 day", finished="1 day", params={"build_id": rerun.id})
+    make_job(session, "publish_build", "failed", age="2 days", finished="2 days", params={"build_id": renamed.id})
+    make_job(session, "publish_build", "failed", age="2 days", finished="2 days", params={"build_id": 999_999})
+
+    items = [item for item in current(session) if item["kind"] == "publish_unfinished"]
+
+    assert [(item["level"], item["values"]) for item in items] == [
+        ("error", {"count": 2, "builds": f"{serving.id}, {holding.id}"})
     ]

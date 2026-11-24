@@ -19,6 +19,7 @@ from app.geo.normalize import place_key
 from app.geo.resolve import GeoStatus, PlaceResolver
 from app.models import Sample, SampleSequence, SampleStatus
 from app.samples.dates import parse_collection_date
+from app.samples.queries import lock_for_visibility_change
 
 # Cột của file metadata được đưa vào cột riêng của bảng `sample`; các cột còn lại vào `meta`. Tên cột của nguồn theo
 # từng trường có thể khác (`[source.columns]` của mầm bệnh, ví dụ accession của ncov là `genbank_accession`).
@@ -156,6 +157,9 @@ def _upsert(
     report: ImportReport,
     before_commit: Callable[[list[int]], object] | None = None,
 ) -> None:
+    # Mỗi lô đổi thứ mà bản publish đọc (tên, ngày, địa danh): khoá advisory trước mọi truy vấn, giữ tới commit của lô
+    # (Phase 66, A2). Publish chờ một lô, không chờ cả lần nạp.
+    lock_for_visibility_change(session)
     samples = [values for values, _ in batch]
     before = {
         row.accession: (row.id, _published(row))

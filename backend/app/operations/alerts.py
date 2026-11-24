@@ -16,8 +16,10 @@ from sqlalchemy.orm import Session, aliased
 
 from app.jobs import presence
 from app.jobs.queue import FAST_LANE
-from app.models import Job, JobStatus
+from app.jobs.republish import PUBLISH_JOB
+from app.models import Build, BuildSample, Job, JobStatus, Sample
 from app.pathogens.registry import Pathogen
+from app.samples.queries import is_public
 from app.scheduling.schedule import INGEST_JOB, schedule_hold
 
 FAILED_WINDOW = dt.timedelta(hours=24)
@@ -68,6 +70,51 @@ def _failed_jobs(session: Session) -> list[dict[str, Any]]:
     )
     ids = session.scalars(failed).all()
     return [_alert("jobs_failed", "warning", count=len(ids), latestId=ids[0])] if ids else []
+
+
+def _unfinished_publications(session: Session) -> list[dict[str, Any]]:
+    """Build có job publish lại hỏng hay bị huỷ mà sau đó chưa có job publish nào cho nó (Phase 66, A3).
+
+    Ẩn, rút, sửa tên trả lời ngay khi job publish lại được xếp; job đó không xong thì bản đang phát còn giá trị cũ, kể
+    cả mẫu không còn công khai. Không giới hạn thời gian như `jobs_failed`: việc này không tự hết.
+    """
+    later = aliased(Job)
+    stopped = (
+        select(Job.params["build_id"].astext)
+        .where(
+            Job.kind == PUBLISH_JOB,
+            Job.status.in_((JobStatus.FAILED.value, JobStatus.CANCELLED.value)),
+            ~select(later.id)
+            .where(
+                later.kind == PUBLISH_JOB,
+                later.id > Job.id,
+                later.params["build_id"] == Job.params["build_id"],
+                later.status != JobStatus.FAILED.value,
+                later.status != JobStatus.CANCELLED.value,
+            )
+            .exists(),
+        )
+        .distinct()
+    )
+    wanted = {
+        int(value) for value in session.scalars(stopped) if value is not None and value.isascii() and value.isdigit()
+    }
+    # Build đã bị dọn thì không còn gì được phát. Build cũ chỉ đáng báo khi nó còn giữ một mẫu không công khai: sửa tên
+    # hay đổi tên phòng không tới được nó thì không sao, vì không ai mở nó từ danh sách (review P66 pha 2).
+    withheld = (
+        select(BuildSample.build_id)
+        .join(Sample, Sample.id == BuildSample.sample_id)
+        .where(BuildSample.build_id == Build.id, ~is_public())
+        .exists()
+    )
+    builds = sorted(
+        session.scalars(
+            select(Build.id).where(Build.id.in_(wanted), Build.path.is_not(None), Build.is_current | withheld)
+        )
+    )
+    if not builds:
+        return []
+    return [_alert("publish_unfinished", "error", count=len(builds), builds=", ".join(map(str, builds)))]
 
 
 def _slow_queue(session: Session) -> list[dict[str, Any]]:
@@ -151,7 +198,9 @@ def current(
 
     `ingest_hour` là `None` (lịch nạp tắt) thì không xét lần nạp; `backup_dir` là `None` thì không xét sao lưu.
     """
-    found = _workers(session, expected) + _failed_jobs(session) + _slow_queue(session)
+    found = (
+        _workers(session, expected) + _unfinished_publications(session) + _failed_jobs(session) + _slow_queue(session)
+    )
     if ingest_hour is not None:
         found += _ingests(session, pathogens)
     if backup_dir is not None:

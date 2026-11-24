@@ -375,7 +375,8 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
 
         with context.step("withdraw") as step:
             withdrawn = withdraw_missing(session, pathogen.id, present, started)
-            queue_republish(session, list(withdrawn.values()))
+            # Rút là quyền riêng tư như ẩn: cả build cũ còn bản publish có mẫu đó (Phase 66, #2).
+            queue_republish(session, list(withdrawn.values()), superseded=True)
             session.commit()
             step.metrics["withdrawn"] = len(withdrawn)
     finally:

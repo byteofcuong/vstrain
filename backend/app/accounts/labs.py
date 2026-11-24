@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.accounts.service import UserNotFound, record
 from app.models import AppUser, Lab, UserRole
 from app.ownership import sample_count_of_lab, samples_of
+from app.samples.queries import lock_for_visibility_change
 
 MAX_NAME = 100
 
@@ -113,6 +114,9 @@ def rename_lab(session: Session, actor: AppUser, lab_id: int, name: str) -> Lab:
     # Import lúc gọi: `schedule` kéo theo cả hàng đợi job, mà module này được `service` import.
     from app.jobs.republish import queue_republish
 
+    # Tên phòng là một cột của bản publish: khoá advisory trước mọi khoá dòng, như mọi việc đổi thứ publish đọc
+    # (Phase 66, A2).
+    lock_for_visibility_change(session)
     cleaned = clean_name(name)
     lab = _locked_lab(session, lab_id)
     if cleaned == lab.name:

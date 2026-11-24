@@ -40,6 +40,8 @@ from app.samples.queries import is_public, lock_for_publish
 FORMAT_VERSION = 2
 # Thư mục tạm cũ hơn mức này chắc chắn không còn job nào đang ghi: một lần publish mất chưa tới một giây.
 _STALE_TEMPORARY_SECONDS = 3600
+# File rỗng đánh dấu một thư mục publish đã đủ file (Phase 66, B6); nginx không phát tên bắt đầu bằng dấu chấm.
+COMPLETE = ".complete"
 
 
 @dataclass(frozen=True)
@@ -286,7 +288,7 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
     return files, withheld
 
 
-def _purge_withheld(root: Path, dataset: DatasetDef, keep: str, withheld: list[str]) -> list[str]:
+def _purge_withheld(root: Path, dataset: DatasetDef, keep: set[str | None], withheld: list[str]) -> list[str]:
     """Xoá ngay mọi bản publish khác của dataset còn chứa một mẫu bị giữ lại; trả về các thư mục đã xoá.
 
     Bản bị thay thế thường được giữ ít nhất một ngày (`build/prune.py`) để trình duyệt đang tải nó không hỏng giữa
@@ -297,13 +299,20 @@ def _purge_withheld(root: Path, dataset: DatasetDef, keep: str, withheld: list[s
     removed = []
     for publication in sorted((root / dataset.slug).glob("b*/p-*")):
         relative = publication.relative_to(root).as_posix()
-        if relative == keep or publication.is_symlink() or not publication.is_dir():
+        if relative in keep or publication.is_symlink() or not publication.is_dir():
             continue
         tree = publication / "tree.json"
         if tree.is_file() and any(needle in tree.read_bytes() for needle in needles):
-            shutil.rmtree(publication)
+            remove_publication(publication)
             removed.append(relative)
     return removed
+
+
+def remove_publication(folder: Path, *, ignore_errors: bool = False) -> None:
+    """Xoá một thư mục publish, file đánh dấu trước (Phase 66, B6): `rmtree` ngắt giữa chừng thì phần còn lại không
+    còn được `_write_folder` coi là một bản đủ file."""
+    (folder / COMPLETE).unlink(missing_ok=True)
+    shutil.rmtree(folder, ignore_errors=ignore_errors)
 
 
 def _remove_stale_temporaries(parent: Path) -> None:
@@ -315,20 +324,43 @@ def _remove_stale_temporaries(parent: Path) -> None:
 
 
 def _write_folder(final: Path, files: dict[str, bytes]) -> None:
-    """Ghi trọn bộ file vào một thư mục tạm rồi đổi tên: thư mục publish hoặc có đủ, hoặc không tồn tại."""
+    """Ghi trọn bộ file vào một thư mục tạm rồi đổi tên: thư mục publish hoặc có đủ, hoặc không tồn tại.
+
+    Thư mục đủ file mang file đánh dấu `COMPLETE`, ghi trong thư mục tạm (Phase 66, B6). Thư mục đích thiếu nó mà vẫn
+    có đủ file đúng nội dung (ghi trước Phase 66) được đánh dấu tại chỗ, không dời đi: nó đang được phát. Thiếu file hay
+    sai nội dung (bị xoá dở) thì được thay bằng bản mới.
+    """
     _remove_stale_temporaries(final.parent)
-    if final.exists():
+    if (final / COMPLETE).is_file():
+        return
+    if final.is_dir() and all(
+        (final / name).is_file() and (final / name).read_bytes() == content for name, content in files.items()
+    ):
+        (final / COMPLETE).write_bytes(b"")
         return
     temporary = final.parent / f".tmp-{uuid.uuid4().hex}"
     temporary.mkdir(parents=True)
     try:
         for name, content in files.items():
             (temporary / name).write_bytes(content)
+        (temporary / COMPLETE).write_bytes(b"")
+        # Kiểm lại ngay trước khi dời (review P66 pha 2): một publish song song có thể vừa ghi xong cùng nội dung.
+        if (final / COMPLETE).is_file():
+            return
+        if final.exists():
+            # Dời bản dở sang một tên tạm rồi xoá; một job khác dời trước thì thôi.
+            stale = final.parent / f".tmp-{uuid.uuid4().hex}"
+            try:
+                final.rename(stale)
+            except OSError:
+                pass
+            else:
+                shutil.rmtree(stale, ignore_errors=True)
         try:
             temporary.rename(final)
         except OSError:
             # Một job khác vừa publish đúng nội dung này: thư mục đích đã có đủ, không còn gì phải làm.
-            if not final.exists():
+            if not (final / COMPLETE).is_file():
                 raise
     finally:
         # Thư mục tạm do chính hàm này tạo, tên ngẫu nhiên, nằm cạnh thư mục đích.
@@ -376,5 +408,8 @@ def publish_build(session: Session, build: Build, root: Path | None = None, *, q
     build.published_at = func.now()
     session.commit()
     if withheld:
-        _purge_withheld(root, dataset, path, withheld)
+        # Bản mà build hiện hành đang trỏ tới thì không xoá (Phase 66, review pha 1): publish lại một build cũ có thể
+        # chạy trước publish lại của build hiện hành, và xoá nó là viewer hỏng tới khi job kia xong. Job kia tự thay nó.
+        serving = session.scalar(select(Build.path).where(Build.dataset_id == dataset.id, Build.is_current))
+        _purge_withheld(root, dataset, {path, serving}, withheld)
     return path

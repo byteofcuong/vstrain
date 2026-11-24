@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from app import cli
@@ -661,3 +662,48 @@ def test_locking_an_account_while_another_administrator_resets_its_password_does
     finally:
         with engine.begin() as connection:
             connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
+
+
+def test_the_password_is_hashed_before_waiting_for_the_lock_of_the_account(engine, monkeypatch):
+    # Phase 66 (A4): khoá dòng rồi mới băm thì các lần thử song song vào một email có thật xếp hàng, vào email lạ thì
+    # không: thời gian trả lời cho biết email nào có tài khoản.
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    with sessions.begin() as setup:
+        service.create_user(setup, email=EMAIL, display_name="Quản trị", password=PASSWORD, role="admin")
+    calls: list[str] = []
+    real_verify = service.verify_password
+    monkeypatch.setattr(service, "verify_password", lambda *a: (calls.append("verify"), real_verify(*a))[1])
+    try:
+        with sessions() as holder, sessions() as trying:
+            holder.execute(text("SELECT id FROM app_user WHERE email = :e FOR UPDATE"), {"e": EMAIL})
+            trying.execute(text("SET LOCAL lock_timeout = 300"))
+            with pytest.raises(OperationalError, match="lock timeout"):
+                service.log_in(trying, EMAIL, PASSWORD, now=T0)
+            assert calls == ["verify"]
+            trying.rollback()
+            holder.rollback()
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE app_user, audit_log, lab CASCADE"))
+
+
+def test_a_password_changed_between_the_two_reads_is_checked_against_the_new_one(session, monkeypatch):
+    # Phase 66 (A4): băm trước khi khoá nghĩa là đọc mật khẩu hai lần; đổi xen giữa thì phải băm lại bản dưới khoá.
+    user = service.create_user(session, email=EMAIL, display_name="Quản trị", password=PASSWORD, role="admin")
+    session.flush()
+    new_hash = passwords.hash_password("mật khẩu mới đủ dài")
+    real_verify = service.verify_password
+    calls: list[str] = []
+
+    def verify(password, stored):
+        if not calls:
+            session.execute(
+                text("UPDATE app_user SET password_hash = :h WHERE id = :id"), {"h": new_hash, "id": user.id}
+            )
+        calls.append(stored)
+        return real_verify(password, stored)
+
+    monkeypatch.setattr(service, "verify_password", verify)
+
+    assert service.log_in(session, EMAIL, PASSWORD, now=T0) is None
+    assert calls[-1] == new_hash

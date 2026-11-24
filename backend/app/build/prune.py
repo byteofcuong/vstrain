@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.build.publish import build_folder, builds_root
+from app.build.publish import COMPLETE, build_folder, builds_root, remove_publication
 from app.models import Build, DatasetDef, Job, JobStatus
 
 log = logging.getLogger(__name__)
@@ -73,6 +73,10 @@ def _remove_build(session: Session, root: Path, dataset: DatasetDef, build_id: i
         if folder.is_symlink():
             raise OSError(f"{folder} is a symbolic link")
         if folder.exists():
+            # File đánh dấu của mọi bản publish trước (Phase 66, B6): xoá dở thì dòng ở lại, và một lần publish lại
+            # ra cùng hash không được coi thư mục còn sót là đủ file.
+            for mark in folder.glob(f"p-*/{COMPLETE}"):
+                mark.unlink(missing_ok=True)
             shutil.rmtree(folder)
     except OSError:
         log.warning("Could not remove the folder of build %s; its row is kept", build_id, exc_info=True)
@@ -146,5 +150,5 @@ def _prune_dataset(
         if build.published_at is None or build.published_at >= before:
             continue
         for folder in _replaced_publications(root, dataset, build, before):
-            shutil.rmtree(folder, ignore_errors=True)
+            remove_publication(folder, ignore_errors=True)
             removed["publications"] += not folder.exists()

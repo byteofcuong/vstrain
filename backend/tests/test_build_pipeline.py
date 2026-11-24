@@ -657,3 +657,43 @@ def test_publishing_a_fresh_build_again_gives_the_same_publication(session, tmp_
 def test_publishing_an_unknown_build_fails_cleanly(session, tmp_path, build_id):
     with pytest.raises(LookupError, match="No build"):
         republish_build(new_context(session, tmp_path, "publish_build", {"build_id": build_id}))
+
+
+def test_the_publish_step_takes_the_publication_lock_before_it_writes_anything(session, tmp_path, monkeypatch):
+    # Phase 66 (#3): ghi `submission_outcome` (khoá KEY SHARE trên dòng mẫu) trước khoá advisory thì ẩn hay xoá mẫu
+    # đúng lúc đó (khoá advisory độc quyền rồi khoá dòng) thành vòng chờ; PostgreSQL huỷ một bên.
+    from app.build import pipeline
+
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    genome_dataset(session)
+    add_genome(session, "Vietnam", 2019)
+    fake_snakemake(monkeypatch)
+    order: list[str] = []
+    real_record = pipeline._record_outcomes
+    monkeypatch.setattr(pipeline, "lock_for_publish", lambda s: order.append("lock"))
+    monkeypatch.setattr(pipeline, "_record_outcomes", lambda *a: (order.append("outcomes"), real_record(*a))[1])
+
+    build_now(session, tmp_path / "job")
+
+    assert order[:2] == ["lock", "outcomes"]
+
+
+def test_a_sample_left_out_for_want_of_room_and_deleted_during_the_build_does_not_fail_the_publish(session, tmp_path):
+    # Phase 66 (B3): mẫu không còn chỗ không có `build_sample`, nên xoá được giữa lúc dựng.
+    from app.build import pipeline
+
+    seed_geo(session)
+    dataset = genome_dataset(session)
+    build = Build(dataset_id=dataset.id, sample_count=0)
+    session.add(build)
+    session.flush()
+    gone = add_sample(session, source="submission", accession=None)
+    gone_id = gone.id
+    session.execute(delete(Sample).where(Sample.id == gone_id))
+    session.flush()
+
+    dropped = pipeline._record_outcomes(session, dataset, build.id, tmp_path, {}, set(), [gone_id])
+
+    assert dropped == []
+    assert session.scalars(select(SubmissionOutcome)).all() == []

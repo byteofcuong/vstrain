@@ -546,6 +546,22 @@ def test_an_ingest_that_changes_hides_or_shows_a_tip_queues_one_publication_of_i
     assert queued_publications(session) == [build.id]
 
 
+def test_a_record_withdrawn_from_the_source_republishes_an_old_build_that_still_holds_it(session, feed, tmp_path):
+    # Phase 66 (#2): rút là quyền riêng tư như ẩn; bản publish của build cũ vẫn được phát ở URL cũ.
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-1")
+    old = current_build_of(session, ACCESSIONS[:3])
+    old.is_current = False
+    session.commit()
+    session.execute(Job.__table__.delete().where(Job.kind == "publish_build"))
+    session.commit()
+
+    publish(feed, ACCESSIONS[1:])
+    assert ingest_now(session, tmp_path / "job-2")["withdrawn"] == 1
+
+    assert queued_publications(session) == [old.id]
+
+
 def test_a_file_missing_a_required_column_fails_before_anything_is_written(session, feed, tmp_path):
     publish(feed, ACCESSIONS, columns=[column for column in COLUMNS if column != "is_lab_host"])
 

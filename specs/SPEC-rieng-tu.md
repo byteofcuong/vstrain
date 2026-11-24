@@ -190,10 +190,114 @@ Reviewer còn đề nghị 11 mutant; đã thêm cả 11 (P29–P40), cùng muta
 - Node trong còn một con được giữ nguyên, không gộp nhánh. Node trong vẫn mang giá trị suy luận (nước, ngày, độ tin
   cậy) đã tính cả từ mẫu bị cắt; thứ bị cắt là tên, accession, ngày và nơi lấy của chính mẫu đó.
 - Tần suất của tip còn lại giữ như workflow tính; tổng mỗi mốc có thể dưới 1 khi có tip bị cắt.
-- Bản publish trình duyệt đã tải (cache immutable một năm) không gỡ được. Mẫu chỉ có trong build cũ không phải bản
-  hiện hành thì không được xếp publish lại, nên bản publish của build đó chỉ mất ở lần dọn build cũ.
+- Bản publish trình duyệt đã tải (cache immutable một năm) không gỡ được. Từ Phase 66, ẩn hay rút mẫu chỉ có trong
+  build cũ cũng xếp publish lại build đó (xem mục Phase 66).
 - Khoá `VISIBILITY_LOCK` làm việc ẩn chờ một publish đang chạy (vài giây). Việc nạp GenBank giữ khoá độc quyền trong
   bước hiện lại và bước rút, nên publish lại chờ hai bước đó.
 - Lệnh `import-genbank` (CLI) cũng xếp publish lại khi đổi thông tin của tip, như job nạp.
 - Viết test giữ ẩn mẫu: nhớ rằng `queue.claim` lấy job ưu tiên cao trước, nên job publish lại vừa được xếp có thể bị
   lấy thay job đang thử (dùng `kinds`).
+
+## Phase 66: build cũ, thứ tự khoá, đăng nhập
+
+Lần review thứ hai (2026-11-23) tìm thêm các chỗ sau. Mã trong ngoặc là mã của file review.
+
+| Mã | Vấn đề |
+|---|---|
+| #2 (A1, B2) | Ẩn hay rút một mẫu chỉ nằm ở build cũ (không phải bản hiện hành) thì không gì gỡ nó: bản publish của build đó vẫn được phát ở URL cũ tới khi build bị dọn |
+| #3 (B1) | Job dựng cây ghi `submission_outcome` (khoá `KEY SHARE` trên dòng mẫu) trước khi lấy khoá advisory: ẩn hay xoá mẫu đúng lúc đó (khoá advisory độc quyền rồi khoá dòng) thành vòng chờ, PostgreSQL huỷ một bên |
+| A2 | Sửa mẫu, đổi tên phòng, thêm hay xoá tên thay thế, nạp GenBank không lấy khoá advisory: đổi xen giữa lúc publish đọc và lúc build mới thành bản hiện hành thì build đó mang giá trị cũ |
+| A3 | Ẩn trả 204 khi job publish lại mới chỉ được xếp; job đó hỏng hay bị huỷ thì không ai được báo |
+| A4 | Đăng nhập khoá dòng tài khoản rồi mới băm mật khẩu: các lần thử song song vào một email có thật xếp hàng, vào email lạ thì không, nên thời gian trả lời cho biết email nào có tài khoản |
+| B3 | Mẫu nộp không còn chỗ (`overflow`) không có `build_sample`, nên xoá được giữa lúc dựng; bước publish ghi `submission_outcome` cho mẫu đã mất thì job hỏng |
+| B6 | Thư mục publish bị xoá dở (`rmtree` ngắt giữa chừng) bị coi là đủ khi publish lại ra cùng hash |
+| B7 | Tìm job publish đang chờ bằng `params["build_id"].as_integer()` trên mọi dòng job: một dòng có tham số khác kiểu làm cả truy vấn hỏng |
+
+### Thiết kế
+
+- **Build cũ (#2).** `queue_republish(session, ids, superseded=True)` xếp publish lại cả build không hiện hành còn bản
+  publish (`path` có giá trị) có mẫu trong `ids`. Chỉ ẩn (`change_visibility`) và rút (bước `withdraw` của job nạp)
+  dùng cờ này; sửa tên, địa danh, đổi tên phòng chỉ cần bản hiện hành. Publish lại một build cũ không đổi bản hiện
+  hành (`newer_is_current`), ghi một bản publish mới đã cắt tip, rồi `_purge_withheld` xoá mọi bản publish khác của
+  dataset còn chứa mẫu đó, trừ bản mà build hiện hành đang trỏ tới (job của build hiện hành tự thay nó). Job của
+  build hiện hành được xếp trước.
+- **Thứ tự khoá (#3).** `build_dataset` gọi `lock_for_publish` ở dòng đầu của bước `publish`, trước mọi lần ghi.
+  `publish_build` lấy lại khoá đó (khoá theo transaction, lấy lại không sao).
+- **Mọi đường đổi thứ mà bản publish đọc (A2)** lấy `lock_for_visibility_change` trước mọi khoá dòng: `edit`,
+  `rename_lab`, `add_alias`, `remove_alias`, và mỗi lô của bộ nhập (`_upsert`).
+- **Cảnh báo (A3).** `GET /api/admin/alerts` có cảnh báo `publish_unfinished` (mức `error`): một job `publish_build`
+  hỏng hay bị huỷ mà sau nó chưa có job `publish_build` nào cho cùng build đang chờ, đang chạy hay đã xong. Chỉ xét
+  build còn bản publish và là bản hiện hành, hay còn giữ một mẫu không công khai.
+- **Đăng nhập (A4).** Đọc tài khoản không khoá, băm mật khẩu, rồi mới khoá dòng và đọc lại bộ đếm. Mật khẩu đổi giữa
+  hai lần đọc thì băm lại dưới khoá.
+- **B3.** `_record_outcomes` chỉ ghi cho mẫu còn tồn tại.
+- **B6.** Thư mục publish có file đánh dấu `.complete`, ghi trong thư mục tạm trước khi đổi tên. Mọi chỗ xoá thư mục
+  publish (`_purge_withheld`, dọn build) xoá file đánh dấu trước. `_write_folder` gặp thư mục đích thiếu file đánh dấu
+  mà vẫn đủ file đúng nội dung (bản ghi trước Phase 66) thì đánh dấu tại chỗ, không dời thư mục đang phát; thiếu file
+  hay sai nội dung thì ghi bản mới vào thư mục tạm, kiểm lại file đánh dấu ngay trước khi dời bản dở đi, rồi đổi tên.
+- **B7.** So bằng phép chứa: `Job.params.contains({"build_id": id})`.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| V1 | Ẩn hay rút một mẫu chỉ có ở build cũ: sau các job được xếp, không file `tree.json` nào dưới thư mục builds chứa mẫu đó; bản hiện hành không đổi | `test_publish.py`, `test_genbank_source.py` |
+| V2 | Bước publish của `build_dataset` lấy khoá advisory trước khi ghi `submission_outcome` | `test_build_pipeline.py` |
+| V3 | `edit`, `rename_lab`, `add_alias`, `remove_alias`, `_upsert` lấy khoá advisory trước mọi truy vấn khác | `test_visibility_lock.py` |
+| V4 | Job `publish_build` hỏng hay bị huỷ mà chưa có job sau cho cùng build thì có cảnh báo `publish_unfinished`; có job sau thì không | `test_alerts.py` |
+| V5 | Đăng nhập băm mật khẩu trước khi chờ khoá dòng của tài khoản | `test_account_lockout.py` (hai kết nối) |
+| V6 | Mẫu `overflow` bị xoá giữa lúc dựng không làm hỏng bước publish | `test_build_pipeline.py` |
+| V7 | Thư mục publish thiếu file đánh dấu được ghi lại đủ file; xoá thư mục publish xoá file đánh dấu trước | `test_publish.py`, `test_prune.py` |
+| V8 | Một job có `build_id` không phải số không làm hỏng việc xếp publish lại | `test_publish.py` |
+| V9 | 12 hash đầu vào y hệt trước và sau | `hash_dau_vao.py` |
+
+### Kết quả
+
+| # | Kết quả |
+|---|---|
+| V1 | Đạt. Mẫu chỉ có ở build cũ: ẩn (`test_publish.py`) hay rút (`test_genbank_source.py`) xếp publish lại build đó, không file nào dưới `builds/` còn tên mẫu; build hiện hành giữ nguyên bản publish đang phát |
+| V2 | Đạt. Test bắt thứ tự gọi: khoá advisory trước câu INSERT đầu tiên vào `submission_outcome` |
+| V3 | Đạt. Năm hàm gọi `lock_for_visibility_change` trước mọi truy vấn (khoá giả ném lỗi ngay khi được gọi; hàm nào truy vấn trước thì test hỏng) |
+| V4 | Đạt. Có cảnh báo cho build hiện hành và build cũ còn giữ mẫu không công khai; không có cảnh báo khi có job sau, khi build đã dọn, khi build cũ chỉ có mẫu công khai, khi `build_id` không phải số |
+| V5 | Đạt. Hai kết nối: một bên giữ khoá dòng tài khoản, bên kia đăng nhập với `lock_timeout`; bộ đếm lần băm cho thấy mật khẩu đã băm trước khi chờ. Mật khẩu đổi giữa hai lần đọc thì băm lại |
+| V6 | Đạt |
+| V7 | Đạt. Thư mục thiếu file, thư mục đủ file mà thiếu đánh dấu (đánh dấu tại chỗ, thư mục không bị dời), thư mục được publish song song ghi xong trong lúc đó (không dời) |
+| V8 | Đạt |
+| V9 | Đạt. Tính lại trên cùng dữ liệu bằng mã `main` và mã P66 (`git archive`): 12 hash y hệt |
+
+Không có migration.
+
+Kiểm chứng:
+- pytest api 1.738 qua / 24 bỏ qua; worker 1.762 qua; `ruff check`, `ruff format --check` sạch.
+- vitest 836; typecheck, lint sạch.
+- `npm run e2e` 158 passed / 1 skipped; `npm run build && npm run e2e:web` 167 passed / 1 skipped (`--workers=1`).
+- Mutation 25/25 (`mutants_p66.py`). M18, M19 sống sót ở lượt đầu: test cảnh báo chưa có build đã dọn, và build
+  chạy lại không giữ mẫu ẩn nên bị loại trước điều kiện "có job sau"; đã thêm hai ca đó vào test.
+- Chín test chính chạy trên mã cũ đều hỏng. Các ca thêm sau review hỏng trên mã trước khi sửa, và mỗi phần sửa có
+  một mutant giữ nó (M05, M22–M25).
+
+### Review
+
+Reviewer hai pha. Pha 1 chỉ nhận yêu cầu, viết 32 điều cần kiểm. Điều 7 (dọn bản publish chứa mẫu đã ẩn không được
+xoá bản mà build hiện hành đang phát khi bản thay chưa có) đã được sửa ngay, trước pha 2: tập giữ lại gồm cả bản đang
+phát, và job của build hiện hành được xếp trước. Pha 2 nhận patch và bằng chứng, kết luận chấp nhận (30 đạt, 0 hỏng,
+2 chưa xác định vì lúc đó pytest worker chưa xong). Các phát hiện:
+
+| # | Mức | Phát hiện | Xử lý |
+|---|---|---|---|
+| 1 | trung bình–thấp | `_write_folder` kiểm file đánh dấu trước khi ghi; một publish song song ghi xong cùng thư mục trong lúc đó thì bản đủ đang phát bị dời đi (404 vài mili giây). Thư mục ghi trước Phase 66 (chưa có đánh dấu) cũng bị dời ở lần publish lại đầu | Kiểm lại file đánh dấu ngay trước khi dời; thư mục cũ đủ file đúng nội dung thì đánh dấu tại chỗ. Hai test mới, hỏng trước khi sửa |
+| 2 | thấp | `publish_unfinished` báo mãi cho build cũ có job publish hỏng vì lý do không dính tới quyền riêng tư (đổi tên phòng) | Chỉ xét build hiện hành hay build còn giữ mẫu không công khai. Test mới, hỏng trước khi sửa |
+| 3 | thấp | `edit` lấy khoá độc quyền toàn cục trước khi kiểm quyền người sửa | Giữ: khoá chỉ sống tới hết transaction, và kiểm quyền cần đọc dòng mẫu, việc phải làm sau khoá advisory. Ghi ở dưới |
+
+### Điều cần biết
+
+- Ẩn hay rút xếp publish lại mọi build còn bản publish có mẫu, kể cả build cũ (tối đa năm build cũ được giữ). Sửa
+  tên, địa danh, đổi tên phòng chỉ xếp cho bản hiện hành: build cũ vẫn mang tên cũ tới khi bị dọn.
+- Thư mục publish chỉ được coi là đủ khi có `.complete`. Nginx chỉ phát tên file bắt đầu bằng chữ hay số, nên file
+  đánh dấu không bị phát ra ngoài. Script hay test liệt kê file của một bản publish phải tính tới nó.
+- Mọi đường đổi thứ bản publish đọc nay xếp hàng sau publish đang chạy (và ngược lại). `edit` lấy khoá này cả khi
+  người gọi không có quyền sửa; khoá nhả khi request kết thúc.
+- Cảnh báo `publish_unfinished` tự hết khi có một job `publish_build` mới cho cùng build (admin bấm chạy lại, hay một
+  lần ẩn, hiện sau đó xếp job mới) hoặc khi build bị dọn.
+- Đăng nhập băm mật khẩu ngoài khoá, nên hai lần thử song song vào cùng tài khoản đều tốn một lần băm; bộ đếm lần sai
+  vẫn đọc lại dưới khoá nên không đếm hụt.

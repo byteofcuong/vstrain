@@ -41,6 +41,18 @@ describe("alertLine", () => {
     );
   });
 
+  it("says which trees still serve what a failed or cancelled republication should have changed", () => {
+    // Phase 66 (A3): ẩn hay rút một mẫu chỉ xong khi job publish lại xong.
+    const unfinished = alertLine(alert("publish_unfinished", { count: 2, builds: "7, 8" }, "error"), "vi");
+    expect(translate("vi", unfinished.key, unfinished.values)).toBe(
+      "2 cây chưa được công bố lại sau khi việc công bố lại hỏng hay bị huỷ (build 7, 8): bản đang phát có thể còn mẫu đã ẩn hay giá trị cũ. Chạy lại việc đó.",
+    );
+    expect(unfinished.link).toBe("/admin/jobs");
+    expect(said(alert("publish_unfinished", { count: 1, builds: "9" }, "error"), "en")).toBe(
+      "1 tree was not republished after its republication failed or was cancelled (build 9): what is served may still hold a hidden sample or old values. Run that job again.",
+    );
+  });
+
   it("tells a failed ingest from one that has not happened for too long", () => {
     expect(said(alert("ingest_failed", { pathogen: "dengue", jobId: 9 }))).toBe(
       "Lần nạp GenBank gần nhất của dengue bị hỏng (việc 9).",

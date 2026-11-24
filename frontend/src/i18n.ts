@@ -1294,6 +1294,14 @@ const MESSAGES = {
     vi: "Worker {role} không có mặt: các việc nó nhận đang không chạy.",
     en: "The {role} worker is not there: the jobs it takes are not running.",
   },
+  alert_publish_unfinished: {
+    vi: "{count} cây chưa được công bố lại sau khi việc công bố lại hỏng hay bị huỷ (build {builds}): bản đang phát có thể còn mẫu đã ẩn hay giá trị cũ. Chạy lại việc đó.",
+    en: "{count} trees were not republished after their republication failed or was cancelled (builds {builds}): what is served may still hold a hidden sample or old values. Run those jobs again.",
+  },
+  alert_publish_unfinished_one: {
+    vi: "{count} cây chưa được công bố lại sau khi việc công bố lại hỏng hay bị huỷ (build {builds}): bản đang phát có thể còn mẫu đã ẩn hay giá trị cũ. Chạy lại việc đó.",
+    en: "{count} tree was not republished after its republication failed or was cancelled (build {builds}): what is served may still hold a hidden sample or old values. Run that job again.",
+  },
   alert_jobs_failed: {
     vi: "{count} việc nền hỏng trong 24 giờ qua mà chưa được chạy lại (mới nhất: việc {id}).",
     en: "{count} background jobs failed in the last 24 hours and were not run again (latest: job {id}).",
