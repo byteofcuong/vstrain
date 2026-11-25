@@ -70,6 +70,7 @@ export function viewOfStore(state: UiState, context: SyncContext): ViewState {
     panelLayout: state.panelLayout,
     frequenciesOpen: state.frequenciesOpen,
     entropyOpen: state.entropyOpen,
+    entropyGene: state.entropyGene,
     entropyZoom: state.entropyZoom,
     clade: state.zoomClade,
     selected: state.selectedTip >= 0 && state.selectedTip < tree.tipCount ? tree.tipNames[state.selectedTip] : null,
@@ -187,6 +188,9 @@ export function applyRequest(request: ViewRequest, context: ApplyContext): [stri
     ui.setFrequenciesOpen(request.frequenciesOpen ?? DEFAULT_VIEW.frequenciesOpen);
     ui.setEntropyOpen(request.entropyOpen ?? DEFAULT_VIEW.entropyOpen);
   }
+  // Gen trước khoảng phóng: đổi gen thì khoảng phóng về cả gen. Gen không có trong dữ liệu thì panel dùng gen mặc
+  // định (`OpenDataset`).
+  if (request.entropyGene) ui.setEntropyGene(request.entropyGene);
   if (request.entropyZoom) ui.setEntropyZoom(request.entropyZoom);
   if (request.dateFrom || request.dateTo) ui.setDateRange(request.dateFrom ?? null, request.dateTo ?? null);
   // Link mở giữa lúc animation chạy: chạy lại lượt đó (Phase 40).
@@ -196,7 +200,8 @@ export function applyRequest(request: ViewRequest, context: ApplyContext): [stri
     ui.setDateRange(start, end);
     ui.playAnimation();
   }
-  if (request.area) ui.setArea(request.area);
+  // Bộ lọc địa bàn chỉ có nghĩa với dataset có cột địa bàn (bản đồ đọc chúng); không thì bỏ qua (P67, C9).
+  if (request.area && (keys.has("unit") || keys.has("vn_region"))) ui.setArea(request.area);
   return request.filters.filter(
     ([key]) => extraFilterKeys.includes(key) || keys.has(key) || parseGenotypeKey(key) !== null,
   );

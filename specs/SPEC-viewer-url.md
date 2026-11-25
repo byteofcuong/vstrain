@@ -100,3 +100,81 @@ Không mời reviewer: chỉ giao diện, không đụng quyền hay dữ liệu
 - Cột từ file thả không lên URL. Link chia sẻ khi đang tô theo cột đó mang cách tô mặc định.
 - `eslint-plugin-react-hooks` 7.1.1 kéo theo Babel (khoảng 500 dòng trong `package-lock.json`); nó chỉ là devDependency. Hai chỗ cũ vi phạm `exhaustive-deps` đã sửa: effect ghi URL được thay bằng `useViewUrl`, còn `GenotypePicker` chỉnh state ngay lúc render khi khoá đổi.
 - Script `do-dac/scripts/p29-quy-mo/xuat_dataset_v2.py` đã cũ so với Phase 58 (`Row` thiếu `lab_name`). Đã sửa; lần tạo đầu lỗi để lại một thư mục `data/builds/synth-35000/b000276`, đã xoá.
+
+## Phase 67: URL và độ bền của viewer (review 2026-11-23)
+
+Plan: `PLAN-P66-P71-REVIEW-2.md`, P67. Review lần hai (`REVIEW-FABLE-2026-11-23.md`) tìm ra hai lỗi mức trung bình ở phần URL và mười lỗi nhỏ của viewer:
+- #4: tách cây khi đang phóng vào clade thì khung nhìn vẫn theo clade, mà `label=` mất khỏi URL. Mở `?ex=…&label=clade:X` cũng mất `label`;
+- #5: `gmin`, `gmax` lên URL, nhưng gen của panel đa dạng thì không;
+- C3–C10 và hai chỗ sót (bảng dưới).
+
+### Thiết kế
+
+- **#4:** tách hay gộp cây được coi là cây khác, như `explodeTree` của Auspice: khung nhìn về cả cây, clade đang phóng và nhãn `label=` bị bỏ. Effect khung nhìn của `TreeCanvas` so cả `explosion`. Khi URL có `ex=` mà cột tách chưa tải (`explosionPending`), yêu cầu phóng clade của URL chờ. Cây tách xong thì clade mới được áp, nên lần tách đầu không xoá nó.
+- **#5:** tham số mới `gene=<gen>` (`entropyGene` của `ViewState`), ghi trước `gmin`. Khi áp, gen được đặt trước khoảng phóng, vì `setEntropyGene` đặt lại khoảng phóng. **Khác Auspice:** Auspice không có tham số gen. Nó chỉ ghi `gmin`, `gmax` khi gen của panel là `nuc` hoặc trùng gen của màu kiểu gen, còn không thì bỏ khoảng phóng.
+- **C3:** chỉ lần hỏi tip tạm đầu tiên của một bản publish bị giới hạn 3 giây, vì lần đó giữ cây lại chờ. Hỏi lại (bấm "Thử lại", ẩn mẫu, đăng nhập) được chờ 30 giây.
+- **C4:** `tips.json` tải riêng sau cây (`about: "tips"`). Hỏng thì thanh bên báo và có nút "Thử lại" (`DatasetSession.retryTips`), còn cây vẫn dùng được.
+- **C5:** legend thang ngày chỉ có một dòng (mọi tip cùng ngày) thì ghi chính ngày đó, không gọi `isoDate(±Infinity)`.
+- **C6:** `wantedSelection` chọn mẫu của `/t/S…` một lần cho mỗi cặp (mẫu, cây). Tải lại tip tạm (công bố, ẩn) không kéo lựa chọn của người xem về mẫu đó.
+- **C7:** phóng tới mẫu từ ô tìm đặt clade đang phóng về 0, nên đổi bố cục sau đó về cả cây.
+- **C8:** worker vẽ hỏng (lỗi khung hình hay worker chết) thì:
+  - khung cây hiện "Không vẽ được cây nữa";
+  - mọi lời hỏi `pixelAt` đang chờ bị từ chối, và các lời hỏi sau cũng vậy.
+- **C9:** `area=` chỉ được áp khi dataset có cột `unit` hoặc `vn_region`, cùng điều kiện với việc có bản đồ.
+- **C10:** cột từ file thả đã bị xoá thì bảng lọc quay về cột đầu (`shownFilterKey`).
+- **Phiên hết hạn** (C9 cũ, sót ở Phase 61): `App` bỏ `/t/S…` mỗi khi một tài khoản thành khách (`sessionEnded`). Có hai đường: nút đăng xuất, và lần hỏi lại server sau một câu trả lời 401.
+- **Nexus** (`tree/export.ts`): regex của Auspice bỏ mọi ký tự trong dải U+0250–U+E007. Dải đó có chữ Việt dựng sẵn (U+1EA0–U+1EF9) và dấu tổ hợp, nên "Hồ Chí Minh" thành "H Chí Minh". **Khác Auspice:** VStrain giữ dải U+0300–U+036F và U+1E00–U+1EFF. Regex viết bằng escape, vì dải cũ có một ký tự dùng riêng vô hình (U+E007).
+
+### Tiêu chí nghiệm thu
+
+| ID | Tiêu chí | Kiểm |
+|---|---|---|
+| W1 | Đang phóng clade mà tách cây: khung nhìn về cả cây, URL không còn `label=` | e2e |
+| W2 | Mở link có `ex=` và `label=clade:X`: cây tách, khung nhìn phóng vào X, URL giữ cả hai | e2e |
+| W3 | `gene=` đi qua URL rồi trở về; link có `gene=nuc&gmin&gmax` mở đúng gen và đúng khoảng | vitest (`view.test.ts`, `viewSync.test.ts`) |
+| W4 | Tip tạm trả sau 4 giây: cây không chờ quá 3 giây, "Thử lại" có tip tạm | e2e |
+| W5 | `tips.json` hỏng: cây vẫn vẽ, có lời báo và nút "Thử lại", thử lại thì hết lỗi | e2e |
+| W6 | Legend ngày một dòng không ném lỗi | vitest |
+| W7 | Tip tạm tải lại không chọn lại mẫu của `/t/S…` trên cùng cây | vitest |
+| W8 | Phóng tới mẫu từ ô tìm rồi đổi bố cục: về cả cây, không về clade cũ | e2e |
+| W9 | Worker vẽ hỏng: khung cây báo lỗi; `pixelAt` đang chờ bị từ chối | vitest + e2e |
+| W10 | `area=` bị bỏ qua với dataset không có `unit`, `vn_region` | vitest |
+| W11 | Bảng lọc quay về cột đầu khi cột thả không còn; phiên kết thúc (đăng xuất hay hết hạn) bỏ `/t/S…` | vitest + e2e |
+| W12 | Nexus giữ chữ Việt có dấu, bỏ chữ ngoài Latin như Auspice | vitest |
+| W13 | Mọi bộ test qua; mutation đủ; ảnh 1280, 390 px | `npm run e2e`, `e2e:web`, mutation |
+
+### Kết quả (ghi ngày 2026-11-25)
+
+| ID | Kết quả |
+|---|---|
+| W1 | đạt: `url-state.spec.ts` (tách theo nước khi đang phóng clade: cả cây trên màn hình, URL không còn `label=`) |
+| W2 | đạt: `url-state.spec.ts`. Test làm `col.country.json` về chậm 1,5 giây để clade luôn được hỏi trước khi cột tách về. Ảnh 01: `?ex=country&label=clade:DENV1%2FIII`, 29 trong 149 tip trên màn hình |
+| W3 | đạt: `view.test.ts` (biến thể `entropyGene`), `viewSync.test.ts` (`gene=nuc&gmin=12&gmax=345` qua store rồi ra y hệt). Ảnh 02: panel ở `nt`, phóng 9.000–10.000 |
+| W4 | đạt: `errors.spec.ts` (server trả sau 4 giây: lần đầu báo lỗi, "Thử lại" có tip tạm) |
+| W5 | đạt: `errors.spec.ts`. Ảnh 03: lời báo nằm ngay dưới ô tìm. Ở lượt chụp đầu, lời báo nằm dưới bảng lọc, khuất khỏi màn hình, nên đã dời lên |
+| W6 | đạt: `Legend.test.ts` |
+| W7 | đạt: `useProvisionalView.test.ts` (`wantedSelection`) |
+| W8 | đạt: `url-state.spec.ts` |
+| W9 | đạt: `renderer.test.ts` (hai test); `errors.spec.ts`: worker trả script ném lỗi, khung cây báo "Không vẽ được cây nữa" (ảnh 04) |
+| W10 | đạt: `viewSync.test.ts` |
+| W11 | đạt: `FilterPanel.test.ts`, `auth.test.ts`; e2e đăng xuất của Phase 61 vẫn qua, nay đi qua `sessionEnded` |
+| W12 | đạt: `export.test.ts`. Test đỏ trên regex cũ: "Hồ Chí Minh" mất chữ "ồ" |
+| W13 | đạt. vitest 850 qua (836 trước P67); typecheck, lint sạch. `npm run e2e` 164 qua, 1 bỏ qua; `npm run e2e:web` 173 qua, 1 bỏ qua (mỗi bộ thêm 6 test). Mutation 26/26 bị bắt. Ảnh ở 1280 px và 390 px: `do-dac/results/P67-viewer/anh/`, không tràn ngang |
+
+Mutation 26/26 (`do-dac/scripts/mutation/mutants_p67.py`, `mutants_p67_list.py`). Lượt đầu có bốn mutant không đo được gì, đã viết lại rồi chạy lại:
+- hai mutant tương đương:
+  - M01: tách từ cây nguyên thì `explosion` cũ là `null`;
+  - M15: `zoomNode = -1` cũng về cả cây.
+- hai mutant "bị bắt" giả vì `tsc` hỏng (M04, M11).
+
+Mutant M04 viết lại thì sống sót, vì cột tách có thể về trước khi clade được áp. Đã sửa test W2 cho cột về chậm, rồi chạy lại: M02 và M04 đều bị bắt.
+
+Backend không đổi. Không mời reviewer: chỉ giao diện, không đụng quyền hay dữ liệu.
+
+### Điều cần biết
+
+- Tham số mới `gene=` không có ở Auspice; link của VStrain mở trên Auspice thì bỏ qua nó.
+- Trên cây đã tách, "phóng vào clade" vừa khung với mọi node của clade đó. Các node này có thể nằm rải ở nhiều cây con.
+- Hook debug có thêm `exploded`. Test e2e muốn biết cột tách đã về thì chờ `window.__vstrain.exploded`.
+- `TreeCanvas.tsx` sát trần 600 dòng của `size.test.ts`. Effect tách cây đã chuyển sang `useZoomRequests.ts`.
+- Lỗi của worker vẽ là vĩnh viễn trong phiên trang: mọi `pixelAt` sau đó bị từ chối, và người xem phải tải lại trang.

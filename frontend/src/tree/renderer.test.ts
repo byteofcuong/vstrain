@@ -22,17 +22,19 @@ function setup() {
   const worker = {
     postMessage: (message: { type: string }) => posted.push(message),
     onmessage: null as ((event: { data: RenderReply }) => void) | null,
-    onerror: null,
+    onerror: null as ((event: { message: string }) => void) | null,
     terminate: () => {},
   };
   const reports: DrawnReport[] = [];
+  const failures: string[] = [];
   const renderer = new WorkerRenderer(
     worker as unknown as Worker,
     {} as OffscreenCanvas,
     () => (report) => reports.push(report),
+    () => (message) => failures.push(message),
   );
   const reply = (data: RenderReply) => worker.onmessage!({ data });
-  return { renderer, posted, reports, reply };
+  return { renderer, posted, reports, reply, failures, worker };
 }
 
 const frame = () => ({ scene: scene(tree, "rect", 100), layer: null, bottom: 76, ratio: 1 });
@@ -89,6 +91,29 @@ describe("WorkerRenderer", () => {
 
     await expect(first).resolves.toEqual([1, 2, 3]);
     await expect(second).resolves.toEqual([9, 9, 9]);
+  });
+
+  // Review 2026-11-23, C8: trước P67 worker vẽ hỏng chỉ ghi `console.error`; giao diện không biết, và lời hỏi màu đang
+  // chờ treo mãi.
+  it("reports a failed frame and rejects the pixel requests still waiting, and later ones", async () => {
+    const { renderer, reply, failures } = setup();
+    const waiting = renderer.pixelAt(1, 2);
+
+    reply({ type: "error", message: "boom" });
+
+    expect(failures).toEqual(["boom"]);
+    await expect(waiting).rejects.toThrow("boom");
+    await expect(renderer.pixelAt(3, 4)).rejects.toThrow("boom");
+  });
+
+  it("reports a worker that crashed", async () => {
+    const { renderer, worker, failures } = setup();
+    const waiting = renderer.pixelAt(1, 2);
+
+    worker.onerror!({ message: "out of memory" });
+
+    expect(failures).toEqual(["out of memory"]);
+    await expect(waiting).rejects.toThrow("out of memory");
   });
 });
 

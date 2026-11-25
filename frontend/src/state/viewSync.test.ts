@@ -168,12 +168,26 @@ describe("applyRequest rồi viewOfStore: URL vào store rồi ra lại y hệt 
     const query =
       "c=country&dmin=2015-01-01&dmax=2024-12-31&l=clock&branches=hide&regression=hide&m=div&focus=selected&ex=clade" +
       "&branchLabel=aa&showBranchLabels=all&tl=country&ci&mapStyle=density&p=grid&d=tree,frequencies,entropy" +
-      "&gmin=12&gmax=345&area=vn63:vn63%3Akhanh-hoa";
+      "&gene=nuc&gmin=12&gmax=345&area=vn63:vn63%3Akhanh-hoa";
     const request = parseViewQuery(query);
-    const pending = applyRequest(request, { ...apply, keys: new Set(["country", "clade"]) });
+    const pending = applyRequest(request, { ...apply, keys: new Set(["country", "clade", "unit"]) });
 
     expect(pending).toEqual([]);
     expect(viewQuery(viewOfStore(useUi.getState(), context()), "clade")).toBe(query);
+  });
+
+  // Review 2026-11-23, C9: trước P67 `area=` được áp cả với dataset không có cột địa bàn (sởi, SARS-CoV-2 toàn cầu), và
+  // bộ lọc ẩn đó che mọi tip mà thanh bên không có bản đồ để gỡ.
+  it("bộ lọc địa bàn chỉ áp khi dataset có cột địa bàn", () => {
+    const query = parseViewQuery("area=vn63:vn63%3Akhanh-hoa");
+    useUi.getState().resetForDataset();
+    applyRequest(query, { ...apply, keys: new Set(["country"]) });
+    expect(useUi.getState().filters.area).toBeNull();
+    for (const column of ["unit", "vn_region"]) {
+      useUi.getState().resetForDataset();
+      applyRequest(query, { ...apply, keys: new Set(["country", column]) });
+      expect(useUi.getState().filters.area).toEqual({ level: "vn63", codes: ["vn63:khanh-hoa"] });
+    }
   });
 
   it("bộ lọc chờ cột tải xong; cột lạ bị bỏ, cột tác giả và kiểu gen được giữ", () => {

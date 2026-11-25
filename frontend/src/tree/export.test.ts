@@ -75,6 +75,17 @@ describe("toNexus, như treeToNexus của Auspice", () => {
       ].join("\n"),
     );
   });
+
+  // Review 2026-11-23 và P67: `t()` của Auspice bỏ mọi ký tự từ U+0250 tới U+E007, gồm cả chữ Việt có dấu dựng sẵn
+  // (U+1EA0–U+1EF9) và dấu tổ hợp. VStrain giữ chữ Việt (khác Auspice), chỉ bỏ các chữ khác ngoài Latin.
+  it("giữ chữ Việt có dấu trong chú thích, bỏ chữ ngoài Latin như Auspice", () => {
+    const decomposed = "Hu" + "e" + String.fromCodePoint(0x0302, 0x0301);
+    const country = columnFromValues("country", ["Hồ Chí Minh", "x", "x", null, `Thừa Thiên ${decomposed} αβ`]);
+    const nexus = toNexus(tree, Uint8Array.from([1, 0, 0, 0, 1]), names, [country])!;
+
+    expect(nexus).toContain("country=Hồ Chí Minh,");
+    expect(nexus).toContain(`country=Thừa Thiên ${decomposed} ,`);
+  });
 });
 
 describe("ô có thể là công thức bảng tính (Phase 59, C5)", () => {

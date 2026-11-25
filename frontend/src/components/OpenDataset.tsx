@@ -427,6 +427,7 @@ export function OpenDataset({
             onRetry: onReloadPlacements,
           }}
           onNeedColumn={needColumn}
+          tipsFailed={data.tipsError === null ? null : { onRetry: () => session.retryTips() }}
           slug={slug}
           meta={meta}
           homeCount={home ? home.reduce((sum, value) => sum + value, 0) : null}
@@ -456,6 +457,7 @@ export function OpenDataset({
           tips={tips}
           tipVisible={treeTipVisible}
           explosion={explosion}
+          explosionPending={explodeKey !== null && explodeColumn === null && !columnErrors.has(explodeKey)}
           visibleCount={detailTip >= 0 ? 1 : visibleCount}
           coloring={coloring}
           colorColumn={colorColumn}

@@ -15,6 +15,14 @@ interface AuthState {
   logOut(): Promise<void>;
 }
 
+/**
+ * Phiên vừa kết thúc: một tài khoản thành khách, vì đăng xuất hay vì phiên hết hạn (P67). Khi đó địa chỉ không giữ mã
+ * của tip tạm (mẫu chưa công bố chỉ phòng đã nộp thấy).
+ */
+export function sessionEnded(before: User | null | undefined, after: User | null | undefined): boolean {
+  return Boolean(before) && after === null;
+}
+
 export const useAuth = create<AuthState>((set) => ({
   user: undefined,
   refresh: async () => {

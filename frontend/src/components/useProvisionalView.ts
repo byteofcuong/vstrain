@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { Placements } from "../api";
 import type { Manifest } from "../data/load";
@@ -28,6 +28,29 @@ export interface ProvisionalView {
   mapProvisional: MapProvisional | null;
   /** Chỉ số của tip tạm đang chọn; -1 khi không có. */
   provisionalIndex: number;
+}
+
+/** Mẫu mà địa chỉ `/t/S…` chỉ vào, đã được chọn trên cây nào. */
+export interface WantedHandled {
+  wanted: string;
+  tree: Tree;
+}
+
+/**
+ * Chọn gì cho địa chỉ `/t/S…`: tip tạm theo mã nội bộ, tip chính thức theo chỉ số, hay không gì cả. Mỗi mẫu chỉ được
+ * chọn một lần trên mỗi cây (P67, C6): trước đó, công bố hay ẩn một mẫu tải lại tip tạm và lựa chọn của người xem
+ * nhảy về mẫu của địa chỉ. Mẫu chưa thấy (tip tạm chưa về hay tải hỏng) thì chưa tính là đã chọn.
+ */
+export function wantedSelection(
+  wanted: string | null,
+  tree: Tree,
+  provisional: Provisional | null,
+  handled: WantedHandled | null,
+): { provisional: string } | { tip: number } | null {
+  if (!wanted || (handled?.wanted === wanted && handled.tree === tree)) return null;
+  if (provisional?.tips.some((one) => one.internalId === wanted)) return { provisional: wanted };
+  const tip = tree.tipNames.indexOf(wanted);
+  return tip >= 0 ? { tip } : null;
 }
 
 /**
@@ -106,10 +129,14 @@ export function useProvisionalView({
 
   // Địa chỉ trang chỉ vào một mẫu: chọn nó khi cây và các tip tạm đã về. Mẫu đã thành tip chính thức thì chọn
   // tip đó.
+  const handledTip = useRef<WantedHandled | null>(null);
   useEffect(() => {
     if (!wantedTip || !tree || placements.state === "loading") return;
-    if (provisional?.tips.some((one) => one.internalId === wantedTip)) selectProvisional(wantedTip);
-    else if (tree.tipNames.includes(wantedTip)) selectTip(tree.tipNames.indexOf(wantedTip));
+    const chosen = wantedSelection(wantedTip, tree, provisional, handledTip.current);
+    if (!chosen) return;
+    handledTip.current = { wanted: wantedTip, tree };
+    if ("provisional" in chosen) selectProvisional(chosen.provisional);
+    else selectTip(chosen.tip);
   }, [wantedTip, tree, placements.state, provisional, selectProvisional, selectTip]);
 
   return { provisional, provisionalVisible, provisionalHiddenBy, mapProvisional, provisionalIndex };

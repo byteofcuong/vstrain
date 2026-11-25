@@ -272,6 +272,8 @@ describe("một bảng tham số: mọi trạng thái đi qua URL rồi trở v�
     panelLayout: { panelLayout: "grid" },
     frequenciesOpen: { frequenciesOpen: true },
     entropyOpen: { entropyOpen: true },
+    // Gen của panel đa dạng (P67, #5): thiếu nó thì `gmin`, `gmax` mở ra ở một gen khác.
+    entropyGene: { entropyGene: "nuc" },
     entropyZoom: { entropyZoom: [12, 345] },
     clade: { clade: "DENV1/III" },
     selected: { selected: "S0000042" },

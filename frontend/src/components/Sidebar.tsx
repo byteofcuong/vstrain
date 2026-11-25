@@ -47,6 +47,8 @@ interface Props {
   provisional: { failed: boolean; total: number; unpublished: number; hiddenBy: string[]; onRetry(): void };
   /** Yêu cầu tải một cột (khi người xem chọn nó trong bảng lọc). */
   onNeedColumn(key: string): void;
+  /** `tips.json` tải không được (P67, C4): báo và cho thử lại; `null` khi không có lỗi. */
+  tipsFailed: { onRetry(): void } | null;
   slug: string;
   meta: DatasetMeta | null;
   /** Số mẫu Việt Nam trên cây; `null` khi chưa biết (cột quốc gia chưa tải). */
@@ -89,6 +91,7 @@ export function Sidebar({
   mapAvailable,
   provisional,
   onNeedColumn,
+  tipsFailed,
   slug,
   meta,
   homeCount,
@@ -224,6 +227,15 @@ export function Sidebar({
 
       <section>
         <Search tips={tips} columns={searchColumns} titles={titles} />
+        {/* Tên hiển thị và ghi công là thứ ô tìm cần trước tiên, nên lời báo đứng ngay dưới nó (P67, C4). */}
+        {tipsFailed && (
+          <div className="notice" role="alert">
+            <p>{t("tipsFailed")}</p>
+            <button type="button" onClick={tipsFailed.onRetry}>
+              {t("retry")}
+            </button>
+          </div>
+        )}
       </section>
 
       {droppedPanel}

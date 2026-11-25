@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT, useUi } from "../state/store";
 import { computeGuides } from "../tree/axis";
 import { AXIS_BAND, type ClockScene, type DrawStats, type Scene } from "../tree/draw";
-import { arrangeRows } from "../tree/arrange";
+import { arrangeRows, type Explosion } from "../tree/arrange";
 import { cladeBox, commonAncestor, subtreeEnd } from "../tree/clade";
 import { HoverPanel } from "./HoverPanel";
 import { nodeMask } from "../tree/filter";
@@ -53,6 +53,7 @@ export function TreeCanvas({
   tips,
   tipVisible,
   explosion,
+  explosionPending = false,
   visibleCount,
   coloring,
   colorColumn,
@@ -95,7 +96,11 @@ export function TreeCanvas({
   /** Lề của khung nhìn đang có; lề trên đổi theo hàng nút. */
   const paddingRef = useRef<Padding>(RECT_PADDING);
   /** Cây và bố cục của khung nhìn hiện tại, để biết một lần đổi kích thước có kèm đổi dữ liệu hay không. */
-  const shownRef = useRef<{ tree: Tree | null; positions: Positions | null }>({ tree: null, positions: null });
+  const shownRef = useRef<{ tree: Tree | null; positions: Positions | null; explosion: Explosion | null }>({
+    tree: null,
+    positions: null,
+    explosion: null,
+  });
   const hoverRef = useRef(-1);
   const hoverProvisionalRef = useRef(-1);
   const hoverBranchRef = useRef(-1);
@@ -270,7 +275,7 @@ export function TreeCanvas({
     framesRef,
   };
   // Mỗi khung hình vẽ xong (ở worker thì báo về sau) cập nhật số liệu mà hook debug và harness đọc.
-  useTreeRenderer(frameRefs);
+  const renderFailure = useTreeRenderer(frameRefs);
   // Tải về dạng ảnh: vẽ lại đúng cảnh đang xem lên bề mặt SVG, không có tip đang được rê chuột.
   useTreeExport(exportRef, scene);
 
@@ -303,11 +308,13 @@ export function TreeCanvas({
     const before = paddingRef.current;
     const view = viewRef.current;
     const sameTree = shownRef.current.tree === tree && shownRef.current.positions === positions;
-    // Cây khác (bản publish khác, cây tách hay gộp): chỉ số node của clade đang phóng không còn nghĩa.
-    if (shownRef.current.tree !== tree) zoomNodeRef.current = 0;
+    // Cây khác (bản publish khác): chỉ số node của clade đang phóng không còn nghĩa. Tách hay gộp cây cũng về cả cây,
+    // như `explodeTree` của Auspice (P67, #4: trước đó khung nhìn vẫn phóng vào clade cũ trong bố cục mới, còn effect
+    // `explosion` bên dưới xoá `label=` khỏi URL).
+    if (shownRef.current.tree !== tree || shownRef.current.explosion !== explosion) zoomNodeRef.current = 0;
     sizeRef.current = size;
     paddingRef.current = padding;
-    shownRef.current = { tree, positions };
+    shownRef.current = { tree, positions, explosion };
     fitRef.current = fitView(size.width, size.height, padding, layout);
     if (sameTree && view && previous.width > 0) {
       // Chỉ kích thước hay lề đổi (mở bảng chi tiết, đổi cỡ cửa sổ, hàng nút xuống dòng): giữ nguyên vùng của cây
@@ -335,7 +342,7 @@ export function TreeCanvas({
     // Các khung nhìn đã lưu tính theo kích thước và bố cục cũ.
     historyRef.current = [];
     setHover(null);
-  }, [size, layout, padding, tree, positions, ends, maxZoom]);
+  }, [size, layout, padding, tree, positions, explosion, ends, maxZoom]);
 
   // Mọi thay đổi của dữ liệu vẽ (lọc, màu, tip được chọn, khung nhìn mới) dẫn tới một lần vẽ lại.
   useEffect(() => {
@@ -454,23 +461,13 @@ export function TreeCanvas({
     [zoomToBox, focusBox, tree, positions, ends, cladeOf],
   );
 
-  // Tách cây hay gộp lại thì phóng ra cả cây, như `explodeTree` của Auspice (khung nhìn được đặt lại cùng bố cục mới).
-  const explodedRef = useRef(explosion);
-  useEffect(() => {
-    if (explodedRef.current === explosion) return;
-    explodedRef.current = explosion;
-    zoomNodeRef.current = 0;
-    historyRef.current = [];
-    setZoomClade(null);
-  }, [explosion, setZoomClade]);
-
   /** Clade nhỏ nhất chứa mọi tip đang hiện. */
   const zoomToFiltered = useCallback(() => {
     const node = commonAncestor(tree, tipVisible);
     if (node >= 0) zoomToClade(node);
   }, [tree, tipVisible, zoomToClade]);
 
-  useZoomRequests({ viewRef, frameRef, tree, positions, layout, zoomToBox, zoomToClade });
+  useZoomRequests({ viewRef, frameRef, tree, positions, layout, zoomToBox, zoomToClade, explosion, explosionPending });
 
   const goBack = useCallback((): boolean => {
     const previous = historyRef.current.pop();
@@ -510,6 +507,7 @@ export function TreeCanvas({
     clock,
     layout,
     regression,
+    exploded: explosion !== null,
   });
 
   const { onPointerDown, onPointerMove, onPointerUp, onKeyDown } = useTreePointer({
@@ -577,6 +575,11 @@ export function TreeCanvas({
       {clock && <p className="tree__unit">{t("clockAxes")}</p>}
 
       {visibleCount === 0 && <p className="tree__empty">{t("noSamplesMatch")}</p>}
+      {renderFailure !== null && (
+        <p className="tree__empty" role="alert">
+          {t("treeDrawFailed")}
+        </p>
+      )}
 
       {hover && hoverInfo && !overlay && (
         <HoverPanel

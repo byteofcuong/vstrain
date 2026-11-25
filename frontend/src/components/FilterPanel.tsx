@@ -20,6 +20,15 @@ interface Props {
 }
 
 /**
+ * Thuộc tính mà bảng lọc đang chọn: `chosen` khi nó còn trong manifest (hay là cột tác giả), không thì thuộc tính đầu.
+ * Cột từ file thả mất khi xoá file (P67, C10): trước đó ô chọn giữ khoá cũ và bảng lọc xin tải một cột không còn.
+ */
+export function shownFilterKey(columns: readonly { key: string }[], chosen: string): string {
+  if (chosen === AUTHORS_KEY || columns.some((column) => column.key === chosen)) return chosen;
+  return columns[0]?.key ?? AUTHORS_KEY;
+}
+
+/**
  * Lọc theo mọi thuộc tính (như `f_<key>` của Auspice): chọn một thuộc tính, tìm giá trị, bấm để thêm vào bộ lọc.
  * Nhiều giá trị của một thuộc tính là "hoặc"; các thuộc tính với nhau là "và" (`tipMask`).
  */
@@ -30,7 +39,8 @@ export function FilterPanel({ manifest, columns, tipVisible, onNeedColumn }: Pro
   const toggleValue = useUi((state) => state.toggleValue);
   const traitId = useId();
   const queryId = useId();
-  const [key, setKey] = useState(manifest.columns[0]?.key ?? AUTHORS_KEY);
+  const [chosenKey, setKey] = useState(manifest.columns[0]?.key ?? AUTHORS_KEY);
+  const key = shownFilterKey(manifest.columns, chosenKey);
   const [query, setQuery] = useState("");
 
   useEffect(() => {

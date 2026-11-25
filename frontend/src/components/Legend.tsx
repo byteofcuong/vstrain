@@ -84,6 +84,8 @@ export function Legend({ column, coloring, tipVisible }: Props) {
 /** Nhãn của một dòng thang ngày: "trước …" ở dòng đầu, "từ …" ở dòng cuối, "… – …" ở giữa. */
 export function rangeLabel(lang: Lang, legend: readonly LegendRange[], index: number): string {
   const entry = legend[index];
+  // Mọi tip cùng một ngày: một dòng, hai đầu đều mở (P67, C5).
+  if (legend.length === 1) return isoDate(entry.value);
   if (index === 0) return translate(lang, "dateBefore", { date: isoDate(entry.to) });
   if (index === legend.length - 1) return translate(lang, "dateAfter", { date: isoDate(entry.from) });
   return translate(lang, "dateBetween", { from: isoDate(entry.from), to: isoDate(entry.to) });

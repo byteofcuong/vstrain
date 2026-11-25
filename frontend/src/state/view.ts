@@ -40,6 +40,11 @@ export interface ViewState {
   frequenciesOpen: boolean;
   /** Panel entropy (`d=…,entropy`). */
   entropyOpen: boolean;
+  /**
+   * Gen người xem chọn ở panel entropy (`gene`; P67). Auspice không có tham số này mà bỏ `gmin`, `gmax` khi gen của
+   * panel khác gen của màu; VStrain ghi gen để link mở đúng khoảng đang xem. `null` là gen mặc định.
+   */
+  entropyGene: string | null;
   /** Khoảng vị trí đang phóng của panel entropy (`gmin`, `gmax`), đếm từ 1; `null` là cả gen. */
   entropyZoom: [number, number] | null;
   /** Nhãn clade đang phóng vào. */
@@ -90,6 +95,7 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   panelLayout: "hybrid",
   frequenciesOpen: false,
   entropyOpen: false,
+  entropyGene: null,
   entropyZoom: null,
   clade: null,
   selected: null,
@@ -346,6 +352,14 @@ const PARAMS: readonly Param[] = [
       request.mapOpen = panels.includes("map");
       request.frequenciesOpen = panels.includes("frequencies");
       request.entropyOpen = panels.includes("entropy");
+    },
+  },
+  {
+    // Ghi trước `gmin`: áp gen sau thì khoảng phóng bị xoá (`setEntropyGene` đặt lại nó).
+    name: "gene",
+    write: (state) => (state.entropyGene ? `gene=${encode(state.entropyGene)}` : null),
+    read: ({ request }, _raw, value) => {
+      if (value && KEY.test(value)) request.entropyGene = value;
     },
   },
   {

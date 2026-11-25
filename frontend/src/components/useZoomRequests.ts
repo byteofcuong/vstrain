@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 
 import { useUi } from "../state/store";
+import type { Explosion } from "../tree/arrange";
 import type { Positions } from "../tree/layout";
 import type { Tree } from "../tree/parse";
 import type { Box, View } from "../tree/view";
@@ -17,14 +18,19 @@ export function useZoomRequests({
   layout,
   zoomToBox,
   zoomToClade,
+  explosion,
+  explosionPending,
 }: {
   viewRef: MutableRefObject<View | null>;
   frameRef: MutableRefObject<HTMLDivElement | null>;
   tree: Tree;
   positions: Positions;
   layout: Positions["layout"];
-  zoomToBox(box: Box): void;
+  zoomToBox(box: Box, clade: string | null, zoomNode: number): void;
   zoomToClade(node: number): void;
+  explosion: Explosion | null;
+  /** Cột tách chưa về: tách cây đặt lại khung nhìn, nên clade của URL áp sau đó. */
+  explosionPending: boolean;
 }): void {
   const focus = useUi((state) => state.focus);
   const cladeRequest = useUi((state) => state.cladeRequest);
@@ -46,15 +52,27 @@ export function useZoomRequests({
     } else {
       box = { x0: x[node] - 0.05, x1: x[node] + 0.05, y0: y[node] - 0.05, y1: y[node] + 0.05 };
     }
-    zoomToBox(box);
+    // Khung nhìn theo mẫu, không theo clade nào: đổi bố cục sau đó không phóng lại vào clade cũ (P67, C7).
+    zoomToBox(box, null, 0);
     frameRef.current?.scrollIntoView({ block: "nearest" });
   }, [focus, tree, positions, layout, zoomToBox, viewRef, frameRef]);
+
+  // Tách cây hay gộp lại thì phóng ra cả cây, như `explodeTree` của Auspice: khung nhìn, clade đang phóng và lịch sử
+  // khung nhìn được đặt lại ở effect khung nhìn của `TreeCanvas`; ở đây bỏ nhãn clade khỏi store (và URL). Chạy trước
+  // effect bên dưới: clade của URL chờ cây tách rồi mới áp (P67, #4).
+  const setZoomClade = useUi((state) => state.setZoomClade);
+  const explodedRef = useRef(explosion);
+  useEffect(() => {
+    if (explodedRef.current === explosion) return;
+    explodedRef.current = explosion;
+    setZoomClade(null);
+  }, [explosion, setZoomClade]);
 
   // URL yêu cầu phóng vào một clade theo nhãn: phóng khi khung nhìn đầu đã có; nhãn không có trên cây thì bỏ qua.
   // Khung nhìn đầu có thể chưa dựng xong lúc yêu cầu tới (canvas chưa có kích thước): thử lại ở khung hình sau.
   const handledClade = useRef(0);
   useEffect(() => {
-    if (!cladeRequest || cladeRequest.version === handledClade.current) return;
+    if (!cladeRequest || cladeRequest.version === handledClade.current || explosionPending) return;
     let frame = 0;
     const attempt = () => {
       if (!viewRef.current) {
@@ -67,5 +85,5 @@ export function useZoomRequests({
     };
     attempt();
     return () => cancelAnimationFrame(frame);
-  }, [cladeRequest, tree, zoomToClade, viewRef]);
+  }, [cladeRequest, tree, zoomToClade, viewRef, explosionPending]);
 }

@@ -9,6 +9,8 @@ import type { DatasetMeta, Manifest, TipInfo } from "./load";
 export type Request =
   | { type: "open"; manifestUrl: string }
   | { type: "column"; key: string }
+  /** Tải lại `tips.json` sau một lần hỏng (P67, C4). */
+  | { type: "tips" }
   | { type: "mutations" }
   | { type: "frequencies" }
   | { type: "entropy" }
@@ -33,7 +35,7 @@ export type Reply =
   | { type: "diversity"; id: number; gene: string; diversity: GeneEntropy | null }
   | {
       type: "error";
-      about: "dataset" | "column" | "mutations" | "frequencies" | "entropy" | "diversity";
+      about: "dataset" | "tips" | "column" | "mutations" | "frequencies" | "entropy" | "diversity";
       key?: string;
       message: string;
     };

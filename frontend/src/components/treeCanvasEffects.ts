@@ -1,4 +1,4 @@
-import { useEffect, type MutableRefObject } from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
 
 import { AXIS_BAND, createScratch, drawTree, LEFT_BAND, type DrawStats, type Scene } from "../tree/draw";
 import type { Positions } from "../tree/layout";
@@ -33,7 +33,9 @@ export function useTreeRenderer({
   drawMsRef,
   drawnAtRef,
   framesRef,
-}: FrameRefs): void {
+}: FrameRefs): string | null {
+  /** Nơi vẽ hỏng (P67, C8): khung cây báo lỗi, không chỉ ghi console. */
+  const [failure, setFailure] = useState<string | null>(null);
   // Mỗi khung hình vẽ xong (ở worker thì báo về sau) cập nhật số liệu mà hook debug và harness đọc.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -51,12 +53,13 @@ export function useTreeRenderer({
         requestAnimationFrame(() => performance.mark("vstrain:first-frame-presented"));
       }
     };
-    rendererRef.current = acquireRenderer(canvas, onDrawn);
+    rendererRef.current = acquireRenderer(canvas, onDrawn, setFailure);
     return () => {
       rendererRef.current = null;
       releaseRenderer(canvas);
     };
   }, [canvasRef, rendererRef, pendingRef, statsRef, provisionalDrawnRef, drawMsRef, drawnAtRef, framesRef]);
+  return failure;
 }
 
 export function useTreeExport(
@@ -108,6 +111,7 @@ export function useTreeDebugHook({
   clock,
   layout,
   regression,
+  exploded,
 }: FrameRefs & {
   drawRef: MutableRefObject<() => void>;
   tree: Tree;
@@ -121,6 +125,7 @@ export function useTreeDebugHook({
   clock: boolean;
   layout: Positions["layout"];
   regression: Regression | null;
+  exploded: boolean;
 }): void {
   // Cửa nhìn cho test đầu-cuối và harness đo hiệu năng.
   useEffect(() => {
@@ -189,6 +194,7 @@ export function useTreeDebugHook({
       },
       layout,
       regression: () => regression,
+      exploded,
     };
     return () => {
       delete window.__vstrain;
@@ -214,5 +220,6 @@ export function useTreeDebugHook({
     clock,
     layout,
     regression,
+    exploded,
   ]);
 }

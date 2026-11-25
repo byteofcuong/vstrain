@@ -63,3 +63,55 @@ test("an error while drawing a page leaves the top bar and offers a reload (E4)"
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("table").first()).toBeVisible();
 });
+
+test("a slow answer for the provisional samples releases the tree, and retrying waits longer (P67, C3)", async ({
+  page,
+}) => {
+  // Server trả tip tạm sau 4 giây, mỗi lần hỏi. Lần hỏi đầu chỉ giữ cây lại 3 giây; trước P67 "Thử lại" cũng bị huỷ
+  // sau 3 giây nên không bao giờ có tip tạm.
+  await page.route(/\/api\/datasets\/[^/]+\/placements/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    // Lần hỏi đã bị trang huỷ thì không còn gì để trả.
+    await route.continue().catch(() => undefined);
+  });
+
+  await page.goto(TREE);
+  const failed = page.getByText("Không tải được các mẫu tạm.");
+  await expect(failed).toBeVisible({ timeout: 10_000 });
+  // Cây vẫn được vẽ.
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0);
+
+  await page.getByRole("alert").filter({ has: failed }).getByRole("button", { name: "Thử lại" }).click();
+  await expect(failed).toBeHidden({ timeout: 10_000 });
+});
+
+test("a failed tips.json leaves the tree usable and can be retried (P67, C4)", async ({ page }) => {
+  // Lần đầu `tips.json` hỏng, lần sau được. Trước P67 lỗi này đổi cả trang thành "Không tải được dữ liệu", không có
+  // nút thử lại, dù cây đã về.
+  let calls = 0;
+  await page.route(/\/tips\.json$/, async (route) => {
+    calls += 1;
+    if (calls === 1) await route.fulfill({ status: 500, body: "broken" });
+    else await route.continue();
+  });
+
+  await page.goto(TREE);
+  await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0);
+  const failed = page.getByText("Không tải được tên hiển thị và ghi công của các mẫu; cây vẫn dùng được.");
+  await expect(failed).toBeVisible();
+  await expect(page.getByText("Không tải được dữ liệu")).toHaveCount(0);
+
+  await page.getByRole("alert").filter({ has: failed }).getByRole("button", { name: "Thử lại" }).click();
+  await expect(failed).toBeHidden();
+  expect(calls).toBe(2);
+});
+
+test("a tree renderer that stops says so on the tree (P67, C8)", async ({ page }) => {
+  // Worker vẽ cây hỏng ngay khi chạy. Trước P67 lỗi chỉ vào console: khung cây trống mà không nói gì.
+  await page.route(/\/render\.worker-[^/]*\.js$/, (route) =>
+    route.fulfill({ contentType: "text/javascript", body: 'throw new Error("renderer broken");' }),
+  );
+
+  await page.goto(TREE);
+  await expect(page.getByRole("alert").filter({ hasText: "Không vẽ được cây nữa" })).toBeVisible();
+});

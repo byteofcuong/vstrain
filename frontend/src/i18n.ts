@@ -178,6 +178,14 @@ const MESSAGES = {
   labelNone: { vi: "Không", en: "None" },
   tipLabels: { vi: "Nhãn mẫu (khi phóng đủ lớn)", en: "Sample labels (when zoomed in)" },
   tipLabelName: { vi: "Tên mẫu", en: "Sample name" },
+  treeDrawFailed: {
+    vi: "Không vẽ được cây nữa. Tải lại trang để thử lại.",
+    en: "The tree can no longer be drawn. Reload the page to try again.",
+  },
+  tipsFailed: {
+    vi: "Không tải được tên hiển thị và ghi công của các mẫu; cây vẫn dùng được.",
+    en: "Could not load the sample names and credits; the tree still works.",
+  },
   dateConfidence: { vi: "Khoảng tin cậy của ngày", en: "Date confidence" },
   // Ghi chú về ngày (Phase 62b, specs/SPEC-canh-bao-khoa-hoc.md). Số đo ở SPEC-parity.md, mục K10.
   dateNoteShort: { vi: "Ngày của tổ tiên chỉ là ước lượng", en: "Ancestor dates are estimates" },

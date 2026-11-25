@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { DatasetList } from "./components/DatasetList";
 import { DatasetView } from "./components/DatasetView";
@@ -11,7 +11,7 @@ import { SubmitPage } from "./components/SubmitPage";
 import { Link } from "./components/Link";
 import type { Lang } from "./i18n";
 import { legacyPath, navigate, NAVIGATE_EVENT, parseRoute, withoutProvisionalTip, type Route } from "./route";
-import { useAuth } from "./state/auth";
+import { sessionEnded, useAuth } from "./state/auth";
 import { useT, useUi } from "./state/store";
 
 // Ba trang quản trị chỉ vài người dùng tới: mã của chúng được tải riêng, người xem cây không phải tải.
@@ -53,7 +53,7 @@ const LANGUAGES: [Lang, string, string][] = [
   ["en", "EN", "English"],
 ];
 
-/** Đăng xuất xong: địa chỉ không giữ mã của tip tạm (mẫu chưa công bố chỉ phòng đã nộp thấy; C9). */
+/** Phiên kết thúc: địa chỉ không giữ mã của tip tạm (mẫu chưa công bố chỉ phòng đã nộp thấy; C9, P67). */
 function forgetProvisionalTip(): void {
   const { pathname, search } = window.location;
   const path = withoutProvisionalTip(pathname);
@@ -68,6 +68,13 @@ export function App() {
   const refreshUser = useAuth((state) => state.refresh);
   const logOut = useAuth((state) => state.logOut);
   const route = useRoute();
+
+  // Đăng xuất, hay phiên hết hạn mà trang biết qua một lần hỏi lại server (P67; trước đó chỉ nút đăng xuất làm việc này).
+  const lastUser = useRef(user);
+  useEffect(() => {
+    if (sessionEnded(lastUser.current, user)) forgetProvisionalTip();
+    lastUser.current = user;
+  }, [user]);
 
   // Trang vừa mở: hỏi server xem cookie hiện có còn ứng với một phiên đăng nhập không.
   useEffect(() => {
@@ -117,10 +124,7 @@ export function App() {
                 {user.displayName}
               </Link>
               {/* Đăng xuất không thành thì phiên còn sống ở server: tên vẫn hiện, để không ai tưởng mình đã ra. */}
-              <button
-                type="button"
-                onClick={() => void logOut().then(forgetProvisionalTip, (error: unknown) => console.error(error))}
-              >
+              <button type="button" onClick={() => void logOut().catch((error: unknown) => console.error(error))}>
                 {t("logOut")}
               </button>
             </span>

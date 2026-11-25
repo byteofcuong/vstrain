@@ -58,12 +58,18 @@ async function open(url: string): Promise<void> {
   const milliseconds = { fetch: fetched - started, parse: performance.now() - fetched };
   reply({ type: "tree", tree, milliseconds }, treeBuffers(tree));
 
-  reply({ type: "tips", tips: await loadTips(fetchJson, url, manifest) });
+  // Cây đã vẽ được: `tips.json` hỏng chỉ thiếu tên hiển thị và ghi công, có nút thử lại (P67, C4).
+  tips().catch((error) => reply({ type: "error", about: "tips", message: text(error) }));
   // Byline và footer cần `meta.json`; không đọc được thì trang vẫn dùng được, chỉ thiếu các dòng đó.
   loadMeta(fetchJson, url, manifest).then(
     (meta) => reply({ type: "meta", meta }),
     () => undefined,
   );
+}
+
+async function tips(): Promise<void> {
+  if (!manifest) throw new Error("No dataset is open");
+  reply({ type: "tips", tips: await loadTips(fetchJson, manifestUrl, manifest) });
 }
 
 async function column(key: string): Promise<void> {
@@ -107,6 +113,8 @@ self.onmessage = (event: MessageEvent<Request>) => {
   const request = event.data;
   if (request.type === "open") {
     open(request.manifestUrl).catch((error) => reply({ type: "error", about: "dataset", message: text(error) }));
+  } else if (request.type === "tips") {
+    tips().catch((error) => reply({ type: "error", about: "tips", message: text(error) }));
   } else if (request.type === "mutations") {
     mutations().catch((error) => reply({ type: "error", about: "mutations", message: text(error) }));
   } else if (request.type === "frequencies") {

@@ -106,3 +106,88 @@ test("changing the layout while zoomed into a clade keeps that clade in view and
   expect(page.url()).toContain(`label=clade:${encodeURIComponent(label)}`);
   await expect.poll(() => onScreen(page)).toBeLessThan(total);
 });
+
+/** Phóng vào một clade có nhãn, nhỏ hơn hẳn cả cây, bằng cách bấm nhánh của nó; trả nhãn của clade. */
+async function zoomIntoClade(page: Page, clades: [number, string][], total: number): Promise<string> {
+  for (const [node, label] of clades) {
+    await page.getByRole("button", { name: "Xem cả cây" }).click();
+    const point = await page.evaluate((at) => window.__vstrain!.branchPoint(at), node);
+    if (!point) continue;
+    await page.mouse.click(point.x, point.y);
+    await expect.poll(() => page.url()).toContain("label=clade:");
+    if (page.url().includes(`label=clade:${encodeURIComponent(label)}`) && (await onScreen(page)) < total * 0.8) {
+      return label;
+    }
+  }
+  throw new Error("no labelled clade much smaller than the tree");
+}
+
+test("exploding the tree while zoomed into a clade shows the whole tree and drops the clade from the link (P67, #4)", async ({
+  page,
+  request,
+}) => {
+  const read = await publishedFiles(request);
+  const tree = await read<{ tipNode: number[]; branchLabels: { clade: [number, string][] } }>("tree.json");
+  const total = tree.tipNode.length;
+  await open(page, "");
+  await zoomIntoClade(page, tree.branchLabels.clade, total);
+
+  await page.getByLabel("Tách cây theo").selectOption("country");
+  await page.waitForFunction(() => window.__vstrain?.exploded === true);
+  // Như `explodeTree` của Auspice: khung nhìn về cả cây, và URL không còn ghi clade (trước P67 khung nhìn vẫn phóng
+  // vào clade cũ mà URL đã mất `label=`).
+  await expect.poll(() => page.url()).not.toContain("label=");
+  expect(page.url()).toMatch(/[?&]ex=country/);
+  await expect.poll(() => onScreen(page)).toBe(total);
+});
+
+test("a link with both an exploded tree and a clade opens zoomed into that clade (P67, #4)", async ({
+  page,
+  request,
+}) => {
+  const read = await publishedFiles(request);
+  const tree = await read<{ tipNode: number[]; branchLabels: { clade: [number, string][] } }>("tree.json");
+  const total = tree.tipNode.length;
+  await open(page, "?ex=country");
+  const label = await zoomIntoClade(page, tree.branchLabels.clade, total);
+  await expect.poll(() => page.url()).toMatch(/[?&]ex=country/);
+  const link = new URL(page.url());
+
+  // Mở lại đúng link đó, với cột tách về chậm hơn hẳn cây (không thì cache có thể trả nó trước khi clade được áp):
+  // nhãn clade vẫn được áp sau khi cây tách (trước P67 lần tách xoá nó).
+  await page.route(/\/col\.country\.json$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue().catch(() => undefined);
+  });
+  await open(page, link.search);
+  await expect(page.getByLabel("Tách cây theo")).toHaveValue("country");
+  await page.waitForFunction(() => window.__vstrain?.exploded === true);
+  await expect.poll(() => onScreen(page)).toBeLessThan(total);
+  // Địa chỉ ghi trễ tới 250 ms: chờ quá lần ghi sau khi cây tách rồi mới đọc.
+  await page.waitForTimeout(600);
+  expect(page.url()).toContain(`label=clade:${encodeURIComponent(label)}`);
+  expect(page.url()).toMatch(/[?&]ex=country/);
+});
+
+test("zooming to a sample from the search box forgets the clade zoomed into before (P67, C7)", async ({
+  page,
+  request,
+}) => {
+  const read = await publishedFiles(request);
+  const tree = await read<{ tipNode: number[]; branchLabels: { clade: [number, string][] } }>("tree.json");
+  const tips = await read<{ accession: (string | null)[] }>("tips.json");
+  const total = tree.tipNode.length;
+  await open(page, "");
+  await zoomIntoClade(page, tree.branchLabels.clade, total);
+
+  const accession = tips.accession.find((value) => value !== null)!;
+  await page.getByLabel("Tìm mẫu").fill(accession);
+  await page.getByRole("button", { name: new RegExp(accession) }).click();
+  await expect.poll(() => page.url()).not.toContain("label=");
+
+  // Khung nhìn đang theo mẫu, không theo clade nào: đổi bố cục thì về cả cây. Trước P67 clade cũ vẫn được nhớ, và
+  // đổi bố cục phóng lại vào nó.
+  await page.getByRole("group", { name: "Bố cục" }).getByLabel("Toả tròn").check();
+  await expect.poll(() => page.url()).toContain("l=radial");
+  await expect.poll(() => onScreen(page)).toBe(total);
+});

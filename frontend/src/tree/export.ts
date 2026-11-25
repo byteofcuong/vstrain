@@ -88,11 +88,15 @@ export function toNewick(
   return `${text[root]};`;
 }
 
-/** Giá trị trong chú thích Nexus: bỏ ký tự của cú pháp chú thích và chữ ngoài Latin cơ bản, như `t()` của Auspice. */
+/**
+ * Giá trị trong chú thích Nexus: bỏ ký tự của cú pháp chú thích và chữ ngoài Latin, như `t()` của Auspice (dải
+ * U+0250–U+E007). Khác Auspice (P67): giữ dấu tổ hợp (U+0300–U+036F) và chữ Latin mở rộng bổ sung (U+1E00–U+1EFF),
+ * nơi có chữ Việt dựng sẵn, để tên tỉnh không mất chữ. Viết bằng escape: dải cũ của Auspice có ký tự riêng vô hình.
+ */
 function annotationText(value: string | number): string {
   return String(value)
     .replace(/[[\]{}=,]/g, "")
-    .replace(/[ɐ-]/g, "");
+    .replace(/[\u0250-\u02ff\u0370-\u1dff\u1f00-\ue007]/g, "");
 }
 
 /**

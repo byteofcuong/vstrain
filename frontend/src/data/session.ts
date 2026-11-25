@@ -18,6 +18,8 @@ export interface DatasetSnapshot {
   manifest: Manifest | null;
   tree: Tree | null;
   tips: TipInfo | null;
+  /** `tips.json` tải không được (cây vẫn dùng được; P67, C4); `null` khi chưa có lỗi. */
+  tipsError: string | null;
   /** Byline, footer, banner của bản publish; `null` khi chưa đọc được. */
   meta: DatasetMeta | null;
   /** Các cột đã tải. Map được thay bằng bản mới mỗi khi có thêm cột, để React nhận ra thay đổi. */
@@ -49,6 +51,7 @@ const EMPTY: DatasetSnapshot = {
   manifest: null,
   tree: null,
   tips: null,
+  tipsError: null,
   meta: null,
   columns: new Map(),
   columnErrors: new Map(),
@@ -117,6 +120,13 @@ export class DatasetSession {
       for (const key of keys) this.requestColumn(key);
       check();
     });
+  }
+
+  /** Tải lại `tips.json` sau một lần hỏng. */
+  retryTips(): void {
+    if (this.snapshot.tipsError === null) return;
+    this.update({ tipsError: null });
+    this.send({ type: "tips" });
   }
 
   /** Yêu cầu tải đột biến (lần đầu người xem rê chuột vào nhánh hay mở bảng của tip); chỉ tải một lần. */
@@ -206,6 +216,8 @@ export class DatasetSession {
       case "error":
         if (reply.about === "dataset") {
           this.update({ status: "error", error: reply.message });
+        } else if (reply.about === "tips") {
+          this.update({ tipsError: reply.message });
         } else if (reply.about === "mutations") {
           // Cho thử lại ở lần cần tới sau.
           this.mutationsRequested = false;

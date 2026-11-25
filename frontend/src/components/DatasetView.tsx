@@ -17,6 +17,8 @@ type Lookup =
 
 /** Chờ danh sách tip tạm lâu nhất bấy nhiêu mili giây rồi vẽ cây mà không có chúng. */
 const PLACEMENTS_TIMEOUT = 3000;
+/** Hỏi lại (bấm "Thử lại", ẩn một mẫu) không giữ cây nào lại, nên được chờ lâu hơn (P67, C3). */
+const PLACEMENTS_RETRY_TIMEOUT = 30_000;
 
 /** Dataset mà các đoạn của đường dẫn chỉ tới; không có thì báo như API báo một slug không có. */
 async function findDataset(by: DatasetAddress, signal: AbortSignal): Promise<DatasetInfo> {
@@ -83,10 +85,11 @@ export function DatasetView({ by, tip, query }: { by: DatasetAddress; tip: strin
     if (!manifestUrl) return;
     const controller = new AbortController();
     let current = true;
-    const timer = window.setTimeout(() => controller.abort(), PLACEMENTS_TIMEOUT);
     // Chỉ lần hỏi đầu của một bản publish mới giữ cây lại chờ. Hỏi lại (sau khi ẩn một mẫu, hay bấm thử lại) thì cây
     // đang xem vẫn đứng yên cho tới khi có câu trả lời mới.
-    if (askedFor.current !== manifestUrl) setPlacements({ state: "loading" });
+    const first = askedFor.current !== manifestUrl;
+    const timer = window.setTimeout(() => controller.abort(), first ? PLACEMENTS_TIMEOUT : PLACEMENTS_RETRY_TIMEOUT);
+    if (first) setPlacements({ state: "loading" });
     askedFor.current = manifestUrl;
     getPlacements(slug, mine, controller.signal)
       .catch((error: unknown) => {

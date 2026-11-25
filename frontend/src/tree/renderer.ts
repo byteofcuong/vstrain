@@ -40,6 +40,8 @@ export interface TreeRenderer {
 }
 
 type DrawnListener = (report: DrawnReport) => void;
+/** Nơi vẽ hỏng (P67, C8): khung cây báo cho người xem thay vì chỉ ghi console. */
+export type FailedListener = (message: string) => void;
 
 class MainThreadRenderer implements TreeRenderer {
   readonly offscreen = false;
@@ -79,16 +81,19 @@ class MainThreadRenderer implements TreeRenderer {
 export class WorkerRenderer implements TreeRenderer {
   readonly offscreen = true;
   private sender = new SceneSender();
-  private waiting = new Map<number, (rgb: [number, number, number]) => void>();
+  private waiting = new Map<number, { resolve(rgb: [number, number, number]): void; reject(error: Error): void }>();
   private nextId = 1;
+  /** Lỗi đầu tiên của worker; từ đó mọi lời hỏi màu bị từ chối ngay. */
+  private failure: string | null = null;
 
   constructor(
     private worker: Worker,
     canvas: OffscreenCanvas,
     private listener: () => DrawnListener,
+    private failed: () => FailedListener = () => () => undefined,
   ) {
     worker.onmessage = (event: MessageEvent<RenderReply>) => this.receive(event.data);
-    worker.onerror = (event) => console.error(`Tree renderer failed: ${event.message}`);
+    worker.onerror = (event) => this.fail(event.message || "The tree renderer stopped");
     this.send({ type: "init", canvas }, [canvas]);
   }
 
@@ -97,11 +102,20 @@ export class WorkerRenderer implements TreeRenderer {
   }
 
   pixelAt(x: number, y: number): Promise<[number, number, number]> {
+    if (this.failure !== null) return Promise.reject(new Error(this.failure));
     const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
       this.send({ type: "pixel", id, x, y });
     });
+  }
+
+  private fail(message: string): void {
+    console.error(`Tree renderer failed: ${message}`);
+    if (this.failure === null) this.failure = message;
+    for (const { reject } of this.waiting.values()) reject(new Error(message));
+    this.waiting.clear();
+    this.failed()(message);
   }
 
   dispose(): void {
@@ -128,22 +142,26 @@ export class WorkerRenderer implements TreeRenderer {
         break;
       }
       case "pixel":
-        this.waiting.get(reply.id)?.(reply.rgb);
+        this.waiting.get(reply.id)?.resolve(reply.rgb);
         this.waiting.delete(reply.id);
         break;
       case "error":
-        console.error(`Tree renderer failed: ${reply.message}`);
+        this.fail(reply.message);
         break;
     }
   }
 }
 
-function create(canvas: HTMLCanvasElement, listener: () => DrawnListener): MainThreadRenderer | WorkerRenderer {
+function create(
+  canvas: HTMLCanvasElement,
+  listener: () => DrawnListener,
+  failed: () => FailedListener,
+): MainThreadRenderer | WorkerRenderer {
   if (canRenderOffscreen(canvas, typeof Worker !== "undefined")) {
     let worker: Worker | null = null;
     try {
       worker = new Worker(new URL("./render.worker.ts", import.meta.url), { type: "module" });
-      return new WorkerRenderer(worker, canvas.transferControlToOffscreen(), listener);
+      return new WorkerRenderer(worker, canvas.transferControlToOffscreen(), listener, failed);
     } catch {
       // Không tạo được worker hay không chuyển được canvas: vẽ trên main thread.
       worker?.terminate();
@@ -155,6 +173,7 @@ function create(canvas: HTMLCanvasElement, listener: () => DrawnListener): MainT
 interface Entry {
   renderer: MainThreadRenderer | WorkerRenderer;
   listener: DrawnListener;
+  failed: FailedListener;
   users: number;
   release: ReturnType<typeof setTimeout> | null;
 }
@@ -165,15 +184,24 @@ interface Entry {
  */
 const entries = new WeakMap<HTMLCanvasElement, Entry>();
 
-export function acquireRenderer(canvas: HTMLCanvasElement, onDrawn: DrawnListener): TreeRenderer {
+export function acquireRenderer(
+  canvas: HTMLCanvasElement,
+  onDrawn: DrawnListener,
+  onFailed: FailedListener = () => undefined,
+): TreeRenderer {
   let entry = entries.get(canvas);
   if (entry) {
     if (entry.release !== null) clearTimeout(entry.release);
     entry.release = null;
     entry.listener = onDrawn;
+    entry.failed = onFailed;
   } else {
-    const created: Partial<Entry> = { listener: onDrawn, users: 0, release: null };
-    created.renderer = create(canvas, () => created.listener!);
+    const created: Partial<Entry> = { listener: onDrawn, failed: onFailed, users: 0, release: null };
+    created.renderer = create(
+      canvas,
+      () => created.listener!,
+      () => created.failed!,
+    );
     entry = created as Entry;
     entries.set(canvas, entry);
   }

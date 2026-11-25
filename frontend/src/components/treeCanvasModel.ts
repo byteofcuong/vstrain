@@ -64,6 +64,8 @@ export interface TreeCanvasProps {
   tipVisible: Uint8Array;
   /** Cây tách theo một cột ("Explode tree by", Phase 49); `null` là cây nguyên. */
   explosion: Explosion | null;
+  /** URL hay người xem đã chọn cột tách mà cột chưa tải xong: clade trên URL chờ nó (P67, #4). */
+  explosionPending?: boolean;
   visibleCount: number;
   coloring: Coloring | null;
   colorColumn: Column | null;
@@ -126,6 +128,8 @@ export interface DebugHook {
   pixelAt(x: number, y: number): Promise<number[]>;
   /** Nơi vẽ cây: "worker" (`OffscreenCanvas`) hoặc "main". */
   readonly renderer: "worker" | "main" | null;
+  /** Cây đang vẽ đã tách theo một cột chưa (P67). */
+  readonly exploded: boolean;
 }
 
 declare global {
