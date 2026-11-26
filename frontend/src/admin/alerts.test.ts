@@ -90,3 +90,14 @@ describe("alertLine", () => {
     expect(alertLine(alert("worker_missing", { role: "all" }, "error"), "vi").tone).toBe("error");
   });
 });
+
+describe("alertLine for stuck submissions (Phase 68, #8)", () => {
+  it("counts the submitted samples whose check broke down and links to the samples", () => {
+    const line = alertLine(alert("submissions_failed", { count: 4 }), "vi");
+    expect(translate("vi", line.key, line.values)).toBe(
+      "4 mẫu nộp kẹt vì việc kiểm tra bị lỗi; phòng của chúng đang được báo là quản trị viên sẽ xem lại.",
+    );
+    expect(line.link).toBe("/mine");
+    expect(line.tone).toBe("warning");
+  });
+});

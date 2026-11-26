@@ -23,8 +23,10 @@ cụ thể của lần dựng đó. Khoa học không đổi: không sửa `vend
 ### Chọn mẫu (`app/build/selection.py`)
 
 - Truy vấn ứng viên lấy thêm `Sample.source` và `Sample.published_at`.
-- Mẫu nộp đủ điều kiện (`_eligible`, như cũ) được chọn **trước** vòng xoay, xếp theo `published_at` rồi `id`, nhiều
-  nhất `home_budget` mẫu (`max_samples × (1 − min_context_share)`). Mẫu nộp nào vượt phần đó là `overflow`.
+- Mẫu nộp đủ điều kiện (`_eligible`, như cũ) được chọn **trước** vòng xoay, nhiều nhất `home_budget` mẫu
+  (`max_samples × (1 − min_context_share)`). Mẫu nộp nào vượt phần đó là `overflow`. Từ Phase 68 (G12) mẫu công bố
+  **mới nhất** được ưu tiên (`published_at` giảm dần, rồi `id` giảm dần): giám sát cần mẫu mới, nên khi phần đầy thì
+  mẫu công bố sớm nhất nhường chỗ và báo `no_room`. Trước P68 thứ tự là ngược lại.
 - Phần còn lại của `home_budget` chia vòng xoay theo (tỉnh, năm) cho mẫu GenBank trong nước, như cũ. Mẫu bối cảnh
   như cũ.
 - Hàm mới `choose(session, dataset) -> Selection(choices, overflow)`; `select_samples` giữ nguyên chữ ký (trả
@@ -90,7 +92,7 @@ cụ thể của lần dựng đó. Khoa học không đổi: không sửa `vend
 | # | Tiêu chí | Kiểm bằng |
 |---|---|---|
 | M1 | Mẫu nộp đủ điều kiện luôn được chọn, kể cả khi nhóm (tỉnh, năm) của nó đông hơn phần của mẫu trong nước | `test_build_selection.py` |
-| M2 | Vượt phần thì mẫu công bố sau là `overflow`, theo `published_at` rồi `id` | `test_build_selection.py` |
+| M2 | Vượt phần thì mẫu công bố sớm nhất là `overflow`: mẫu mới nhất được chọn trước, theo `published_at` rồi `id`, giảm dần (Phase 68, G12) | `test_build_selection.py` |
 | M3 | `include.txt` có đúng mã nội bộ của mẫu nộp được chọn, cộng mẫu trong danh sách include của upstream | `test_build_inputs.py` |
 | M4 | Mỗi lý do được ghi đúng; mẫu vào cây hay không còn đủ điều kiện thì mất dòng của dataset đó; dòng của dataset khác giữ nguyên | `test_build_pipeline.py` |
 | M5 | Hash của dataset không có mẫu nộp không đổi sau commit A | `hash_dau_vao.py` |
@@ -148,7 +150,8 @@ Không phát hiện nào là lỗi của mã, nên không có test mới.
 - Mẫu bị cắt khỏi cây ở bước `refine` thì bị bỏ khỏi `build_sample` như mọi mẫu khác, và vẫn là tip tạm trên cây genome
   cùng serotype. Sửa ngày lấy mẫu là đổi đầu vào, nên lần xét lịch sau (trong vòng một ngày) dựng lại cây.
 - Phần cho mẫu nộp nằm trong phần của mẫu trong nước: dataset 2.000 mẫu, `min_context_share` 0,25 nhận tới 1.500 mẫu
-  nộp. Vượt mức đó thì mẫu công bố sau báo `no_room` và mẫu GenBank trong nước không còn chỗ.
+  nộp. Vượt mức đó thì mẫu công bố sớm nhất báo `no_room` (từ Phase 68; trước đó là mẫu công bố sau) và mẫu GenBank
+  trong nước không còn chỗ. Mỗi lần có mẫu mới được công bố khi phần đã đầy, một mẫu cũ ra khỏi cây ở lần dựng sau.
 - Bước dò lý do đọc file trung gian mà workflow để lại trong thư mục job. Thiếu file của một bước (workflow hỏng giữa
   chừng, hay đổi tên file ở bản vendor sau) thì các mẫu chưa xếp được lý do là `unknown`. Đổi workflow vendor thì kiểm
   lại `WorkflowAdapter.drop_stages`.

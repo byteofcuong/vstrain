@@ -61,7 +61,10 @@ test("a wrong password is refused without saying which part was wrong, and nobod
     await logIn(page, other.email, "sai mật khẩu rồi");
 
     const alert = page.getByRole("alert");
-    await expect(alert).toContainText("Email hoặc mật khẩu không đúng, hoặc tài khoản đang tạm khoá");
+    await expect(alert).toContainText("Email hoặc mật khẩu không đúng, hoặc tài khoản đang bị khoá");
+    // Thời gian chờ tăng dần (P57) và admin có thể khoá: không hứa "15 phút", chỉ tới quản trị viên (Phase 68, G8).
+    await expect(alert).toContainText("liên hệ quản trị viên");
+    await expect(alert).not.toContainText("15 phút");
     const wrongPassword = await alert.textContent();
     // Mật khẩu vừa gõ bị xoá và con trỏ về lại ô đó; email được giữ.
     await expect(page.getByLabel("Mật khẩu")).toHaveValue("");

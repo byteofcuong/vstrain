@@ -274,3 +274,48 @@ def test_a_publication_that_failed_or_was_cancelled_and_was_not_run_again_is_an_
     assert [(item["level"], item["values"]) for item in items] == [
         ("error", {"count": 2, "builds": f"{serving.id}, {holding.id}"})
     ]
+
+
+# --- Mẫu nộp kẹt ở `failed` (Phase 68, #8) ---
+
+
+def submitted(session, status: str, job: Job | None):
+    from app.accounts import labs
+    from app.accounts import service as accounts
+    from app.models import Submission
+
+    lab = labs.create_lab(session, None, f"Phòng cảnh báo {status} {job.id if job else 'không job'}")
+    user = accounts.create_user(
+        session,
+        email=f"canh-bao-{status}-{job.id if job else 'x'}@example.org",
+        display_name="Người nộp",
+        password="mot-mat-khau-dai-du-12",
+        lab_id=lab.id,
+    )
+    sample = add_sample(session, source="submission", accession=None, status=status, published_at=None)
+    session.add(Submission(sample_id=sample.id, submitter_id=user.id, lab_id=lab.id, job_id=job.id if job else None))
+    session.flush()
+    return sample
+
+
+def test_submitted_samples_stuck_without_a_check_are_counted_however_old(session, workers_alive):
+    # Job kiểm tra hỏng từ năm ngày trước: ngoài cửa sổ 24 giờ của `jobs_failed`, nhưng mẫu vẫn kẹt.
+    old = make_job(session, "ingest_sample", "failed", age="5 days", finished="5 days")
+    submitted(session, "received", old)
+    submitted(session, "received", make_job(session, "ingest_sample", "cancelled", age="1 hour", finished="1 hour"))
+    submitted(session, "received", None)  # job đã bị dọn (SET NULL)
+    # Không kẹt: job còn chờ hay đang chạy, hoặc mẫu đã có kết luận.
+    submitted(session, "received", make_job(session, "ingest_sample", "queued", age="1 minute"))
+    submitted(session, "received", make_job(session, "ingest_sample", "running", age="1 minute"))
+    submitted(session, "accepted", make_job(session, "ingest_sample", "failed", age="3 days", finished="3 days"))
+    submitted(session, "rejected", make_job(session, "ingest_sample", "succeeded", age="1 hour", finished="1 hour"))
+
+    items = [item for item in current(session) if item["kind"] == "submissions_failed"]
+
+    assert items == [{"kind": "submissions_failed", "level": "warning", "values": {"count": 3}}]
+
+
+def test_nothing_is_said_of_submissions_when_none_is_stuck(session, workers_alive):
+    submitted(session, "received", make_job(session, "ingest_sample", "running", age="1 minute"))
+
+    assert "submissions_failed" not in kinds(current(session))

@@ -141,6 +141,8 @@ describe("adminErrorMessage", () => {
       "CANNOT_LOCK_SELF",
       "USE_OWN_PASSWORD_FORM",
       "USER_NOT_FOUND",
+      "LAB_IN_USE", // Phase 68 (G11)
+      "SAMPLE_GONE", // Phase 68 (G7)
     ];
     const keys = codes.map(adminErrorMessage);
     expect(new Set(keys).size).toBe(codes.length);

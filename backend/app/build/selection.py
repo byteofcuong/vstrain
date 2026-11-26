@@ -129,8 +129,9 @@ def _eligible(dataset: DatasetDef, pathogen: Pathogen) -> list:
 def choose(session: Session, dataset: DatasetDef, *, lock: bool = True) -> Selection:
     """Mẫu cho một lần build, cùng mẫu nộp không còn chỗ; `NotBuildable` nếu workflow không có đích cho dataset.
 
-    Mẫu nộp đủ điều kiện luôn được chọn trước, theo thứ tự công bố (`published_at`, rồi `id`), tới hết phần của mẫu
-    trong nước (`specs/SPEC-mau-nop-vao-cay.md`); phần còn lại chia vòng xoay cho mẫu GenBank trong nước.
+    Mẫu nộp đủ điều kiện luôn được chọn trước, mẫu công bố mới nhất trước (`published_at`, rồi `id`, giảm dần; Phase
+    68, G12: giám sát cần mẫu mới), tới hết phần của mẫu trong nước (`specs/SPEC-mau-nop-vao-cay.md`); phần còn lại
+    chia vòng xoay cho mẫu GenBank trong nước.
 
     Với `lock` (bước chọn mẫu của job dựng cây), lấy khoá chia sẻ `lock_for_selection` tới hết transaction của bên gọi
     (Phase 59): lần xoá mẫu chạy cùng lúc chờ tới khi `build_sample` được ghi và commit, rồi thấy mẫu đã vào build; mẫu
@@ -167,7 +168,7 @@ def choose(session: Session, dataset: DatasetDef, *, lock: bool = True) -> Selec
             context[(country, date_min.year)].append(sample_id)
 
     home_budget = int(dataset.max_samples * (1 - dataset.min_context_share))
-    queued = [sample_id for _, sample_id in sorted(submitted)]
+    queued = [sample_id for _, sample_id in sorted(submitted, reverse=True)]
     chosen_submitted, overflow = queued[:home_budget], queued[home_budget:]
     chosen_home = chosen_submitted + _round_robin(home, home_budget - len(chosen_submitted), dataset.slug)
     # Workflow tự chọn bối cảnh trong số ứng viên (proximity của ncov, Phase 63): đưa tới `context_candidates` mẫu.

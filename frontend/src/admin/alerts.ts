@@ -56,6 +56,9 @@ export function alertLine(alert: AdminAlert, lang: Lang): AlertLine {
         { count: number(values.count), builds: text(values.builds) },
         "/admin/jobs",
       );
+    case "submissions_failed":
+      // Phase 68 (#8): admin xem các mẫu ở "Mọi mẫu" của trang mẫu.
+      return line("alert_submissions_failed", { count: number(values.count) }, "/mine");
     case "jobs_failed":
       return line("alert_jobs_failed", { count: number(values.count), id: text(values.latestId) }, "/admin/jobs");
     case "queue_slow":

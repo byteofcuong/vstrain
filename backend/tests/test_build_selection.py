@@ -497,8 +497,9 @@ def test_a_submitted_sample_is_always_chosen_even_when_its_group_is_crowded(sess
     assert len(set(chosen) & {sample.id for sample in abroad}) == 2
 
 
-def test_submitted_samples_beyond_the_home_share_are_left_out_in_order_of_publication(session):
-    # M2: mẫu công bố trước được ưu tiên; cùng lúc công bố thì mẫu nộp trước (mã nhỏ hơn).
+def test_submitted_samples_beyond_the_home_share_are_the_earliest_published(session):
+    # M2 (Phase 68, G12): mẫu công bố mới nhất được ưu tiên, giám sát cần mẫu mới; cùng lúc công bố thì mẫu nộp sau
+    # (mã lớn hơn) trước.
     dataset = make_dataset(session, max_samples=4, min_context_share=0.5)
     add_genome(session, "Vietnam", 2024)
     abroad = add_genome(session, "Thailand", 2024)
@@ -512,8 +513,8 @@ def test_submitted_samples_beyond_the_home_share_are_left_out_in_order_of_public
     selection = choose(session, dataset)
 
     roles = {choice.sample_id: choice.role for choice in selection.choices}
-    assert roles == {early.id: "home", tied_first.id: "home", abroad.id: "context"}
-    assert selection.overflow == [tied_second.id, late.id]
+    assert roles == {late.id: "home", tied_second.id: "home", abroad.id: "context"}
+    assert selection.overflow == [tied_first.id, early.id]
     # Hàm cũ vẫn trả đúng danh sách được chọn (lịch build và hash dùng nó).
     assert picked(session, dataset) == roles
 

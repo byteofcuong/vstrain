@@ -24,8 +24,9 @@ OLDEST_YEAR = 1900
 _NUCLEOTIDES = frozenset("ACGTRYKMSWBDHVN")
 _KNOWN_BASES = "ACGT"
 _DATE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
-# Ngày viết ngày trước tháng như ở Việt Nam (Phase 59): "15/01/2024", "5.1.2024", "01/2024". Năm luôn đủ bốn chữ số.
-_DAY_FIRST = re.compile(r"(?:(\d{1,2})[/.])?(\d{1,2})[/.](\d{4})")
+# Ngày viết ngày trước tháng như ở Việt Nam (Phase 59): "15/01/2024", "5.1.2024", "01/2024"; từ Phase 68 cả dấu gạch
+# ("15-01-2024", "01-2024"). Năm luôn đủ bốn chữ số, nên "2024-01" vẫn là năm trước tháng (`_DATE` xét trước).
+_DAY_FIRST = re.compile(r"(?:(\d{1,2})[/.-])?(\d{1,2})[/.-](\d{4})")
 # Ký tự điều khiển, ký tự định dạng vô hình (kể cả ký tự đổi chiều chữ), vùng dùng riêng, mã chưa gán, và hai
 # ký tự ngắt dòng của Unicode.
 _UNPRINTABLE_CATEGORIES = ("C", "Zl", "Zp")
@@ -249,6 +250,12 @@ def read_metadata(text: str) -> list[dict[str, str]]:
             f"The metadata has no header line with the columns {', '.join(METADATA_COLUMNS)}",
         )
     header = [cell.strip().lower() for cell in lines[0].split("\t")]
+    if len(header) == 1 and _saved_as_csv(lines[0]):
+        raise _refuse(
+            "metadata",
+            "CSV_NOT_TSV",
+            "The metadata looks like a CSV file (commas or semicolons); save it as tab-separated text",
+        )
     named = [cell for cell in header if cell]
     if len(set(named)) != len(named):
         raise _refuse("metadata", "DUPLICATE_COLUMN", "A column is named twice in the header line")
@@ -269,6 +276,16 @@ def read_metadata(text: str) -> list[dict[str, str]]:
     if not rows:
         raise _refuse("metadata", "EMPTY_METADATA", "The metadata has a header line but no sample")
     return rows
+
+
+def _saved_as_csv(header: str) -> bool:
+    """Dòng tiêu đề không có tab mà tách bằng dấu phẩy hay chấm phẩy thì ra đủ các cột bắt buộc (Phase 68, G10):
+    người nộp lưu file bằng "CSV" của Excel. Báo riêng thay vì "thiếu cột", vì cột có đủ, chỉ sai dấu ngăn."""
+    for separator in (",", ";"):
+        cells = {cell.strip().lower() for cell in header.split(separator)}
+        if all(column in cells for column in METADATA_COLUMNS):
+            return True
+    return False
 
 
 def pair_batch(records: list[FastaRecord], rows: list[dict[str, str]]) -> list[BatchRow]:
@@ -338,14 +355,15 @@ def clean_host(raw: str | None) -> str | None:
 def clean_collection_date(raw: str, *, today: dt.date) -> CollectionDate:
     """Ngày lấy mẫu ở mức người nộp biết: một ngày ("2024-01-15"), một tháng ("2024-01") hoặc một năm ("2024").
 
-    Từ Phase 59 nhận cả ngày viết ngày trước tháng ("15/01/2024", "15.01.2024", "01/2024"), như Excel ở Việt Nam ghi.
+    Từ Phase 59 nhận cả ngày viết ngày trước tháng ("15/01/2024", "15.01.2024", "01/2024"), như Excel ở Việt Nam ghi;
+    từ Phase 68 cả dấu gạch ("15-01-2024").
     Ngày không trọn vẹn thành một khoảng. Khoảng đó không vượt quá hôm nay: mẫu không thể được lấy ở tương lai.
     """
     text = raw.strip()
     invalid = _refuse(
         "collectionDate",
         "INVALID_DATE",
-        "The collection date must be YYYY, YYYY-MM, YYYY-MM-DD, DD/MM/YYYY or MM/YYYY",
+        "The collection date must be YYYY, YYYY-MM, YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY or MM/YYYY",
     )
     match = _DATE.fullmatch(text)
     if match is not None:

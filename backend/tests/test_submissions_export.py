@@ -30,7 +30,9 @@ CANARY = {"district": "Huyện Canary7731", "labCode": "LAB-Canary7731", "sentBy
 
 
 def rows_of(response) -> list[dict[str, str]]:
-    return list(csv.DictReader(io.StringIO(response.text), delimiter="\t"))
+    # File mở đầu bằng BOM UTF-8 (Phase 68, G6); `DictReader` không tự bỏ nó.
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    return list(csv.DictReader(io.StringIO(response.text.removeprefix("\ufeff")), delimiter="\t"))
 
 
 # --- C10: ba trường riêng ---
@@ -219,6 +221,12 @@ def test_the_lab_downloads_its_samples_as_tsv_with_every_column_and_nothing_cach
         "published",
         "lineage",
         "kind",
+        "stage",
+        "clade",
+        "in_trees",
+        "not_in_tree",
+        "reject_code",
+        "hidden_reason",
         "submitted_at",
         "submitted_by",
         "lab",
@@ -421,3 +429,52 @@ def test_no_two_provinces_valid_at_once_share_a_name_without_marks(session):
         ).all()
         keys = [province_key(name) for name in names]
         assert len(set(keys)) == len(keys), unit_set
+
+
+# --- Phase 68 (G6): cột cho biết mẫu đang ở đâu ---
+
+
+def test_the_download_says_where_each_sample_stands_and_why():
+    import datetime as dt
+
+    from app.submissions.export import submissions_tsv
+
+    when = dt.datetime(2026, 11, 26, 9, 0, tzinfo=dt.UTC)
+    item = {
+        "internal_id": "S000001",
+        "lab_code": None,
+        "display_name": "KH/1",
+        "collection_date": "2024-01-15",
+        "unit_code": None,
+        "district": None,
+        "sent_by": None,
+        "host": None,
+        "status": "accepted",
+        "published_at": when,
+        "lineage": "denv1",
+        "kind": "genome",
+        "stage": "placed",
+        "placements": [
+            {"dataset": "dengue-denv1-genome", "title": "DENV1", "clade": "1I"},
+            {"dataset": "dengue-denv1-e", "title": "DENV1 E", "clade": "=x"},
+        ],
+        "in_datasets": [{"dataset": "dengue-all-genome", "title": "Mọi serotype"}],
+        "dropped_from": [{"dataset": "dengue-all-e", "title": "E", "reason": "no_room", "build_id": 3}],
+        "reject_code": None,
+        "hidden_reason": "-trùng mẫu",
+        "submitted_at": when,
+        "submitter_name": "Người nộp",
+        "lab_name": "Phòng A",
+    }
+
+    content = submissions_tsv([item], {})
+
+    assert content.startswith("\ufeffinternal_id\t")
+    (row,) = csv.DictReader(io.StringIO(content.removeprefix("\ufeff")), delimiter="\t")
+    assert (row["stage"], row["clade"], row["in_trees"], row["not_in_tree"]) == (
+        "placed",
+        "dengue-denv1-genome: 1I; dengue-denv1-e: =x",
+        "dengue-all-genome",
+        "dengue-all-e: no_room",
+    )
+    assert (row["reject_code"], row["hidden_reason"]) == ("", "'-trùng mẫu")

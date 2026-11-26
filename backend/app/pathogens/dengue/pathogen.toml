@@ -126,7 +126,8 @@ min_length = 5000
 max_samples = 2000
 min_context_share = 0.25
 interval_hours = 24
-# Workflow ước lượng một tốc độ đồng hồ cho cả bốn serotype, nên ngày ở nút sâu không có nghĩa (gốc khoảng năm 1370):
+# Workflow dùng một tốc độ đồng hồ cố định chung cho cả bốn serotype (`clock_rate` của config upstream), nên ngày ở
+# nút sâu không có nghĩa (gốc khoảng năm 1370):
 # cây mở ở trục khoảng cách di truyền (specs/SPEC-canh-bao-khoa-hoc.md).
 default_axis = "div"
 date_caveat = "shared_clock"

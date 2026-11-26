@@ -212,8 +212,9 @@ export interface SubmissionInput {
 }
 
 /** Mẫu đang ở đâu trên đường từ lúc nộp tới cây. */
+/** `full` (Phase 68): đạt kiểm tra, chưa gắn tạm vì phòng đã đủ số mẫu tạm trên cây mẫu hợp. */
 export type SubmissionStage =
-  "processing" | "failed" | "rejected" | "hidden" | "accepted" | "placement_failed" | "placed" | "in_tree";
+  "processing" | "failed" | "rejected" | "hidden" | "accepted" | "full" | "placement_failed" | "placed" | "in_tree";
 
 export interface Submission {
   internalId: string;
@@ -630,6 +631,11 @@ export function renameLab(id: number, name: string): Promise<Lab> {
   return send<Lab>("POST", `/api/admin/labs/${id}/name`, { name });
 }
 
+/** Xoá một phòng tạo nhầm (Phase 68): chỉ phòng không còn tài khoản nào và chưa từng nộp mẫu. */
+export function deleteLab(id: number): Promise<void> {
+  return send<void>("DELETE", `/api/admin/labs/${id}`);
+}
+
 /** Chuyển một tài khoản sang phòng khác; mẫu ở lại phòng cũ. */
 export function setAccountLab(id: number, labId: number | null): Promise<void> {
   return send<void>("POST", `/api/admin/users/${id}/lab`, { labId });
@@ -646,6 +652,11 @@ export async function listAccounts(signal?: AbortSignal): Promise<Account[]> {
 
 export function createAccount(input: AccountInput): Promise<Account> {
   return send<Account>("POST", "/api/admin/users", input);
+}
+
+/** Sửa tên, email của một tài khoản (Phase 68); trường không gửi thì giữ nguyên. */
+export function editAccount(id: number, change: { displayName?: string; email?: string }): Promise<Account> {
+  return send<Account>("PATCH", `/api/admin/users/${id}`, change);
 }
 
 export function setAccountLocked(id: number, locked: boolean): Promise<void> {

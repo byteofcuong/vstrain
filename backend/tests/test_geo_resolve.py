@@ -220,3 +220,28 @@ def test_a_loop_of_successors_ends_instead_of_running_forever():
 
     assert not worker.is_alive()
     assert answer[0].unit_code in {"b", "c"}
+
+
+# --- Cửa công khai cho luồng nộp lô (Phase 68, #7) ---
+
+
+def test_current_unit_follows_successors_by_the_same_rule_as_resolve():
+    resolver = PlaceResolver(
+        [
+            unit("a", successor="b", valid_to=dt.date(2025, 6, 30)),
+            unit("b", valid_from=dt.date(2025, 9, 1)),
+            unit("c"),
+            SimpleNamespace(
+                code="vnr:x", level="region", parent_code=None, successor_code=None, valid_from=None, valid_to=None
+            ),
+        ],
+        [alias(place_key("Tinh A"), "a")],
+    )
+
+    for day in (dt.date(2025, 6, 30), dt.date(2025, 7, 15), dt.date(2025, 9, 1), None):
+        expected = resolver.resolve(division="Tinh A", date_min=day, date_max=day).unit_code
+        assert resolver.current_unit("a", day) == expected
+    assert resolver.current_unit("a", dt.date(2025, 9, 1)) == "b"
+    assert resolver.current_unit("c", dt.date(2030, 1, 1)) == "c"
+    with pytest.raises(KeyError):
+        resolver.current_unit("khong-co", None)

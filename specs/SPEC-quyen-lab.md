@@ -186,3 +186,124 @@ Pha 2 nhận patch và bằng chứng, kết luận "chấp nhận kèm sửa", 
 - Admin không có phòng xem và công bố được mọi mẫu nhưng không nộp được; muốn nộp thì chọn phòng cho chính mình.
 - Không có endpoint xoá phòng; phòng còn tài khoản hay mẫu không xoá được ở database.
 - Ở 390 px, bảng tài khoản (có thêm cột "Phòng") cuộn ngang trong khung như trước; sửa cùng "Mẫu của phòng" ở P59.
+
+## Phase 68: phòng xét nghiệm, admin và câu chữ (review lần hai)
+
+Sửa các phát hiện #7, #8, #9, #13, #14, F4, G5–G12 của review ngày 2026-11-23. Một phần nằm ở đặc tả khác:
+G12 ở `SPEC-mau-nop-vao-cay.md`, #13 ở `SPEC-canh-bao-khoa-hoc.md`; tiêu chí của cả phase ở đây.
+
+### Thiết kế
+
+- **Tỉnh kế thừa khi nộp lô (#7).** Tên tỉnh không còn hiệu lực vào ngày lấy mẫu thì đi theo `successor_code`
+  như bộ phân giải GenBank: `PlaceResolver.current_unit(code, date_max)` là cửa công khai của `_unit_valid_until`, với
+  `date_max` là ngày muộn nhất của khoảng ngày lấy mẫu. Chỉ khi không tên nào khớp một tỉnh còn hiệu lực thì mới đi theo
+  kế thừa; kết quả vẫn phải còn hiệu lực trong khoảng ngày, không thì vẫn là `UNIT_NOT_VALID_ON_DATE`. Nhiều tỉnh cũ
+  cùng tên đi về nhiều tỉnh khác nhau thì là `AMBIGUOUS_UNIT`. Mã tỉnh thì không đổi: mã cũ ghi cho ngày sau mốc là
+  một lỗi rõ ràng, như ở form một mẫu (người nộp chọn trong danh sách tỉnh còn hiệu lực).
+- **Mẫu kẹt ở `failed` (#8).** Cảnh báo `submissions_failed` (mức `warning`, `count`): số mẫu nộp còn ở `received` mà
+  job kiểm tra không còn chờ hay chạy, đúng điều kiện của stage `failed`. Không giới hạn thời gian như `jobs_failed`:
+  mẫu không tự ra khỏi trạng thái này.
+- **Chuyển phòng phải xác nhận (#9).** Đổi ô chọn phòng ở bảng tài khoản chỉ mở lời hỏi tại chỗ (kiểu của
+  `JobsPanel`), nêu tên tài khoản, phòng cũ, phòng mới, và nói tài khoản sẽ thấy, sửa, công bố được mẫu chưa công bố
+  của phòng mới. Chỉ nút "Chuyển phòng" mới gọi API; "Thôi" đưa ô chọn về phòng cũ.
+- **Câu chữ (#14, #13, F4, G8).** Mẫu chưa công bố là của phòng: "chỉ phòng đã nộp và quản trị viên thấy", "Chỉ người
+  của phòng đã nộp mẫu mới sửa được nó", "Chỉ phòng tôi và quản trị viên". Test chặn các cụm cũ ở cả hai ngôn ngữ. Cây
+  gộp bốn serotype "dùng một tốc độ đồng hồ cố định chung", không "ước lượng". Câu "vị trí không chắc" viết "cứ khoảng
+  năm mẫu thì có một mẫu". Lời báo đăng nhập hỏng không còn hứa "15 phút" (thời gian chờ tăng dần từ P57, và tài khoản
+  có thể bị admin khoá): "đợi ít phút rồi thử lại, hoặc liên hệ quản trị viên".
+- **Stage `full` (G5).** Mẫu đạt kiểm tra, chưa vào cây, chưa được gắn tạm, job đã xong êm, mà ở ít nhất một cây mẫu
+  hợp, build hiện hành đã có đủ `max_placements_per_lab` mẫu tạm của phòng thì stage là `full`, không phải `accepted`
+  ("chưa có cây để gắn tạm"). Câu: phòng đã đủ số mẫu tạm trên cây nên mẫu chưa được gắn tạm; mẫu được xét khi cây được dựng lại.
+- **TSV đầy đủ (G6).** Thêm cột `stage`, `clade` (clade của các chỗ gắn tạm, `slug: clade`), `in_trees` (cây mà mẫu là
+  tip chính thức), `not_in_tree` (`slug: lý do` của lần dựng gần nhất), `reject_code`, `hidden_reason`. File mở đầu bằng
+  BOM UTF-8, để Excel đọc đúng chữ có dấu. Ô vẫn qua `spreadsheet_safe`.
+- **`SAMPLE_GONE` (G7).** Trang admin có câu cho mã này: mẫu của job đã bị xoá, không chạy lại được.
+- **Mẫu ẩn không có link tới cây (G9).** `describe` trả `placements` và `in_datasets` rỗng cho mẫu `hidden`: tip của
+  nó đã bị gỡ khỏi bản publish, link chỉ mở một cây không có nó.
+- **Lô (G10).** Gợi ý file metadata ghi đủ UTF-8, UTF-16, Windows-1258. Dòng tiêu đề không có tab mà tách bằng dấu phẩy
+  hay chấm phẩy ra đủ cột thì báo `CSV_NOT_TSV` (field `metadata`), không báo "thiếu cột". Ngày nhận thêm dấu gạch:
+  `15-01-2024`, `01-2024`.
+- **Admin (G11).**
+  - `DELETE /api/admin/labs/{id}` (204): chỉ xoá được phòng không còn tài khoản nào và chưa từng nộp mẫu; còn thì 409
+    `LAB_IN_USE`; không có thì 404 `LAB_NOT_FOUND`. Khoá dòng `lab` bằng `FOR UPDATE` trước khi đếm, nên lần chuyển tài
+    khoản vào phòng hay lần nộp mẫu chạy cùng lúc (khoá `KEY SHARE` của khoá ngoại) phải chờ. Lần chuyển phòng và lần
+    tạo tài khoản kiểm phòng bằng `FOR KEY SHARE` thay vì `session.get`, nên sau khi phòng bị xoá chúng nhận
+    `UNKNOWN_LAB` chứ không phải lỗi 500 vì khoá ngoại. Nhật ký `lab_deleted` (mã, tên).
+  - `PATCH /api/admin/users/{id}` `{displayName?, email?}` (200, trả `AccountOut`): luật như lúc tạo (422
+    `INVALID_EMAIL`, `INVALID_NAME`; 409 `EMAIL_TAKEN`; 404 `USER_NOT_FOUND`). Khoá dòng tài khoản `FOR NO KEY UPDATE`.
+    Nhật ký `user_updated` chỉ ghi tên các trường đã đổi, không ghi email cũ hay mới. Phiên của tài khoản giữ nguyên.
+  - Trang tài khoản của người đang đăng nhập hiện tên phòng.
+  - Giao diện: nút "Xoá" ở dòng phòng không có tài khoản và mẫu (hỏi lại tại chỗ); nút "Sửa" ở dòng tài khoản mở form
+    sửa tên và email ngay trên dòng.
+- **Mẫu nộp mới nhất trước (G12).** Ở `SPEC-mau-nop-vao-cay.md`.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| Q1 | Lô có tên tỉnh cũ (bộ 63) với ngày sau ngày tỉnh đó hết hiệu lực được nhận, mẫu mang mã tỉnh kế thừa; ngày trước mốc thì giữ tỉnh cũ; ngày ở khoảng trống giữa hai mốc vẫn bị từ chối; `current_unit` theo đúng luật của `_unit_valid_until` | `test_submissions_api.py`, `test_geo_resolve.py` |
+| Q2 | `submissions_failed` đếm mẫu `received` có job đã dừng hay không có job, kể cả từ nhiều ngày trước; không đếm mẫu còn job chờ, chạy | `test_alerts.py`, `alerts.test.ts` |
+| Q3 | Đổi ô chọn phòng không gọi API; lời hỏi nêu tên hai phòng; "Thôi" đưa ô về phòng cũ; "Chuyển phòng" gọi API | e2e `accounts.spec.ts` |
+| Q4 | Không câu nào (vi, en) còn cụm của mô hình một người nộp; câu cây gộp nói "cố định"; câu vị trí không chắc nói "năm mẫu"; lời đăng nhập hỏng không nói "15 phút" và nhắc quản trị viên | `i18n.test.ts` |
+| Q5 | Stage `full` khi phòng đủ trần ở một cây mẫu hợp; phòng khác đủ trần thì không; mẫu đã gắn hay đang chạy thì không | `test_submissions_api.py`, `form.test.ts` |
+| Q6 | TSV có BOM, sáu cột mới đúng giá trị, ô công thức vẫn bị vô hiệu | `test_submissions_export.py` |
+| Q7 | `SAMPLE_GONE` có câu riêng | `format.test.ts` |
+| Q8 | Mẫu ẩn có `placements`, `inDatasets` rỗng | `test_submissions_api.py` |
+| Q9 | CSV dấu phẩy, chấm phẩy nhận `CSV_NOT_TSV`; `15-01-2024`, `01-2024` đọc được; gợi ý mã ghi ba bảng mã | `test_submission_validate.py`, `batch.test.ts` |
+| Q10 | Xoá phòng: chỉ admin; phòng trống xoá được, còn tài khoản hay mẫu thì 409 và không mất gì; nhật ký; xoá song song với chuyển tài khoản vào phòng (hai kết nối thật) cho một bên thắng sạch, không có 500 | `test_labs.py` |
+| Q11 | Sửa tài khoản: chỉ admin; email chuẩn hoá, trùng thì 409; tên, email sai thì 422; nhật ký không chứa email; phiên còn | `test_labs.py` |
+| Q12 | Trang tài khoản hiện tên phòng; nút xoá phòng và form sửa tài khoản chạy trên stack thật; 390 px không tràn | e2e, ảnh 1280/390 px |
+
+### Kết quả (ghi ngày 2026-12-11)
+
+| ID | Kết quả |
+|---|---|
+| Q1 | đạt: `test_geo_resolve.py` (`current_unit` theo đúng luật của `resolve`); `test_submissions_api.py` ("Khánh Hòa" với ngày sau mốc thành tỉnh kế thừa `vn34:`; mã `vn63:khanh-hoa` với ngày sau mốc vẫn bị từ chối; "Ha Noi" với ngày 15-08-2025 là Hà Nội của bộ mới) |
+| Q2 | đạt: `test_alerts.py` (ba mẫu kẹt: không có job, job hỏng, job bị huỷ, kể cả job hỏng từ năm ngày trước; mẫu còn job chờ hay chạy không được đếm), `alerts.test.ts` |
+| Q3 | đạt: e2e `accounts.spec.ts` ("Thôi" rồi tải lại trang: tài khoản vẫn ở phòng cũ; "Chuyển phòng" mới chuyển). Ảnh 01 |
+| Q4 | đạt: `i18n.test.ts` (mục "what the pages say after the second review"). e2e `auth.spec.ts` và `submission.spec.ts` đọc câu mới |
+| Q5 | đạt: `test_submissions_api.py` (bốn test: phòng đủ trần thì `full`; phòng khác đủ trần thì không; mẫu đang chạy hay gắn hỏng giữ stage của nó), `form.test.ts` |
+| Q6 | đạt: `test_submissions_export.py` (BOM; sáu cột mới; ô công thức vẫn có dấu nháy) |
+| Q7 | đạt: `format.test.ts` |
+| Q8 | đạt: `test_submissions_api.py` (`test_a_hidden_sample_has_no_way_to_the_tree`) |
+| Q9 | đạt: `test_submission_validate.py` (CSV phẩy, CSV chấm phẩy có BOM; file TSV có dấu phẩy trong ô vẫn là TSV; tiêu đề phẩy thiếu cột vẫn là `MISSING_COLUMN`; `15-01-2024`, `01-2024`; `15-13-2024` vẫn sai), `batch.test.ts`. Ảnh 05 |
+| Q10 | đạt: `test_labs.py` (chỉ admin; phòng trống xoá được; phòng có tài khoản hay có mẫu thì 409 và không mất gì; nhật ký `lab_deleted`; ba test đua hai kết nối thật: xoá rồi chuyển, chuyển rồi xoá, xoá rồi tạo tài khoản). Ảnh 03 |
+| Q11 | đạt: `test_labs.py` (sửa tên, email; email chuẩn hoá; trùng 409; sai 422 và không đổi gì; không đổi gì thì không ghi nhật ký; nhật ký chỉ có `{"fields": [...]}`; phiên còn). Ảnh 02 |
+| Q12 | đạt: e2e `accounts.spec.ts` trên stack thật; ảnh 01–05 ở 1280 px và 390 px, không trang nào tràn ngang |
+
+Kiểm chứng chung:
+- pytest api 1.770 qua, 24 bỏ qua trên lượt đầy đủ (1.738 sau P66; P67 không đổi backend); test đua thêm sau review chạy riêng, qua. pytest worker 1.794 qua; `ruff check`, `ruff format --check` sạch.
+- vitest 857 qua (850 trước P68); typecheck, lint sạch.
+- `npm run e2e` 165 qua, 1 bỏ qua; `npm run e2e:web` 174 qua, 1 bỏ qua (P67: 164 và 173). Một lượt `npm run e2e` có `viewer.spec.ts` (rê chuột 100 tip ngẫu nhiên) hỏng một lần, lượt sau qua; P68 không đổi viewer.
+- 12 hash đầu vào y hệt `main` trên cùng dữ liệu: G12 chỉ đổi thứ tự mẫu nộp được chọn, không đổi cấu hình.
+- Mutation 19/20 (`do-dac/scripts/mutation/mutants_p68.py`, `mutants_p68_list.py`), một mutant tương đương (M01, xem "Review").
+
+Ảnh chụp: `do-dac/results/P68-phong-admin/anh/`. Ảnh ở 390 px tìm ra một lỗi mà e2e chưa kiểm. Ô thao tác của bảng phòng giữ chữ trên một dòng, nên lời hỏi xoá phòng bị đẩy ra ngoài màn hình, và hai nút "Xoá", "Thôi" không thấy được. Đã sửa: lời hỏi và form đổi tên trong ô đó xuống dòng như chữ thường. Trước khi sửa, đã thêm vào e2e một bước kiểm hai nút nằm trong 390 px, và thấy bước đó hỏng. Cùng lúc, nút xác nhận đổi chữ thành "Xoá"; tên phòng chỉ còn ở nhãn cho trình đọc màn hình, không lặp "Xoá phòng Phòng …".
+
+### Review (hai pha)
+
+Pha 1: reviewer chỉ nhận yêu cầu (xoá phòng, sửa tài khoản, xác nhận chuyển phòng) và viết 31 điều cần kiểm. Các rủi ro chính:
+- đua giữa nộp mẫu và xoá phòng;
+- test đua giả;
+- nút Xoá hiện ở phòng đã nộp mẫu;
+- nhật ký lộ email;
+- PATCH làm mất phiên hay phá bộ đếm đăng nhập.
+
+Pha 2 nhận patch và bằng chứng. Kết luận: **chấp nhận**, không có phát hiện cao hay trung bình. Có bốn phát hiện thấp, đã kiểm lại từng cái trong mã:
+
+1. **Thiếu test đua giữa `create_user` và xoá phòng.** Đúng: mutant M04 (bỏ `hold_lab` khi tạo tài khoản) sống sót. Đã thêm `test_creating_an_account_in_a_lab_being_deleted_gets_an_answer_not_a_crash`. Test này hỏng trên mutant (lỗi khoá ngoại thô thay cho `LabNotFound`) và qua trên mã thật.
+2. **Chuyển phòng hỏng thì danh sách phòng không tải lại.** Đúng, chưa sửa. Lời báo vẫn hiện (`UNKNOWN_LAB`), tải lại trang thì đúng. Ghi ở "Điều cần biết".
+3. **Sửa chính mình mà `refreshMe` hỏng sau khi PATCH đã lưu thì trang báo lỗi.** Đúng, chưa sửa. Chỉ xảy ra khi mạng đứt giữa hai request; tải lại trang thấy tên mới.
+4. **PATCH với mã không có và thân sai trả 422 trước 404.** Đúng, giữ nguyên: kiểm dữ liệu gửi lên trước rồi mới tìm tài khoản. Chỉ admin gọi được, nên không lộ gì.
+
+Mutant M01 (xoá phòng không khoá `FOR UPDATE`) sống sót, và là mutant tương đương. Khoá ngoại `app_user.lab_id`, `submission.lab_id` là RESTRICT, và lần xoá bắt `IntegrityError` trong savepoint. Vì vậy không có khoá dòng thì kết quả cho người gọi vẫn y hệt: lần chuyển, tạo hay nộp chạy cùng lúc vẫn nhận `LAB_IN_USE` hoặc `LAB_NOT_FOUND`. Khoá vẫn được giữ, để kết luận đến từ lần đếm chứ không từ lỗi của database.
+
+### Điều cần biết
+
+- Tên tỉnh cũ trong lô chỉ đi theo tỉnh kế thừa khi không tên nào khớp một tỉnh còn hiệu lực ở ngày đó. Mã tỉnh thì không đi theo: form nộp lẻ chỉ cho chọn tỉnh còn hiệu lực, và mã sai ngày là lỗi rõ ràng.
+- `submissions_failed` dùng đúng điều kiện của stage `failed` ở "Mẫu của phòng". Cảnh báo hết khi admin chạy lại job của mẫu, hoặc khi mẫu được xoá.
+- Ngày `15-01-2024` nay là ngày hợp lệ. Test cũ dùng chuỗi này làm "ngày sai" đã đổi sang `15-13-2024`.
+- Thứ tự mẫu nộp (G12) đổi nhưng `include.txt` vẫn chỉ là danh sách, nên hash đầu vào không đổi. Mẫu cũ bị đẩy ra có lý do `no_room`, câu nói "mẫu công bố mới hơn được ưu tiên".
+- Phòng xoá được chỉ khi chưa từng có mẫu, nên không có bản publish nào mang tên nó, và không phải publish lại.
+- Lần chuyển phòng hỏng (ví dụ phòng vừa bị xoá ở tab khác) không tải lại danh sách phòng; tải lại trang thì ô chọn đúng.
+- `getByLabel("Email")` của Playwright khớp theo chuỗi con, không phân biệt hoa thường, nên trên trang tài khoản nó khớp cả nút "Sửa tên, email của …". Test ở trang đó phải dùng `exact: true`.

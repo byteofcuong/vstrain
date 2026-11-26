@@ -75,6 +75,7 @@ describe("mergeResults", () => {
 describe("batchProblemMessage", () => {
   it("has a message of its own for what only a batch can get wrong", () => {
     expect(batchProblemMessage("DUPLICATE_NAME")).toBe("batch_DUPLICATE_NAME");
+    expect(batchProblemMessage("CSV_NOT_TSV")).toBe("batch_CSV_NOT_TSV"); // Phase 68 (G10)
     expect(batchProblemMessage("AMBIGUOUS_UNIT")).toBe("batch_AMBIGUOUS_UNIT");
     expect(batchProblemMessage("UNKNOWN_UNIT")).toBe("batch_UNKNOWN_UNIT");
     expect(batchProblemMessage("MISSING_COLUMN")).toBe("batch_MISSING_COLUMN");

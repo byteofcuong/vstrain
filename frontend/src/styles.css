@@ -2179,6 +2179,13 @@ div.notice {
   margin-top: 0;
 }
 
+/* Lời hỏi và form đổi tên trong ô thao tác xuống dòng như chữ thường, để ở màn hình hẹp hai nút vẫn nằm trong màn
+   hình (Phase 68). */
+.records .records__actions :is(.job__ask, .inline-form) {
+  white-space: normal;
+  text-align: left;
+}
+
 .records select {
   max-width: 100%;
 }

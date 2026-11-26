@@ -5,10 +5,9 @@ import { accountState, adminErrorMessage, when } from "../../admin/format";
 import {
   ApiError,
   createAccount,
-  createLab,
+  editAccount,
   listAccounts,
   listLabs,
-  renameLab,
   resetAccountPassword,
   setAccountLab,
   setAccountLocked,
@@ -20,6 +19,7 @@ import type { MessageKey } from "../../i18n";
 import { useAuth } from "../../state/auth";
 import { useT, useUi } from "../../state/store";
 import { Link } from "../Link";
+import { LabsSection, type LabAction } from "./LabsSection";
 
 type Loaded = { state: "loading" } | { state: "ready"; accounts: Account[]; labs: Lab[] } | { state: "error" };
 type Notice =
@@ -28,6 +28,8 @@ type Notice =
   | { tone: "good"; key: MessageKey; name: string };
 type AccountField = "email" | "displayName" | "role" | "password" | "labId";
 type Problems = Partial<Record<AccountField, MessageKey>>;
+/** Tài khoản đang được sửa ngay trên dòng (Phase 68): tên và email đang gõ. */
+type EditDraft = { id: number; displayName: string; email: string };
 
 const ACCOUNT_FIELDS: readonly AccountField[] = ["email", "displayName", "role", "password", "labId"];
 const EMPTY: AccountInput = { email: "", displayName: "", role: "submitter", password: "", labId: null };
@@ -39,11 +41,15 @@ const refusal = (error: unknown): MessageKey => {
   return adminErrorMessage(error.code);
 };
 
-/** Phòng xét nghiệm và tài khoản: danh sách, đổi tên phòng, chuyển phòng, khoá và mở khoá, đặt lại mật khẩu, tạo mới. */
+/**
+ * Phòng xét nghiệm và tài khoản: danh sách, phòng (`LabsSection`), chuyển phòng có hỏi lại, sửa tên và email, khoá và
+ * mở khoá, đặt lại mật khẩu, tạo mới.
+ */
 export function UsersPanel() {
   const t = useT();
   const lang = useUi((state) => state.lang);
   const me = useAuth((state) => state.user);
+  const refreshMe = useAuth((state) => state.refresh);
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [notice, setNotice] = useState<Notice | null>(null);
   const [working, setWorking] = useState(false);
@@ -51,10 +57,10 @@ export function UsersPanel() {
   const [resetting, setResetting] = useState<number | null>(null);
   const [resetPassword, setResetPassword] = useState("");
   const [resetProblem, setResetProblem] = useState<MessageKey | null>(null);
-  /** Phòng đang được đổi tên, và tên đang gõ. */
-  const [renaming, setRenaming] = useState<number | null>(null);
-  const [newName, setNewName] = useState("");
-  const [labDraft, setLabDraft] = useState("");
+  /** Lần chuyển phòng đang chờ xác nhận (Phase 68, #9): đổi ô chọn chỉ hỏi, chưa gọi API. */
+  const [moving, setMoving] = useState<{ accountId: number; labId: number | null } | null>(null);
+  const [editing, setEditing] = useState<EditDraft | null>(null);
+  const [editProblems, setEditProblems] = useState<Partial<Record<"displayName" | "email", MessageKey>>>({});
   const [draft, setDraft] = useState<AccountInput>(EMPTY);
   const [problems, setProblems] = useState<Problems>({});
   const ids = {
@@ -64,8 +70,8 @@ export function UsersPanel() {
     password: useId(),
     lab: useId(),
     reset: useId(),
-    rename: useId(),
-    newLab: useId(),
+    editName: useId(),
+    editEmail: useId(),
   };
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -118,9 +124,61 @@ export function UsersPanel() {
       email: account.email,
     });
 
-  /** Chuyển phòng (Phase 58): mẫu đã nộp ở lại phòng cũ. */
-  const moveTo = (account: Account, labId: number | null) =>
-    act(() => setAccountLab(account.id, labId), { tone: "good", key: "labChangedNotice", email: account.email });
+  /** Chuyển phòng (Phase 58) sau khi admin xác nhận (Phase 68): mẫu đã nộp ở lại phòng cũ. */
+  const moveTo = (account: Account, labId: number | null) => {
+    setMoving(null);
+    void act(() => setAccountLab(account.id, labId), { tone: "good", key: "labChangedNotice", email: account.email });
+  };
+
+  /** Ô chọn phòng vừa đổi: hỏi lại, trừ khi chọn lại đúng phòng hiện tại. */
+  const askMove = (account: Account, labId: number | null) =>
+    setMoving(labId === account.labId ? null : { accountId: account.id, labId });
+
+  const startEdit = (account: Account | null) => {
+    setEditing(account && { id: account.id, displayName: account.displayName, email: account.email });
+    setEditProblems({});
+  };
+
+  /** Lưu tên, email đã sửa; chỉ gửi trường đã đổi (Phase 68, G11). */
+  const saveEdit = async (event: FormEvent, account: Account) => {
+    event.preventDefault();
+    if (!editing) return;
+    const displayName = editing.displayName.trim();
+    const email = editing.email.trim();
+    const change: { displayName?: string; email?: string } = {};
+    if (displayName !== account.displayName) change.displayName = displayName;
+    if (email.toLowerCase() !== account.email) change.email = email;
+    const found: typeof editProblems = {};
+    if (change.displayName !== undefined && displayName === "") found.displayName = "accountProblem_INVALID_NAME";
+    if (change.email !== undefined && !email.includes("@")) found.email = "accountProblem_INVALID_EMAIL";
+    setEditProblems(found);
+    if (Object.keys(found).length > 0) return;
+    if (Object.keys(change).length === 0) return startEdit(null);
+    setWorking(true);
+    setNotice(null);
+    try {
+      const saved = await editAccount(account.id, change);
+      setNotice({ tone: "good", key: "accountEditedNotice", email: saved.email });
+      startEdit(null);
+      await load();
+      // Sửa chính mình: thanh trên và trang tài khoản đọc lại tên, email.
+      if (account.email === me?.email) await refreshMe();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422) {
+        const fromServer: typeof editProblems = {};
+        for (const detail of error.details) {
+          if (detail.field === "displayName" || detail.field === "email")
+            fromServer[detail.field] ??= accountProblem(detail.code);
+        }
+        setEditProblems(fromServer);
+      } else {
+        if (!(error instanceof ApiError)) console.error(error);
+        setNotice({ tone: "bad", key: refusal(error) });
+      }
+    } finally {
+      setWorking(false);
+    }
+  };
 
   const startReset = (account: Account | null) => {
     setResetting(account?.id ?? null);
@@ -137,30 +195,6 @@ export function UsersPanel() {
       email: account.email,
     });
     if (done) startReset(null);
-  };
-
-  const startRename = (lab: Lab | null) => {
-    setRenaming(lab?.id ?? null);
-    setNewName(lab?.name ?? "");
-  };
-
-  const rename = async (event: FormEvent, lab: Lab) => {
-    event.preventDefault();
-    const name = newName.trim();
-    const done = await act(async () => void (await renameLab(lab.id, name)), {
-      tone: "good",
-      key: "labRenamedNotice",
-      name,
-    });
-    if (done) startRename(null);
-  };
-
-  const addLab = async (event: FormEvent) => {
-    event.preventDefault();
-    const name = labDraft.trim();
-    if (name === "") return setNotice({ tone: "bad", key: "accountProblem_INVALID_LAB_NAME" });
-    const done = await act(async () => void (await createLab(name)), { tone: "good", key: "labCreatedNotice", name });
-    if (done) setLabDraft("");
   };
 
   const create = async (event: FormEvent) => {
@@ -212,6 +246,8 @@ export function UsersPanel() {
   const passwordField = field("password", ids.password, "initialPasswordHint");
   const labField = field("labId", ids.lab);
   const labs = loaded.state === "ready" ? loaded.labs : [];
+  const labName = (labId: number | null) => labs.find((lab) => lab.id === labId)?.name ?? t("noLab");
+  const labAction: LabAction = (work, done) => act(work, { tone: "good", ...done });
 
   const noticeText = (shown: Notice) => {
     if (shown.tone === "bad") return t(shown.key);
@@ -241,74 +277,12 @@ export function UsersPanel() {
         </div>
       )}
 
-      <section className="page__section labs" aria-labelledby={`${ids.newLab}-heading`}>
-        <h2 id={`${ids.newLab}-heading`}>{t("labsHeading")}</h2>
-        <p>{t("labsIntro")}</p>
-        {loaded.state === "ready" && (
-          <table className="records records--labs">
-            <thead>
-              <tr>
-                <th scope="col">{t("labName")}</th>
-                <th scope="col">{t("labMembers")}</th>
-                <th scope="col">{t("labSamples")}</th>
-                <th scope="col" />
-              </tr>
-            </thead>
-            <tbody>
-              {loaded.labs.map((lab) => (
-                <tr key={lab.id}>
-                  <th scope="row">{lab.name}</th>
-                  <td>{lab.members}</td>
-                  <td>{lab.samples}</td>
-                  <td className="records__actions">
-                    {renaming === lab.id ? (
-                      <form className="inline-form" onSubmit={(event) => void rename(event, lab)}>
-                        <label htmlFor={ids.rename}>{t("newLabNameFor", { name: lab.name })}</label>
-                        <input
-                          id={ids.rename}
-                          type="text"
-                          maxLength={100}
-                          autoComplete="off"
-                          value={newName}
-                          onChange={(event) => setNewName(event.target.value)}
-                        />
-                        <span>
-                          <button type="submit" disabled={working}>
-                            {t("saveLabName")}
-                          </button>{" "}
-                          <button type="button" className="quiet" onClick={() => startRename(null)}>
-                            {t("cancel")}
-                          </button>
-                        </span>
-                      </form>
-                    ) : (
-                      <button type="button" className="quiet" disabled={working} onClick={() => startRename(lab)}>
-                        {t("renameLab")}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <form className="inline-form labs__add" onSubmit={(event) => void addLab(event)}>
-          <label htmlFor={ids.newLab}>{t("labName")}</label>
-          <input
-            id={ids.newLab}
-            type="text"
-            maxLength={100}
-            autoComplete="off"
-            value={labDraft}
-            onChange={(event) => setLabDraft(event.target.value)}
-          />
-          <span>
-            <button type="submit" className="button" disabled={working}>
-              {t("addLab")}
-            </button>
-          </span>
-        </form>
-      </section>
+      <LabsSection
+        labs={loaded.state === "ready" ? loaded.labs : null}
+        working={working}
+        act={labAction}
+        refuse={(key) => setNotice({ tone: "bad", key })}
+      />
 
       {loaded.state === "ready" && (
         <section className="page__section" aria-label={t("adminUsers")}>
@@ -328,6 +302,7 @@ export function UsersPanel() {
               {loaded.accounts.map((account) => {
                 const mine = account.email === me?.email;
                 const state = accountState(account, Date.now(), lang);
+                const asked = moving?.accountId === account.id ? moving : null;
                 return (
                   <tr key={account.id} data-locked={account.isLocked} data-waiting={state.waiting}>
                     <th scope="row">
@@ -341,10 +316,10 @@ export function UsersPanel() {
                     <td data-label={t("accountLab")}>
                       <select
                         aria-label={t("labFor", { email: account.email })}
-                        value={account.labId ?? ""}
+                        value={(asked ? asked.labId : account.labId) ?? ""}
                         disabled={working}
                         onChange={(event) =>
-                          void moveTo(account, event.target.value === "" ? null : Number(event.target.value))
+                          askMove(account, event.target.value === "" ? null : Number(event.target.value))
                         }
                       >
                         {/* Chỉ admin được không có phòng; người nộp thì không có lựa chọn đó. */}
@@ -355,6 +330,23 @@ export function UsersPanel() {
                           </option>
                         ))}
                       </select>
+                      {asked && (
+                        <div className="job__ask" role="group" aria-label={t("labMoveConfirm")}>
+                          <p>
+                            {t("labMoveAsk", {
+                              email: account.email,
+                              from: labName(account.labId),
+                              to: labName(asked.labId),
+                            })}
+                          </p>
+                          <button type="button" disabled={working} onClick={() => moveTo(account, asked.labId)}>
+                            {t("labMoveConfirm")}
+                          </button>{" "}
+                          <button type="button" className="quiet" onClick={() => setMoving(null)}>
+                            {t("cancel")}
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td data-label={t("accountState")}>
                       {t(state.key, state.values)}
@@ -373,8 +365,52 @@ export function UsersPanel() {
                     <td data-label={t("accountSince")}>{when(account.createdAt, lang)}</td>
                     <td>
                       {/* Tài khoản của chính mình: không tự khoá được, và mật khẩu đổi ở trang Tài khoản. */}
-                      {mine ? (
-                        <Link to="/account">{t("changePassword")}</Link>
+                      {editing?.id === account.id ? (
+                        <form className="inline-form" onSubmit={(event) => void saveEdit(event, account)} noValidate>
+                          <p className="hint">{t("editAccountFor", { email: account.email })}</p>
+                          <label htmlFor={ids.editName}>{t("displayName")}</label>
+                          <input
+                            id={ids.editName}
+                            type="text"
+                            maxLength={100}
+                            autoComplete="off"
+                            aria-invalid={editProblems.displayName ? true : undefined}
+                            value={editing.displayName}
+                            onChange={(event) => setEditing({ ...editing, displayName: event.target.value })}
+                          />
+                          {editProblems.displayName && <p className="field__problem">{t(editProblems.displayName)}</p>}
+                          <label htmlFor={ids.editEmail}>{t("email")}</label>
+                          <input
+                            id={ids.editEmail}
+                            type="email"
+                            autoComplete="off"
+                            aria-invalid={editProblems.email ? true : undefined}
+                            value={editing.email}
+                            onChange={(event) => setEditing({ ...editing, email: event.target.value })}
+                          />
+                          {editProblems.email && <p className="field__problem">{t(editProblems.email)}</p>}
+                          <span>
+                            <button type="submit" disabled={working}>
+                              {t("saveAccount")}
+                            </button>{" "}
+                            <button type="button" className="quiet" onClick={() => startEdit(null)}>
+                              {t("cancel")}
+                            </button>
+                          </span>
+                        </form>
+                      ) : mine ? (
+                        <>
+                          <Link to="/account">{t("changePassword")}</Link>{" "}
+                          <button
+                            type="button"
+                            className="quiet"
+                            aria-label={t("editAccountFor", { email: account.email })}
+                            disabled={working}
+                            onClick={() => startEdit(account)}
+                          >
+                            {t("editAccount")}
+                          </button>
+                        </>
                       ) : resetting === account.id ? (
                         <form className="inline-form" onSubmit={(event) => void reset(event, account)}>
                           <label htmlFor={ids.reset}>{t("newPasswordFor", { email: account.email })}</label>
@@ -413,6 +449,15 @@ export function UsersPanel() {
                             onClick={() => startReset(account)}
                           >
                             {t("resetPassword")}
+                          </button>{" "}
+                          <button
+                            type="button"
+                            className="quiet"
+                            aria-label={t("editAccountFor", { email: account.email })}
+                            disabled={working}
+                            onClick={() => startEdit(account)}
+                          >
+                            {t("editAccount")}
                           </button>
                         </>
                       )}

@@ -133,7 +133,7 @@ export function isLimit(status: number, code: string): boolean {
   return status === 429 || code === "NO_LAB";
 }
 
-const CORRECTABLE = new Set<SubmissionStage>(["accepted", "placement_failed", "placed", "in_tree"]);
+const CORRECTABLE = new Set<SubmissionStage>(["accepted", "full", "placement_failed", "placed", "in_tree"]);
 
 /** Mẫu đã được nhận và không còn việc nào đang chạy cho nó thì người nộp sửa được tên, ngày, tỉnh và vật chủ. */
 export function canCorrect(item: Pick<Submission, "status" | "stage">): boolean {

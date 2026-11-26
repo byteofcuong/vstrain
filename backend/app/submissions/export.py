@@ -2,6 +2,10 @@
 
 Ô do người nộp gõ đi thẳng vào bảng tính của người tải, nên ô mà bảng tính sẽ chạy như công thức được vô hiệu
 (OWASP "CSV injection"): thêm dấu nháy đơn ở đầu. Ô là một số (kể cả số âm) thì giữ nguyên.
+
+Từ Phase 68 (G6) file mở đầu bằng BOM UTF-8 (Excel đọc file không BOM bằng bảng mã của máy, vỡ chữ có dấu), và có
+thêm cột cho biết mẫu đang ở đâu: stage, clade của chỗ gắn tạm, cây đã vào, vì sao không vào cây, mã lỗi kiểm tra,
+lý do bị ẩn.
 """
 
 import re
@@ -27,12 +31,19 @@ COLUMNS = (
     "published",
     "lineage",
     "kind",
+    "stage",
+    "clade",
+    "in_trees",
+    "not_in_tree",
+    "reject_code",
+    "hidden_reason",
     "submitted_at",
     "submitted_by",
     "lab",
 )
 # Trần số dòng của một lần tải; hơn thế thì người tải thu hẹp bằng ô tìm.
 MAX_ROWS = 10_000
+BOM = "\ufeff"
 
 
 def spreadsheet_safe(value: str) -> str:
@@ -55,9 +66,13 @@ def _cell(value: Any) -> str:
     return '"' + value.replace('"', '""') + '"' if '"' in value else value
 
 
+def _listed(parts: Iterable[str]) -> str:
+    return "; ".join(parts)
+
+
 def submissions_tsv(items: Iterable[dict[str, Any]], unit_names: dict[str, str]) -> str:
     """Bảng TSV của các mẫu đã mô tả bởi `service.describe`; `unit_names` là tên tỉnh theo mã."""
-    lines = ["\t".join(COLUMNS)]
+    lines = [BOM + "\t".join(COLUMNS)]
     for item in items:
         row: Sequence[Any] = (
             item["internal_id"],
@@ -73,6 +88,12 @@ def submissions_tsv(items: Iterable[dict[str, Any]], unit_names: dict[str, str])
             "yes" if item["published_at"] is not None else "no",
             item["lineage"],
             item["kind"],
+            item["stage"],
+            _listed(f"{where['dataset']}: {where['clade']}" for where in item["placements"] if where["clade"]),
+            _listed(where["dataset"] for where in item["in_datasets"]),
+            _listed(f"{where['dataset']}: {where['reason']}" for where in item["dropped_from"]),
+            item["reject_code"],
+            item["hidden_reason"],
             item["submitted_at"].isoformat(),
             item["submitter_name"],
             item["lab_name"],

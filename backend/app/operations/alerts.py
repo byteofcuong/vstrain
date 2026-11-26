@@ -1,5 +1,6 @@
 """Băng cảnh báo của trang admin (Phase 56, `specs/SPEC-bao-hong.md`): những gì đang hỏng hay sắp hỏng mà không ai
-được báo — worker vắng, job hỏng, việc chờ lâu, lần nạp quá hạn hay hỏng, sao lưu cũ, lịch đang tạm dừng.
+được báo — worker vắng, job hỏng, việc chờ lâu, lần nạp quá hạn hay hỏng, sao lưu cũ, lịch đang tạm dừng; từ Phase 68
+cả mẫu nộp kẹt vì việc kiểm tra hỏng.
 
 Mỗi cảnh báo là `{"kind", "level", "values"}`; giao diện tự viết câu chữ theo `kind`. Tuổi của job tính theo giờ của
 database, như `/api/health`.
@@ -11,13 +12,13 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.jobs import presence
 from app.jobs.queue import FAST_LANE
 from app.jobs.republish import PUBLISH_JOB
-from app.models import Build, BuildSample, Job, JobStatus, Sample
+from app.models import Build, BuildSample, Job, JobStatus, Sample, SampleStatus, Submission
 from app.pathogens.registry import Pathogen
 from app.samples.queries import is_public
 from app.scheduling.schedule import INGEST_JOB, schedule_hold
@@ -70,6 +71,21 @@ def _failed_jobs(session: Session) -> list[dict[str, Any]]:
     )
     ids = session.scalars(failed).all()
     return [_alert("jobs_failed", "warning", count=len(ids), latestId=ids[0])] if ids else []
+
+
+def _stuck_submissions(session: Session) -> list[dict[str, Any]]:
+    """Mẫu nộp còn `received` mà job kiểm tra không còn chờ hay chạy: stage `failed` của "Mẫu của phòng" (Phase 68,
+    #8). Không giới hạn thời gian như `jobs_failed`: mẫu không tự ra khỏi trạng thái này, và người nộp được hứa là
+    quản trị viên sẽ xem lại."""
+    waiting = (JobStatus.QUEUED.value, JobStatus.RUNNING.value)
+    count = session.scalar(
+        select(func.count())
+        .select_from(Submission)
+        .join(Sample, Sample.id == Submission.sample_id)
+        .outerjoin(Job, Job.id == Submission.job_id)
+        .where(Sample.status == SampleStatus.RECEIVED.value, or_(Job.id.is_(None), Job.status.not_in(waiting)))
+    )
+    return [_alert("submissions_failed", "warning", count=count)] if count else []
 
 
 def _unfinished_publications(session: Session) -> list[dict[str, Any]]:
@@ -199,7 +215,11 @@ def current(
     `ingest_hour` là `None` (lịch nạp tắt) thì không xét lần nạp; `backup_dir` là `None` thì không xét sao lưu.
     """
     found = (
-        _workers(session, expected) + _unfinished_publications(session) + _failed_jobs(session) + _slow_queue(session)
+        _workers(session, expected)
+        + _unfinished_publications(session)
+        + _failed_jobs(session)
+        + _stuck_submissions(session)
+        + _slow_queue(session)
     )
     if ingest_hour is not None:
         found += _ingests(session, pathogens)

@@ -368,9 +368,10 @@ def test_a_submitted_sample_without_room_in_the_tree_is_told_so(session, tmp_pat
     result = build_now(session, tmp_path / "job")
 
     build = session.scalars(select(Build)).one()
-    assert outcomes(session) == {(second.id, "dengue-denv1"): ("no_room", build.id)}
-    assert result["submitted_dropped"] == [second.internal_id]
-    assert first.id in set(session.scalars(select(BuildSample.sample_id).filter_by(build_id=build.id)))
+    # Cùng lúc công bố: mẫu nộp sau được ưu tiên (Phase 68, G12), mẫu nộp trước không còn chỗ.
+    assert outcomes(session) == {(first.id, "dengue-denv1"): ("no_room", build.id)}
+    assert result["submitted_dropped"] == [first.internal_id]
+    assert second.id in set(session.scalars(select(BuildSample.sample_id).filter_by(build_id=build.id)))
 
 
 def test_a_workflow_that_fails_still_leaves_the_rules_it_finished_as_steps(session, tmp_path, monkeypatch):

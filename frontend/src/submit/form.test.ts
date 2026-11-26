@@ -215,6 +215,7 @@ describe("problemMessage and rejectionMessage", () => {
       "rejected",
       "hidden",
       "accepted",
+      "full",
       "placement_failed",
       "placed",
       "in_tree",
@@ -250,7 +251,7 @@ describe("typedDate", () => {
 
 describe("canCorrect", () => {
   it("lets a lab correct a sample once it is accepted and nothing is still running for it", () => {
-    const yes: SubmissionStage[] = ["accepted", "placement_failed", "placed", "in_tree"];
+    const yes: SubmissionStage[] = ["accepted", "full", "placement_failed", "placed", "in_tree"];
     const no: SubmissionStage[] = ["processing", "failed", "rejected", "hidden"];
     for (const stage of yes) expect(canCorrect({ status: "accepted", stage }), stage).toBe(true);
     for (const stage of no)

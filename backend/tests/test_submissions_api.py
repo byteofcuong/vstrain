@@ -224,7 +224,7 @@ def test_a_sequence_of_one_thousand_nucleotides_is_taken_in_for_the_check(sessio
         ({"fasta": ">mau\n" + "A" * (MAX_FASTA_CHARS + 10)}, ("fasta", "FASTA_TOO_LARGE")),
         ({"displayName": "hai\ndòng"}, ("displayName", "INVALID_NAME")),
         ({"collectionDate": "2099-01-01"}, ("collectionDate", "DATE_IN_FUTURE")),
-        ({"collectionDate": "15-01-2024"}, ("collectionDate", "INVALID_DATE")),
+        ({"collectionDate": "15-13-2024"}, ("collectionDate", "INVALID_DATE")),
         ({"host": "Homo\nsapiens"}, ("host", "INVALID_HOST")),
         ({"unitCode": "vn63:atlantis"}, ("unitCode", "UNKNOWN_UNIT")),
         ({"unitCode": "vnr:red-river-delta"}, ("unitCode", "UNKNOWN_UNIT")),  # một vùng, không phải tỉnh
@@ -1691,7 +1691,7 @@ def test_only_the_lab_that_submitted_a_sample_can_correct_it(session, client, la
     [
         ({"displayName": "   "}, [("displayName", "INVALID_NAME")]),
         ({"displayName": "hai\ndòng"}, [("displayName", "INVALID_NAME")]),
-        ({"collectionDate": "15-01-2024"}, [("collectionDate", "INVALID_DATE")]),
+        ({"collectionDate": "15-13-2024"}, [("collectionDate", "INVALID_DATE")]),
         ({"collectionDate": "2099-01-01"}, [("collectionDate", "DATE_IN_FUTURE")]),
         ({"host": "Homo\nsapiens"}, [("host", "INVALID_HOST")]),
         ({"unitCode": "vn63:atlantis"}, [("unitCode", "UNKNOWN_UNIT")]),
@@ -1958,7 +1958,7 @@ def test_every_rule_of_a_single_submission_holds_for_each_row(session, client, l
         [(f"m{number}", fresh_genome()) for number in range(6)] + [("m6", fresh_genome().lower().replace("t", "u"))],
         [
             "m0\t2099-01-01\tvn63:ha-noi\t",
-            "m1\t15-01-2024\tvn63:ha-noi\t",
+            "m1\t15-13-2024\tvn63:ha-noi\t",  # tháng 13 (dạng có gạch được nhận từ Phase 68)
             "m2\t2024\tvn63:khong-co\t",
             "m3\t2026-01-01\tvn63:ha-noi\t",  # bộ 63 đã hết hiệu lực từ 2025-07-01
             "m4\t2024\tvn63:ha-noi\t" + "x" * 200,
@@ -2035,7 +2035,8 @@ def test_a_wrong_date_is_the_only_problem_reported_even_for_a_name_both_province
     assert outcome(response) == [("m", "invalid", [("collection_date", "INVALID_DATE")])]
 
 
-def test_a_province_name_that_existed_only_before_the_merger_is_not_valid_after_it(session, client, lab):
+def test_a_province_name_that_existed_only_before_the_merger_means_its_successor_after_it(session, client, lab):
+    # Phase 68 (#7): như bộ phân giải GenBank, tên cũ ghi cho mẫu lấy sau ngày sáp nhập đi theo tỉnh kế thừa.
     gone = session.scalars(
         select(AdminUnit).where(AdminUnit.unit_set == "vn63", AdminUnit.valid_to.is_not(None)).order_by(AdminUnit.code)
     ).all()
@@ -2050,9 +2051,27 @@ def test_a_province_name_that_existed_only_before_the_merger_is_not_valid_after_
 
     assert outcome(response) == [
         ("truoc", "submitted", []),
-        ("sau", "invalid", [("province", "UNIT_NOT_VALID_ON_DATE")]),
+        ("sau", "submitted", []),
     ]
-    assert response.json()["items"][0]["submission"]["unitCode"] == merged.code
+    items = response.json()["items"]
+    assert items[0]["submission"]["unitCode"] == merged.code
+    assert items[1]["submission"]["unitCode"] == merged.successor_code
+    assert merged.successor_code.startswith("vn34:")
+
+
+def test_an_old_province_code_after_the_merger_is_still_refused(session, client, lab):
+    # Mã thì không đi theo kế thừa: ghi mã cũ cho ngày sau mốc là một lỗi rõ, như ở form một mẫu.
+    response = batch(client, [("m", fresh_genome())], ["m\t2026-01-01\tvn63:khanh-hoa\t"])
+
+    assert outcome(response) == [("m", "invalid", [("province", "UNIT_NOT_VALID_ON_DATE")])]
+
+
+def test_an_old_name_also_used_by_the_new_set_means_the_new_province_after_the_merger(session, client, lab):
+    # Tên mà bộ 34 cũng dùng (Hà Nội) đã ra tỉnh mới mà không cần kế thừa; dạng ngày có gạch (Phase 68, G10).
+    response = batch(client, [("m", fresh_genome())], ["m\t15-08-2025\tHa Noi\t"])
+
+    assert outcome(response) == [("m", "submitted", [])]
+    assert response.json()["items"][0]["submission"]["unitCode"] == "vn34:ha-noi"
 
 
 def test_rows_that_do_not_pair_are_refused_one_by_one_in_the_order_of_the_files(session, client, lab):
@@ -2517,3 +2536,76 @@ def test_a_placement_with_a_qc_status_nextclade_does_not_use_is_refused_by_the_d
     with pytest.raises(IntegrityError):
         with session.begin_nested():
             place(session, sample, build, qc_status="excellent")
+
+
+# --- Phase 68: stage `full` (G5), mẫu ẩn không có link tới cây (G9) ---
+
+
+def test_a_sample_waiting_because_its_lab_is_full_on_the_tree_says_so(session, client, lab, data_dir, monkeypatch):
+    monkeypatch.setattr(settings, "max_placements_per_lab", 1)
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    first, second = submitted(session, client), submitted(session, client)
+    for sample in (first, second):
+        aligned(session, sample)
+    place(session, first, build)
+
+    assert stage_of(client, first) == "placed"
+    assert stage_of(client, second) == "full"
+
+    # Chỗ được giải phóng (mẫu kia thành tip chính thức): không còn đầy.
+    session.add(BuildSample(build_id=build.id, sample_id=first.id, role="home"))
+    session.flush()
+    assert stage_of(client, second) == "accepted"
+
+
+def test_another_lab_being_full_does_not_make_a_sample_full(session, client, lab, data_dir, monkeypatch):
+    monkeypatch.setattr(settings, "max_placements_per_lab", 1)
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    stranger = make_user(session, "phong-khac-day@example.org")
+    theirs = submitted_by(session, stranger, name="của phòng khác", status="accepted")
+    aligned(session, theirs)
+    place(session, theirs, build)
+    mine = submitted(session, client)
+    aligned(session, mine)
+
+    assert stage_of(client, mine) == "accepted"
+
+
+def test_a_full_lab_does_not_hide_a_check_still_running_or_a_failed_placement(
+    session, client, lab, data_dir, monkeypatch
+):
+    monkeypatch.setattr(settings, "max_placements_per_lab", 0)
+    dataset = make_dataset(session)
+    published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    sample = submitted(session, client)
+    aligned(session, sample)
+    job = session.get(Job, session.get(Submission, sample.id).job_id)
+
+    job.status = "running"
+    session.flush()
+    assert stage_of(client, sample) == "processing"
+    job.status = "failed"
+    session.flush()
+    assert stage_of(client, sample) == "placement_failed"
+    job.status = "succeeded"
+    session.flush()
+    assert stage_of(client, sample) == "full"
+
+
+def test_a_hidden_sample_has_no_way_to_the_tree(session, client, lab, data_dir):
+    dataset = make_dataset(session)
+    build = published(session, dataset, data_dir, [dated_sample(session), dated_sample(session)])
+    placed_one, member = submitted(session, client), submitted(session, client)
+    for sample in (placed_one, member):
+        aligned(session, sample)
+    place(session, placed_one, build)
+    session.add(BuildSample(build_id=build.id, sample_id=member.id, role="home"))
+    for sample in (placed_one, member):
+        sample.status = "hidden"
+    session.flush()
+
+    for sample in (placed_one, member):
+        body = client.get(f"/api/submissions/{sample.internal_id}").json()
+        assert (body["stage"], body["placements"], body["inDatasets"]) == ("hidden", [], [])

@@ -88,6 +88,13 @@ class AccountIn(ApiModel):
     lab_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
 
 
+class AccountEdit(ApiModel):
+    """Sửa tài khoản (Phase 68): trường bỏ trống giữ nguyên. Quy tắc thật ở `service.update_user`."""
+
+    email: str | None = Field(default=None, max_length=1000)
+    display_name: str | None = Field(default=None, max_length=1000)
+
+
 class LabIn(ApiModel):
     name: str = Field(max_length=1000)
 
@@ -265,10 +272,13 @@ def list_users(_admin: AdminUser, session: SessionDep) -> AccountList:
     names = labs.lab_names(session, {user.lab_id for user in users})
 
     def out(user: AppUser) -> AccountOut:
-        waiting = user.locked_until if user.locked_until is not None and user.locked_until > now else None
-        return _account_out(user, names).model_copy(update={"wait_until": waiting})
+        return _account_out(user, names).model_copy(update={"wait_until": _waiting(user, now)})
 
     return AccountList(items=[out(user) for user in users])
+
+
+def _waiting(user: AppUser, now: dt.datetime) -> dt.datetime | None:
+    return user.locked_until if user.locked_until is not None and user.locked_until > now else None
 
 
 def _account_out(user: AppUser, names: dict[int, str]) -> AccountOut:
@@ -306,6 +316,23 @@ def create_user(body: AccountIn, admin: AdminUser, session: SessionDep) -> Accou
         raise ApiError(*_BUSY) from None
     session.commit()
     return _account_out(user, labs.lab_names(session, {user.lab_id}))
+
+
+@admin_router.patch("/users/{user_id}")
+def edit_user(user_id: UserId, body: AccountEdit, admin: AdminUser, session: SessionDep) -> AccountOut:
+    """Sửa tên và email của một tài khoản (Phase 68, G11). Phiên của tài khoản giữ nguyên."""
+    try:
+        user = service.update_user(session, admin, user_id, display_name=body.display_name, email=body.email)
+    except service.InvalidAccount as error:
+        details = [{"field": field, "code": code, "message": "Not acceptable"} for field, code in error.problems]
+        raise ApiError(422, "VALIDATION_ERROR", INVALID_PARAMETERS, details) from None
+    except service.UserNotFound:
+        raise ApiError(404, "USER_NOT_FOUND", "No account with this id") from None
+    except service.EmailTaken:
+        raise ApiError(409, "EMAIL_TAKEN", "There is already an account for this email") from None
+    session.commit()
+    out = _account_out(user, labs.lab_names(session, {user.lab_id}))
+    return out.model_copy(update={"wait_until": _waiting(user, _now())})
 
 
 def _set_locked(session: SessionDep, admin: AppUser, user_id: int, *, locked: bool) -> None:
@@ -404,3 +431,15 @@ def rename_lab(lab_id: LabId, body: LabIn, admin: AdminUser, session: SessionDep
     # Cùng số tài khoản và số mẫu như danh sách (review pha 2 của Phase 58, phát hiện 5).
     (summary,) = [one for one in labs.list_labs(session) if one.id == lab.id]
     return LabOut.model_validate(summary, from_attributes=True)
+
+
+@admin_router.delete("/labs/{lab_id}", status_code=204)
+def delete_lab(lab_id: LabId, admin: AdminUser, session: SessionDep) -> None:
+    """Xoá một phòng tạo nhầm (Phase 68, G11): chỉ phòng không còn tài khoản nào và chưa từng nộp mẫu."""
+    try:
+        labs.delete_lab(session, admin, lab_id)
+    except labs.LabNotFound:
+        raise ApiError(404, "LAB_NOT_FOUND", "No lab with this id") from None
+    except labs.LabInUse:
+        raise ApiError(409, "LAB_IN_USE", "This lab still has accounts or samples") from None
+    session.commit()

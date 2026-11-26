@@ -200,7 +200,7 @@ test("a lab submits a genome and finds it on the tree as a provisional sample wi
   await expect(panel).toContainText(internalId);
   // Người nộp không phải admin: không có nút ẩn.
   await expect(panel.getByRole("button", { name: "Ẩn mẫu này" })).toHaveCount(0);
-  await expect(panel).toContainText("Chưa công bố: chỉ người nộp và quản trị viên thấy mẫu này.");
+  await expect(panel).toContainText("Chưa công bố: chỉ phòng đã nộp mẫu và quản trị viên thấy mẫu này.");
   // Phase 55: chỉ báo tin cậy. Genome thật không lệch khung: QC tốt; nhãn theo đúng điều API nói.
   const onGenome = mine.items[0].placements.find((where: { dataset: string }) => where.dataset === "dengue-denv1");
   await expect(panel.locator("div", { hasText: "QC của Nextclade" }).locator("dd")).toHaveText("Tốt");
@@ -236,7 +236,7 @@ test("an unpublished sample is on the tree for its lab and for an administrator 
   await openTip(boss, internalId);
   await expect.poll(() => boss.evaluate((id) => window.__vstrain!.provisionalPoint(id), internalId)).not.toBeNull();
   // Thanh bên của admin không nói mẫu của phòng khác là "chỉ bạn thấy" (review P38, phát hiện 2).
-  await expect(boss.locator(".provisional")).toContainText("chỉ người nộp và quản trị viên thấy");
+  await expect(boss.locator(".provisional")).toContainText("chỉ phòng đã nộp và quản trị viên thấy");
   await boss.close();
 
   // Phòng nộp thấy mẫu, rê chuột thì bảng ghi rõ chưa công bố; rồi công bố ở "Mẫu của tôi".
@@ -518,7 +518,7 @@ test("an administrator sees the sample of a lab but cannot correct it", async ({
   await page.goto(`/mine/${internalId}/edit`);
   await page.getByLabel("Tên mẫu").fill("tên do admin đặt");
   await page.getByRole("button", { name: "Lưu thay đổi" }).click();
-  await expect(page.getByRole("alert")).toContainText("Chỉ tài khoản đã nộp mẫu mới sửa được nó.");
+  await expect(page.getByRole("alert")).toContainText("Chỉ người của phòng đã nộp mẫu mới sửa được nó.");
   expect((await (await page.request.get(`/api/submissions/${internalId}`)).json()).displayName).not.toBe(
     "tên do admin đặt",
   );

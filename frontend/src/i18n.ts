@@ -198,8 +198,8 @@ const MESSAGES = {
     en: "Clock estimated on a short segment: dates are only a rough guide",
   },
   dateNoteSharedClock: {
-    vi: "Cây này gộp cả bốn serotype, và workflow ước lượng một tốc độ đồng hồ chung cho cả bốn, nên ngày ở các nút sâu không có nghĩa sinh học. Cây gộp của nextstrain.org dựng theo cùng cách. Muốn đọc ngày, hãy mở cây của từng serotype.",
-    en: "This tree combines all four serotypes, and the workflow estimates one clock rate for all of them, so dates of deep nodes have no biological meaning. The combined tree on nextstrain.org is built the same way. To read dates, open the tree of a single serotype.",
+    vi: "Cây này gộp cả bốn serotype, và workflow dùng một tốc độ đồng hồ cố định chung cho cả bốn, nên ngày ở các nút sâu không có nghĩa sinh học. Cây gộp của nextstrain.org dựng theo cùng cách. Muốn đọc ngày, hãy mở cây của từng serotype.",
+    en: "This tree combines all four serotypes, and the workflow uses one fixed clock rate for all of them, so dates of deep nodes have no biological meaning. The combined tree on nextstrain.org is built the same way. To read dates, open the tree of a single serotype.",
   },
   dateNoteRootYear: { vi: "Gốc của cây rơi vào năm {year}.", en: "The root of this tree falls in {year}." },
   dateNoteShortSegment: {
@@ -572,8 +572,8 @@ const MESSAGES = {
   email: { vi: "Email", en: "Email" },
   password: { vi: "Mật khẩu", en: "Password" },
   loginWrong: {
-    vi: "Email hoặc mật khẩu không đúng, hoặc tài khoản đang tạm khoá vì nhập sai nhiều lần. Nếu bạn chắc mật khẩu đúng, thử lại sau 15 phút.",
-    en: "Wrong email or password, or the account is locked for a while after too many wrong attempts. If you are sure of the password, try again in 15 minutes.",
+    vi: "Email hoặc mật khẩu không đúng, hoặc tài khoản đang bị khoá (vì nhập sai nhiều lần hay do quản trị viên). Nếu bạn chắc mật khẩu đúng, đợi ít phút rồi thử lại, hoặc liên hệ quản trị viên.",
+    en: "Wrong email or password, or the account is locked (after too many wrong attempts, or by an administrator). If you are sure of the password, wait a few minutes and try again, or contact an administrator.",
   },
   loginBusy: {
     vi: "Máy chủ đang kiểm tra nhiều lần đăng nhập cùng lúc. Thử lại sau giây lát.",
@@ -659,7 +659,10 @@ const MESSAGES = {
     en: "At most 20 sequences, 2 MB. Each sequence is named by the first word after >.",
   },
   metadataFile: { vi: "File TSV thông tin mẫu", en: "TSV file of sample details" },
-  metadataHint: { vi: "Tối đa 256 KB, mã UTF-8.", en: "At most 256 KB, UTF-8." },
+  metadataHint: {
+    vi: "Tối đa 256 KB, ngăn cột bằng tab; mã UTF-8, UTF-16 hoặc Windows-1258 (các kiểu Excel lưu đều được).",
+    en: "At most 256 KB, columns separated by tabs; UTF-8, UTF-16 or Windows-1258 (any way Excel saves it).",
+  },
   batchSubmit: { vi: "Nộp các mẫu", en: "Submit the samples" },
   batchResultTitle: {
     vi: "Đã nộp {submitted} mẫu, {refused} dòng chưa nộp được.",
@@ -686,6 +689,10 @@ const MESSAGES = {
   batch_MISSING_COLUMN: {
     vi: "File TSV thiếu dòng tiêu đề hoặc thiếu cột name, collection_date hay province.",
     en: "The TSV file lacks a header line, or the column name, collection_date or province.",
+  },
+  batch_CSV_NOT_TSV: {
+    vi: "File metadata là CSV (ngăn cột bằng dấu phẩy hay chấm phẩy). Trong Excel, chọn Lưu thành “Văn bản (phân tách bằng tab)” rồi gửi lại.",
+    en: "The metadata file is a CSV (columns separated by commas or semicolons). In Excel, save it as “Text (Tab delimited)” and send it again.",
   },
   batch_DUPLICATE_COLUMN: {
     vi: "Một cột có hai lần trong dòng tiêu đề.",
@@ -768,8 +775,8 @@ const MESSAGES = {
     en: "The sample name must be 1 to 300 characters on one line.",
   },
   problem_INVALID_DATE: {
-    vi: "Ngày lấy mẫu không hợp lệ. Ghi YYYY-MM-DD, DD/MM/YYYY, YYYY-MM, MM/YYYY hoặc YYYY.",
-    en: "The collection date is not valid. Write YYYY-MM-DD, DD/MM/YYYY, YYYY-MM, MM/YYYY or YYYY.",
+    vi: "Ngày lấy mẫu không hợp lệ. Ghi YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, YYYY-MM, MM/YYYY hoặc YYYY.",
+    en: "The collection date is not valid. Write YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, YYYY-MM, MM/YYYY or YYYY.",
   },
   problem_INVALID_DISTRICT: {
     vi: "Quận, huyện ghi tối đa 100 ký tự trên một dòng.",
@@ -867,6 +874,10 @@ const MESSAGES = {
   stage_rejected: { vi: "Không đạt kiểm tra chất lượng", en: "Did not pass the quality check" },
   stage_hidden: { vi: "Đã bị quản trị viên ẩn", en: "Hidden by an administrator" },
   stage_accepted: { vi: "Đạt kiểm tra; chưa có cây để gắn tạm", en: "Passed the check; no tree to attach it to yet" },
+  stage_full: {
+    vi: "Đạt kiểm tra; phòng đã đủ số mẫu tạm trên cây, nên mẫu chưa được gắn tạm. Mẫu được xét khi cây được dựng lại",
+    en: "Passed the check; the lab already has as many provisional samples on the tree as allowed, so it is not attached yet. It is considered when the tree is rebuilt",
+  },
   stage_placement_failed: {
     vi: "Đạt kiểm tra; gắn tạm lên cây bị lỗi, sẽ gắn lại khi cây được dựng lại",
     en: "Passed the check; attaching it to the tree broke down and will be tried again when the tree is rebuilt",
@@ -894,8 +905,8 @@ const MESSAGES = {
   viewOnTree: { vi: "Xem trên cây {title}", en: "See on the tree {title}" },
   // Vì sao lần dựng gần nhất của một cây không có mẫu (Phase 52, `submission_outcome.reason`).
   droppedReason_no_room: {
-    vi: "Không vào cây {title} ở lần dựng gần nhất: phần dành cho mẫu trong nước đã đầy, và mẫu công bố trước được ưu tiên. Mẫu được xét lại khi cây được dựng lại.",
-    en: "Not in the tree {title} at the last build: the share kept for samples from the country was full, and samples published earlier come first. The sample is considered again when the tree is rebuilt.",
+    vi: "Không vào cây {title} ở lần dựng gần nhất: phần dành cho mẫu trong nước đã đầy, và mẫu công bố mới hơn được ưu tiên. Mẫu được xét lại khi cây được dựng lại.",
+    en: "Not in the tree {title} at the last build: the share kept for samples from the country was full, and samples published later come first. The sample is considered again when the tree is rebuilt.",
   },
   droppedReason_gene_cut: {
     vi: "Không vào cây {title} ở lần dựng gần nhất: workflow không cắt được đoạn gen của cây này từ chuỗi (chuỗi không phủ đủ đoạn gen đó).",
@@ -948,8 +959,8 @@ const MESSAGES = {
     en: "This sample is not among the ones you have submitted.",
   },
   editForbidden: {
-    vi: "Chỉ tài khoản đã nộp mẫu mới sửa được nó.",
-    en: "Only the account that submitted a sample can correct it.",
+    vi: "Chỉ người của phòng đã nộp mẫu mới sửa được nó.",
+    en: "Only people of the lab that sent a sample can correct it.",
   },
   editFailed: {
     vi: "Không lưu được vì lỗi của máy chủ hoặc đường truyền. Thử lại.",
@@ -975,13 +986,13 @@ const MESSAGES = {
   provisionalSample: { vi: "Mẫu tạm", en: "Provisional sample" },
   provisionalTag: { vi: "tạm", en: "provisional" },
   provisionalUnpublished: {
-    vi: "Trong đó {count} mẫu chưa công bố: chỉ người nộp và quản trị viên thấy.",
-    en: "{count} of them are unpublished: only their submitters and administrators can see them.",
+    vi: "Trong đó {count} mẫu chưa công bố: chỉ phòng đã nộp và quản trị viên thấy.",
+    en: "{count} of them are unpublished: only the labs that sent them and administrators can see them.",
   },
   unpublishedTag: { vi: "chưa công bố", en: "unpublished" },
   unpublishedNote: {
-    vi: "Chưa công bố: chỉ người nộp và quản trị viên thấy mẫu này.",
-    en: "Unpublished: only its submitter and administrators can see this sample.",
+    vi: "Chưa công bố: chỉ phòng đã nộp mẫu và quản trị viên thấy mẫu này.",
+    en: "Unpublished: only the lab that sent it and administrators can see this sample.",
   },
   publishSample: { vi: "Công bố", en: "Publish" },
   publishConfirm: {
@@ -989,7 +1000,7 @@ const MESSAGES = {
     en: "Publish {name}? Everyone will see it on the tree, and it is put into the following rebuild of the tree. This cannot be undone.",
   },
   visibility: { vi: "Ai được thấy mẫu", en: "Who can see the sample" },
-  visibility_private: { vi: "Chỉ tôi và quản trị viên", en: "Only me and administrators" },
+  visibility_private: { vi: "Chỉ phòng tôi và quản trị viên", en: "Only my lab and administrators" },
   visibility_public: { vi: "Công bố ngay khi đạt kiểm tra", en: "Publish once it passes the check" },
   visibilityHint: {
     vi: "Mẫu chưa công bố vẫn được kiểm tra và gắn tạm lên cây, nhưng chỉ phòng của bạn và quản trị viên thấy nó, và nó chưa vào cây chính thức. Bấm “Công bố” ở “Mẫu của phòng” khi sẵn sàng; đã công bố thì không rút lại được.",
@@ -1018,7 +1029,7 @@ const MESSAGES = {
   qc_none: { vi: "Chưa có (gắn trước khi có QC)", en: "Not available (placed before QC)" },
   uncertainTag: { vi: "vị trí không chắc", en: "uncertain position" },
   uncertainNote: {
-    vi: "Vị trí không chắc: mẫu cách xa mọi mẫu đã có trên cây (với mẫu như vậy, chỗ gắn tạm khác chỗ trong cây dựng lại khoảng một lần trong năm, theo phép đo trên cây DENV1), hoặc chuỗi lệch khung đọc hay có codon dừng sớm. Đừng kết luận về nguồn gốc của mẫu khi nó chưa có trong một cây dựng lại.",
+    vi: "Vị trí không chắc: mẫu cách xa mọi mẫu đã có trên cây (với mẫu như vậy, cứ khoảng năm mẫu thì có một mẫu có chỗ gắn tạm khác chỗ trong cây dựng lại, theo phép đo trên cây DENV1), hoặc chuỗi lệch khung đọc hay có codon dừng sớm. Đừng kết luận về nguồn gốc của mẫu khi nó chưa có trong một cây dựng lại.",
     en: "Uncertain position: the sample is far from every sample already on the tree (for such samples the provisional position differs from the one in the rebuilt tree about one time in five, as measured on the DENV1 tree), or its sequence has a frame shift or an early stop codon. Draw no conclusion about its origin until a rebuilt tree includes it.",
   },
   privateMutationsValue: {
@@ -1114,6 +1125,22 @@ const MESSAGES = {
     vi: "Đã chuyển {email} sang phòng khác; mẫu đã nộp ở lại phòng cũ.",
     en: "{email} moved to another lab; the samples already sent stay with the old lab.",
   },
+  labMoveAsk: {
+    vi: "Chuyển {email} từ {from} sang {to}? Tài khoản sẽ thấy, sửa và công bố được mọi mẫu của {to}, kể cả mẫu chưa công bố, và không còn quyền với mẫu của {from}.",
+    en: "Move {email} from {from} to {to}? The account will see, correct and publish every sample of {to}, unpublished ones included, and lose its rights over the samples of {from}.",
+  },
+  labMoveConfirm: { vi: "Chuyển phòng", en: "Move" },
+  deleteLab: { vi: "Xoá", en: "Delete" },
+  deleteLabFor: { vi: "Xoá phòng {name}", en: "Delete the lab {name}" },
+  deleteLabAsk: {
+    vi: "Xoá phòng {name}? Phòng chưa có tài khoản hay mẫu nào; việc này không hoàn tác được.",
+    en: "Delete the lab {name}? It has no account and no sample; this cannot be undone.",
+  },
+  labDeletedNotice: { vi: "Đã xoá phòng {name}.", en: "Lab {name} deleted." },
+  editAccount: { vi: "Sửa", en: "Edit" },
+  editAccountFor: { vi: "Sửa tên, email của {email}", en: "Edit the name and email of {email}" },
+  saveAccount: { vi: "Lưu", en: "Save" },
+  accountEditedNotice: { vi: "Đã lưu tài khoản {email}.", en: "Account {email} saved." },
   labsFailed: { vi: "Không tải được danh sách phòng.", en: "Could not load the labs." },
   adminUsers: { vi: "Tài khoản", en: "Accounts" },
   usersIntro: {
@@ -1161,6 +1188,14 @@ const MESSAGES = {
   adminError_EMAIL_TAKEN: { vi: "Email này đã có tài khoản.", en: "There is already an account for this email." },
   adminError_LAB_TAKEN: { vi: "Đã có phòng mang tên này.", en: "There is already a lab with this name." },
   adminError_LAB_NOT_FOUND: { vi: "Không còn phòng này.", en: "This lab no longer exists." },
+  adminError_LAB_IN_USE: {
+    vi: "Phòng này còn tài khoản hoặc đã có mẫu nộp, nên không xoá được.",
+    en: "This lab still has accounts or has sent samples, so it cannot be deleted.",
+  },
+  adminError_SAMPLE_GONE: {
+    vi: "Mẫu của việc này đã bị xoá, nên không chạy lại được.",
+    en: "The sample of this job has been deleted, so the job cannot run again.",
+  },
   adminError_LAST_ADMIN: {
     vi: "Không khoá được: đây là admin cuối cùng còn đăng nhập được.",
     en: "Not locked: this is the last administrator still able to log in.",
@@ -1309,6 +1344,10 @@ const MESSAGES = {
   alert_publish_unfinished_one: {
     vi: "{count} cây chưa được công bố lại sau khi việc công bố lại hỏng hay bị huỷ (build {builds}): bản đang phát có thể còn mẫu đã ẩn hay giá trị cũ. Chạy lại việc đó.",
     en: "{count} tree was not republished after its republication failed or was cancelled (build {builds}): what is served may still hold a hidden sample or old values. Run that job again.",
+  },
+  alert_submissions_failed: {
+    vi: "{count} mẫu nộp kẹt vì việc kiểm tra bị lỗi; phòng của chúng đang được báo là quản trị viên sẽ xem lại.",
+    en: "{count} submitted samples are stuck because their check broke down; their labs are told an administrator will look at them.",
   },
   alert_jobs_failed: {
     vi: "{count} việc nền hỏng trong 24 giờ qua mà chưa được chạy lại (mới nhất: việc {id}).",

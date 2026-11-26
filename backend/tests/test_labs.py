@@ -641,3 +641,247 @@ def test_two_moves_at_once_log_where_each_account_really_came_from(committed):
             cleanup.execute(delete(AuditLog).where(AuditLog.subject.in_([f"lab:{lab}" for lab in lab_ids])))
             cleanup.execute(delete(Lab).where(Lab.id.in_(lab_ids)))
             cleanup.commit()
+
+
+# --- Phase 68 (G11): xoá phòng, sửa tài khoản ---
+
+
+def test_only_an_administrator_deletes_a_lab_or_edits_an_account(session, client, two_labs):
+    empty = make_lab(session, "Phòng tạo nhầm")
+    log_in(client, two_labs["a1"])
+
+    assert client.delete(f"/api/admin/labs/{empty.id}", headers=BROWSER).status_code == 403
+    edited = client.patch(f"/api/admin/users/{two_labs['a1'].id}", json={"displayName": "X"}, headers=BROWSER)
+    assert edited.status_code == 403
+    assert session.get(Lab, empty.id) is not None
+
+
+def test_an_empty_lab_is_deleted_and_a_lab_in_use_is_kept(session, client, two_labs):
+    admin = member(session, "admin@example.org", None, role="admin")
+    empty = make_lab(session, "Phòng tạo nhầm")
+    # Phòng B còn tài khoản; phòng C không còn ai nhưng đã có mẫu (người nộp đã chuyển đi).
+    lab_c = make_lab(session, "Phòng đã nộp")
+    gone = member(session, "gone@example.org", lab_c)
+    submit_as(session, client, gone)
+    labs.set_user_lab(session, admin, gone.id, two_labs["b"].id)
+    log_in(client, admin)
+
+    for lab in (two_labs["b"], lab_c):
+        refused = client.delete(f"/api/admin/labs/{lab.id}", headers=BROWSER)
+        assert (refused.status_code, refused.json()["error"]["code"]) == (409, "LAB_IN_USE")
+        assert session.get(Lab, lab.id) is not None
+    deleted = client.delete(f"/api/admin/labs/{empty.id}", headers=BROWSER)
+    assert deleted.status_code == 204
+    session.expire_all()
+    assert session.get(Lab, empty.id) is None
+    missing = client.delete(f"/api/admin/labs/{empty.id}", headers=BROWSER)
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "LAB_NOT_FOUND")
+    logged = session.execute(
+        select(AuditLog.actor_id, AuditLog.subject, AuditLog.detail).where(AuditLog.action == "lab_deleted")
+    ).all()
+    assert logged == [(admin.id, f"lab:{empty.id}", {"name": "Phòng tạo nhầm"})]
+
+
+def test_an_administrator_corrects_the_name_and_email_of_an_account(session, client, two_labs):
+    admin = member(session, "admin@example.org", None, role="admin")
+    other = two_labs["a2"]
+    log_in(client, two_labs["a1"])
+    log_in(client, admin)
+
+    edited = client.patch(
+        f"/api/admin/users/{two_labs['a1'].id}",
+        json={"displayName": "  Nguyễn Văn A ", "email": " A1.Moi@Example.ORG "},
+        headers=BROWSER,
+    )
+
+    assert edited.status_code == 200
+    assert (edited.json()["displayName"], edited.json()["email"]) == ("Nguyễn Văn A", "a1.moi@example.org")
+    assert (edited.json()["labName"]) == "Viện Pasteur Nha Trang"
+    only_name = client.patch(f"/api/admin/users/{other.id}", json={"displayName": "Chỉ tên"}, headers=BROWSER)
+    assert (only_name.json()["displayName"], only_name.json()["email"]) == ("Chỉ tên", "a2@example.org")
+    logged = session.scalars(
+        select(AuditLog.detail).where(AuditLog.action == "user_updated").order_by(AuditLog.id)
+    ).all()
+    assert logged == [{"fields": ["displayName", "email"]}, {"fields": ["displayName"]}]
+    assert "example.org" not in json.dumps(logged).lower()
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "where"),
+    [
+        ({"email": "khong-phai-email"}, 422, ("email", "INVALID_EMAIL")),
+        ({"displayName": "   "}, 422, ("displayName", "INVALID_NAME")),
+        ({"displayName": "a‮b"}, 422, ("displayName", "INVALID_NAME")),
+        ({"email": "B1@example.org"}, 409, "EMAIL_TAKEN"),
+    ],
+)
+def test_an_edit_that_breaks_the_rules_of_an_account_changes_nothing(session, client, two_labs, body, status, where):
+    admin = member(session, "admin@example.org", None, role="admin")
+    log_in(client, admin)
+
+    response = client.patch(f"/api/admin/users/{two_labs['a1'].id}", json=body, headers=BROWSER)
+
+    error = response.json()["error"]
+    found = error["code"] if isinstance(where, str) else (error["details"][0]["field"], error["details"][0]["code"])
+    assert (response.status_code, found) == (status, where)
+    session.expire_all()
+    user = session.get(AppUser, two_labs["a1"].id)
+    assert (user.email, user.display_name) == ("a1@example.org", "Người a1@example.org")
+    assert session.scalar(select(AuditLog.id).where(AuditLog.action == "user_updated")) is None
+
+
+def test_editing_an_account_that_does_not_exist_or_with_nothing_to_change(session, client, two_labs):
+    admin = member(session, "admin@example.org", None, role="admin")
+    log_in(client, admin)
+
+    missing = client.patch("/api/admin/users/999999999", json={"displayName": "Z"}, headers=BROWSER)
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "USER_NOT_FOUND")
+    same = client.patch(f"/api/admin/users/{two_labs['a1'].id}", json={"email": "a1@example.org"}, headers=BROWSER)
+    assert same.status_code == 200
+    assert session.scalar(select(AuditLog.id).where(AuditLog.action == "user_updated")) is None
+
+
+def test_an_edited_account_keeps_its_session(session, client, two_labs):
+    admin = member(session, "admin@example.org", None, role="admin")
+    log_in(client, two_labs["a1"])
+    kept = dict(client.cookies)
+    log_in(client, admin)
+    client.patch(f"/api/admin/users/{two_labs['a1'].id}", json={"email": "a1-moi@example.org"}, headers=BROWSER)
+
+    client.cookies.clear()
+    for name, value in kept.items():
+        client.cookies.set(name, value)
+    me = client.get("/api/auth/me")
+    assert (me.status_code, me.json()["user"]["email"]) == (200, "a1-moi@example.org")
+
+
+def test_moving_an_account_into_a_lab_being_deleted_gets_an_answer_not_a_crash(committed):
+    # Hai kết nối thật: lần xoá khoá dòng phòng; lần chuyển phòng chờ, rồi thấy phòng đã mất (UNKNOWN_LAB), không
+    # hỏng vì khoá ngoại ở lúc commit.
+    with committed() as setup:
+        start, doomed = make_lab(setup, "Phòng xoá đua A"), make_lab(setup, "Phòng xoá đua B")
+        user = member(setup, "delete-race@example.org", start)
+        admin = member(setup, "delete-race-admin@example.org", None, role="admin")
+        setup.commit()
+        start_id, doomed_id, user_id, admin_id = start.id, doomed.id, user.id, admin.id
+    answer: list = []
+    try:
+        with committed() as first:
+            labs.delete_lab(first, first.get(AppUser, admin_id), doomed_id)
+
+            def move():
+                with committed() as second:
+                    try:
+                        labs.set_user_lab(second, second.get(AppUser, admin_id), user_id, doomed_id)
+                        second.commit()
+                        answer.append("moved")
+                    except labs.LabNotFound:
+                        answer.append("not found")
+
+            mover = threading.Thread(target=move)
+            mover.start()
+            mover.join(0.5)
+            assert answer == []  # lần chuyển phòng phải chờ lần xoá
+            first.commit()
+            mover.join(5)
+        assert answer == ["not found"]
+        with committed() as check:
+            assert check.get(AppUser, user_id).lab_id == start_id
+    finally:
+        with committed() as cleanup:
+            cleanup.execute(delete(AuditLog).where(AuditLog.actor_id.in_([user_id, admin_id])))
+            cleanup.execute(delete(AuditLog).where(AuditLog.subject.in_([f"user:{user_id}", f"user:{admin_id}"])))
+            cleanup.execute(delete(AppUser).where(AppUser.id.in_([user_id, admin_id])))
+            cleanup.execute(delete(AuditLog).where(AuditLog.subject.in_([f"lab:{start_id}", f"lab:{doomed_id}"])))
+            cleanup.execute(delete(Lab).where(Lab.id.in_([start_id, doomed_id])))
+            cleanup.commit()
+
+
+def test_deleting_a_lab_that_an_account_is_moving_into_waits_and_then_refuses(committed):
+    # Chiều ngược lại: lần chuyển phòng giữ khoá KEY SHARE trên dòng phòng; lần xoá chờ, rồi thấy phòng có người.
+    with committed() as setup:
+        start, target = make_lab(setup, "Phòng vào đua A"), make_lab(setup, "Phòng vào đua B")
+        user = member(setup, "move-race@example.org", start)
+        admin = member(setup, "move-race-admin@example.org", None, role="admin")
+        setup.commit()
+        start_id, target_id, user_id, admin_id = start.id, target.id, user.id, admin.id
+    answer: list = []
+    try:
+        with committed() as first:
+            labs.set_user_lab(first, first.get(AppUser, admin_id), user_id, target_id)
+
+            def remove():
+                with committed() as second:
+                    try:
+                        labs.delete_lab(second, second.get(AppUser, admin_id), target_id)
+                        second.commit()
+                        answer.append("deleted")
+                    except labs.LabInUse:
+                        answer.append("in use")
+
+            remover = threading.Thread(target=remove)
+            remover.start()
+            remover.join(0.5)
+            assert answer == []
+            first.commit()
+            remover.join(5)
+        assert answer == ["in use"]
+    finally:
+        with committed() as cleanup:
+            cleanup.execute(delete(AuditLog).where(AuditLog.actor_id.in_([user_id, admin_id])))
+            cleanup.execute(delete(AuditLog).where(AuditLog.subject.in_([f"user:{user_id}", f"user:{admin_id}"])))
+            cleanup.execute(delete(AppUser).where(AppUser.id.in_([user_id, admin_id])))
+            cleanup.execute(delete(AuditLog).where(AuditLog.subject.in_([f"lab:{start_id}", f"lab:{target_id}"])))
+            cleanup.execute(delete(Lab).where(Lab.id.in_([start_id, target_id])))
+            cleanup.commit()
+
+
+def test_creating_an_account_in_a_lab_being_deleted_gets_an_answer_not_a_crash(committed):
+    # Như lần chuyển phòng: lần tạo tài khoản giữ phòng bằng `hold_lab` (FOR KEY SHARE), nên nó chờ lần xoá rồi nhận
+    # `LabNotFound`, không phải lỗi khoá ngoại khi ghi dòng tài khoản (review P68 pha 2).
+    with committed() as setup:
+        doomed = make_lab(setup, "Phòng tạo đua")
+        admin = member(setup, "create-race-admin@example.org", None, role="admin")
+        setup.commit()
+        doomed_id, admin_id = doomed.id, admin.id
+    answer: list = []
+    try:
+        with committed() as first:
+            labs.delete_lab(first, first.get(AppUser, admin_id), doomed_id)
+
+            def create():
+                with committed() as second:
+                    try:
+                        accounts.create_user(
+                            second,
+                            email="create-race@example.org",
+                            display_name="Người đua",
+                            password="mot mat khau du dai",
+                            created_by=admin_id,
+                            lab_id=doomed_id,
+                        )
+                        second.commit()
+                        answer.append("created")
+                    except labs.LabNotFound:
+                        answer.append("not found")
+                    except Exception as error:  # noqa: BLE001 (test ghi lại mọi lỗi khác để so)
+                        answer.append(type(error).__name__)
+
+            creator = threading.Thread(target=create)
+            creator.start()
+            creator.join(0.5)
+            assert answer == []  # lần tạo phải chờ lần xoá
+            first.commit()
+            creator.join(5)
+        assert answer == ["not found"]
+        with committed() as check:
+            assert check.scalar(select(AppUser.id).where(AppUser.email == "create-race@example.org")) is None
+    finally:
+        with committed() as cleanup:
+            cleanup.execute(delete(AuditLog).where(AuditLog.actor_id == admin_id))
+            cleanup.execute(delete(AppUser).where(AppUser.email == "create-race@example.org"))
+            cleanup.execute(delete(AuditLog).where(AuditLog.subject == f"user:{admin_id}"))
+            cleanup.execute(delete(AppUser).where(AppUser.id == admin_id))
+            cleanup.execute(delete(AuditLog).where(AuditLog.subject == f"lab:{doomed_id}"))
+            cleanup.execute(delete(Lab).where(Lab.id == doomed_id))
+            cleanup.commit()

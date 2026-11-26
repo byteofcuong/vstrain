@@ -141,3 +141,46 @@ describe("parseRoute, old addresses", () => {
     expect(parseRoute("/", "", hash)).toEqual({ page: "list" });
   });
 });
+
+describe("what the pages say after the second review (Phase 68)", () => {
+  it("speaks of unpublished samples as the lab's, never of one submitter's (#14)", () => {
+    for (const key of MESSAGE_KEYS) {
+      expect(translate("vi", key, {}), key).not.toMatch(/người nộp và quản trị viên|Chỉ tôi và|tài khoản đã nộp mẫu/);
+      expect(translate("en", key, {}), key).not.toMatch(
+        /submitters? and administrators|Only me and|account that submitted/,
+      );
+    }
+    expect(translate("vi", "unpublishedNote")).toMatch(/phòng đã nộp/);
+    expect(translate("en", "visibility_private")).toMatch(/my lab/);
+  });
+
+  it("says the combined dengue trees use one fixed clock rate, not an estimated one (#13)", () => {
+    expect(translate("vi", "dateNoteSharedClock")).toMatch(/tốc độ đồng hồ cố định chung/);
+    expect(translate("en", "dateNoteSharedClock")).toMatch(/one fixed clock rate/);
+    for (const lang of ["vi", "en"] as const) {
+      expect(translate(lang, "dateNoteSharedClock")).not.toMatch(/ước lượng|estimates/);
+    }
+  });
+
+  it("says one sample in five, not once a year, for uncertain positions (F4)", () => {
+    expect(translate("vi", "uncertainNote")).toMatch(/cứ khoảng năm mẫu thì có một mẫu/);
+    expect(translate("vi", "uncertainNote")).not.toMatch(/một lần trong năm/);
+  });
+
+  it("does not promise fifteen minutes on a failed login and points to the administrator (G8)", () => {
+    expect(translate("vi", "loginWrong")).not.toMatch(/15 phút/);
+    expect(translate("vi", "loginWrong")).toMatch(/liên hệ quản trị viên/);
+    expect(translate("en", "loginWrong")).toMatch(/contact an administrator/);
+  });
+
+  it("names the three encodings a metadata file may use, and the dashed date (G10)", () => {
+    expect(translate("vi", "metadataHint")).toMatch(/UTF-8.*UTF-16.*Windows-1258/);
+    expect(translate("vi", "problem_INVALID_DATE")).toMatch(/DD-MM-YYYY/);
+    expect(translate("vi", "batch_CSV_NOT_TSV")).toMatch(/dấu phẩy/);
+  });
+
+  it("says the newest published samples come first when the share is full (G12)", () => {
+    expect(translate("vi", "droppedReason_no_room", { title: "X" })).toMatch(/mẫu công bố mới hơn được ưu tiên/);
+    expect(translate("en", "droppedReason_no_room", { title: "X" })).toMatch(/published later come first/);
+  });
+});

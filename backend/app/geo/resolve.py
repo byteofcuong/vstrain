@@ -89,6 +89,11 @@ class PlaceResolver:
         unit = self._unit_valid_until(unit, date_max)
         return ResolvedPlace(GeoStatus.PROVINCE, unit_code=unit.code, region_code=unit.parent_code, matched=text)
 
+    def current_unit(self, code: str, date_max: dt.date | None) -> str:
+        """Mã của đơn vị thay cho đơn vị `code` vào ngày muộn nhất `date_max`, theo đúng luật của `resolve` (Phase 68):
+        luồng nộp lô dùng nó cho tên tỉnh đã hết hiệu lực. Mã lạ thì ném `KeyError`."""
+        return self._unit_valid_until(self._units[code], date_max).code
+
     def _unit_valid_until(self, unit: _Unit, date_max: dt.date | None) -> _Unit:
         """Đi theo đơn vị kế thừa cho tới khi đơn vị còn hiệu lực vào ngày muộn nhất mẫu có thể được lấy.
 

@@ -7,7 +7,9 @@ Plan: `PLAN-P51-P65-CAI-TIEN.md`, P62b (review 2026-11-17, mục S3, S4, S5, S8,
 Viewer trình bày một số kết quả của workflow như thể chúng chắc chắn hơn thực tế:
 
 - **S4, D2.** Ngày của nút trong hiện kèm khoảng tin cậy, nhưng khoảng đó chỉ tính trên **một** cây đã dựng. P62a dựng cây DENV1 năm lần trên cùng đầu vào: ngày gốc lệch nhau trung vị 2,6 năm, cặp lệch nhiều nhất 6,6 năm. Đó là độ bất định mà thanh khoảng tin cậy không cho thấy. P62a cũng đo được cái giá của build focal: suy luận ở nút sâu yếu đi. Vì vậy cây không dùng để kết luận nguồn gốc xa hay thời điểm của nút sâu.
-- **S5.** Cây `dengue-all` và `dengue-all-e` gộp bốn serotype, mà workflow ước lượng **một** tốc độ đồng hồ cho cả bốn. Gốc của hai cây rơi vào khoảng năm 1370 (bản publish ngày 2026-11-21: 1372 và 1364), một con số không có nghĩa sinh học. Cây gộp của nextstrain.org dựng theo cùng cách.
+- **S5.** Cây `dengue-all` và `dengue-all-e` gộp bốn serotype, mà workflow dùng **một** tốc độ đồng hồ cố định chung cho cả bốn (`clock_rate` của
+  `config_dengue.yaml`: 0,00051 cho `all/genome`, 0,00052 cho `all/E`; sửa chữ ở Phase 68, trước đó ghi là
+  "ước lượng"). Gốc của hai cây rơi vào khoảng năm 1370 (bản publish ngày 2026-11-21: 1372 và 1364), một con số không có nghĩa sinh học. Cây gộp của nextstrain.org dựng theo cùng cách.
 - **S8.** Cây sởi N450 ước lượng tốc độ đồng hồ trên chính đoạn N450 (khoảng 450 nt). Quá ít vị trí để định ngày chắc chắn, nên ngày chỉ là chỉ báo thô.
 - **S3.** Biểu đồ tần suất cho tỉ lệ **trong các mẫu đang hiện**. Cây chọn mẫu đều theo (nơi, năm) và dồn mẫu vào Việt Nam, nên tỉ lệ đó phụ thuộc cách chọn mẫu, không phải tỉ lệ lưu hành. Câu chú thích hiện tại không nói điều này.
 

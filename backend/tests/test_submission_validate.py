@@ -494,7 +494,44 @@ def test_a_date_written_day_first_as_in_vietnam_is_read(typed, stored):
 
 
 @pytest.mark.parametrize(
-    "typed", ["31/02/2024", "13/2024", "15/13/2024", "15/01/24", "2024/01/15", "15-01-2024", "1/1/1899"]
+    "typed", ["31/02/2024", "13/2024", "15/13/2024", "15/01/24", "2024/01/15", "15-01-24", "1/1/1899"]
 )
 def test_a_day_first_date_that_cannot_be_is_refused(typed):
     assert problem(clean_collection_date, typed, today=TODAY) == ("collectionDate", "INVALID_DATE")
+
+
+# --- Phase 68 (G10): ngày có dấu gạch, CSV thay cho TSV ---
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [("15-01-2024", "2024-01-15"), ("5-1-2024", "2024-01-05"), ("01-2024", "2024-01-XX"), ("15/01/2024", "2024-01-15")],
+)
+def test_a_day_first_date_may_use_dashes_like_slashes(typed, stored):
+    assert clean_collection_date(typed, today=TODAY).raw == stored
+
+
+@pytest.mark.parametrize("typed", ["15-13-2024", "32-01-2024", "15-01/2024x"])
+def test_a_dashed_date_that_is_not_real_is_still_refused(typed):
+    assert problem(clean_collection_date, typed, today=TODAY) == ("collectionDate", "INVALID_DATE")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "name,collection_date,province\nKH/1,2024-01-15,Khánh Hòa\n",
+        "﻿Name;Collection_Date;Province;Host\nKH/1;15/01/2024;Khánh Hòa;\n",
+    ],
+)
+def test_metadata_saved_as_csv_is_told_apart_from_a_missing_column(text):
+    assert batch_problems(read_metadata, text) == [("metadata", "CSV_NOT_TSV")]
+
+
+def test_a_tsv_whose_names_hold_commas_is_still_read_as_tsv():
+    rows = read_metadata("name\tcollection_date\tprovince\nKH, 1\t2024\tKhánh Hòa\n")
+
+    assert rows[0]["name"] == "KH, 1"
+
+
+def test_a_comma_header_without_the_needed_columns_is_still_a_missing_column():
+    assert batch_problems(read_metadata, "a,b,c\n1,2,3\n") == [("metadata", "MISSING_COLUMN")]

@@ -93,6 +93,9 @@ export function AccountPage() {
         <dd>{user.email}</dd>
         <dt>{t("accountRole")}</dt>
         <dd>{t(user.role === "admin" ? "role_admin" : "role_submitter")}</dd>
+        {/* Phòng của tài khoản (Phase 68, G11): mẫu thuộc về phòng, nên người dùng cần biết mình ở phòng nào. */}
+        <dt>{t("accountLab")}</dt>
+        <dd>{user.labName ?? t("noLab")}</dd>
       </dl>
 
       <h2>{t("changePassword")}</h2>

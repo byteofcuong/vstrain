@@ -1,4 +1,5 @@
-"""Phòng xét nghiệm (Phase 58, `specs/SPEC-quyen-lab.md`): tạo, đổi tên, chuyển tài khoản sang phòng khác.
+"""Phòng xét nghiệm (Phase 58, `specs/SPEC-quyen-lab.md`): tạo, đổi tên, xoá (Phase 68), chuyển tài khoản sang
+phòng khác.
 
 Các hàm ở đây chỉ flush; bên gọi quyết định lúc commit.
 """
@@ -6,7 +7,7 @@ Các hàm ở đây chỉ flush; bên gọi quyết định lúc commit.
 import unicodedata
 from dataclasses import dataclass
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -28,6 +29,10 @@ class LabTaken(ValueError):
 
 class LabNotFound(LookupError):
     """Không có phòng mang mã này."""
+
+
+class LabInUse(RuntimeError):
+    """Phòng còn tài khoản hay đã có mẫu nộp: không xoá được."""
 
 
 class LabRequired(ValueError):
@@ -72,6 +77,16 @@ def find_or_create_lab(session: Session, name: str) -> Lab:
     cleaned = clean_name(name)
     found = session.scalar(select(Lab).where(Lab.name_key == name_key(cleaned)))
     return found if found is not None else create_lab(session, None, cleaned)
+
+
+def hold_lab(session: Session, lab_id: int) -> bool:
+    """Khoá `FOR KEY SHARE` dòng phòng `lab_id` tới hết transaction; `False` nếu không có phòng này (Phase 68).
+
+    Dùng trước khi gán phòng cho một tài khoản: lần xoá phòng (`FOR UPDATE`) chạy cùng lúc thì một bên chờ bên kia,
+    và phòng vừa bị xoá thì ở đây là `False` chứ không phải lỗi khoá ngoại lúc ghi tài khoản.
+    """
+    held = select(Lab.id).where(Lab.id == lab_id).with_for_update(read=True, key_share=True)
+    return session.scalar(held) is not None
 
 
 def next_user_id(session: Session) -> int:
@@ -155,7 +170,7 @@ def set_user_lab(session: Session, actor: AppUser, user_id: int, lab_id: int | N
         raise UserNotFound(f"No account with id {user_id}")
     if lab_id is None and user.role != UserRole.ADMIN.value:
         raise LabRequired("A submitter must belong to a lab")
-    if lab_id is not None and session.get(Lab, lab_id) is None:
+    if lab_id is not None and not hold_lab(session, lab_id):
         raise LabNotFound(f"No lab with id {lab_id}")
     if user.lab_id == lab_id:
         return
@@ -163,6 +178,34 @@ def set_user_lab(session: Session, actor: AppUser, user_id: int, lab_id: int | N
     user.lab_id = lab_id
     session.flush()
     record(session, actor.id, "user_lab_changed", f"user:{user.id}", **{"from": old, "to": lab_id})
+    session.flush()
+
+
+def delete_lab(session: Session, actor: AppUser, lab_id: int) -> None:
+    """Xoá một phòng không còn tài khoản nào và chưa từng nộp mẫu (Phase 68, G11); chỉ flush.
+
+    Ném `LabNotFound` hay `LabInUse`; khi đó chưa có gì bị xoá. Khoá dòng phòng `FOR UPDATE` trước khi đếm: lần
+    chuyển tài khoản vào phòng, lần tạo tài khoản (`hold_lab`) và lần nộp mẫu (khoá ngoại `submission.lab_id`) đều
+    lấy khoá chia sẻ trên dòng này, nên hoặc chúng chờ lần xoá rồi thấy phòng đã mất, hoặc lần xoá chờ chúng rồi
+    đếm thấy người, thấy mẫu. Không có mẫu thì không có bản publish nào mang tên phòng: không phải publish lại.
+    """
+    lab = session.scalar(
+        select(Lab).where(Lab.id == lab_id).with_for_update().execution_options(populate_existing=True)
+    )
+    if lab is None:
+        raise LabNotFound(f"No lab with id {lab_id}")
+    members = session.scalar(select(func.count()).select_from(AppUser).where(AppUser.lab_id == lab.id))
+    if members or session.scalar(samples_of(lab.id).limit(1)) is not None:
+        raise LabInUse(f"Lab {lab_id} still has accounts or samples")
+    name = lab.name
+    try:
+        # Khoá ngoại RESTRICT là lưới cuối: lần đếm ở trên mà sót thì database từ chối, và đó vẫn là `LabInUse`.
+        with session.begin_nested():
+            session.execute(delete(Lab).where(Lab.id == lab.id))
+    except IntegrityError:
+        raise LabInUse(f"Lab {lab_id} still has accounts or samples") from None
+    session.expunge(lab)
+    record(session, actor.id, "lab_deleted", f"lab:{lab_id}", name=name)
     session.flush()
 
 

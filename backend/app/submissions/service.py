@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.audit import record
 from app.config import settings
 from app.geo.normalize import place_key, strip_diacritics
+from app.geo.resolve import PlaceResolver
 from app.jobs import queue
 from app.jobs.republish import queue_republish
 from app.models import (
@@ -47,6 +48,7 @@ from app.pathogens.registry import PATHOGENS
 from app.samples.queries import lock_for_visibility_change, public_or
 from app.submissions.confidence import confidence
 from app.submissions.kinds import fits, kind_of, submission_min_length
+from app.submissions.placement import provisional_count
 from app.submissions.validate import (
     CleanSubmission,
     CollectionDate,
@@ -183,6 +185,24 @@ def _valid_on(unit: AdminUnit, date: CollectionDate) -> bool:
     return started and not ended
 
 
+def _successors_valid_on(
+    named: Sequence[AdminUnit], date: CollectionDate, provinces: Sequence[AdminUnit]
+) -> list[AdminUnit]:
+    """Tỉnh kế thừa của các tỉnh `named` đã hết hiệu lực, còn hiệu lực trong khoảng ngày lấy mẫu (Phase 68, #7).
+
+    Theo đúng luật của bộ phân giải GenBank (`PlaceResolver.current_unit`) với ngày muộn nhất của khoảng: tên tỉnh cũ
+    ghi cho mẫu lấy sau ngày sáp nhập là tỉnh mới chứa nó. Ngày rơi vào khoảng trống giữa hai mốc thì không có tỉnh
+    nào, như trước.
+    """
+    resolver = PlaceResolver(provinces, [])
+    by_code = {unit.code: unit for unit in provinces}
+    found = set()
+    for unit in named:
+        with suppress(KeyError):  # kế thừa trỏ ra ngoài danh mục tỉnh: không đi theo
+            found.add(resolver.current_unit(unit.code, date.last))
+    return [by_code[code] for code in sorted(found) if code in by_code and _valid_on(by_code[code], date)]
+
+
 def _province_named(
     session: Session, value: str, date: CollectionDate | None, provinces: Sequence[AdminUnit]
 ) -> AdminUnit:
@@ -208,6 +228,8 @@ def _province_named(
     if date is None:
         return named[0]
     valid = [unit for unit in named if _valid_on(unit, date)]
+    if not valid:
+        valid = _successors_valid_on(named, date, provinces)
     if not valid:
         raise InvalidSubmission(
             [Problem("unitCode", "UNIT_NOT_VALID_ON_DATE", "This province did not exist on the collection date")]
@@ -710,8 +732,11 @@ def delete_submission(session: Session, user: AppUser, internal_id: str) -> None
     session.flush()
 
 
-def _stage(status: str, job_status: str | None, in_tree: bool, placed: bool) -> str:
-    """Mẫu đang ở đâu trên đường từ lúc nộp tới cây, nói bằng một từ cho giao diện."""
+def _stage(status: str, job_status: str | None, in_tree: bool, placed: bool, full: bool = False) -> str:
+    """Mẫu đang ở đâu trên đường từ lúc nộp tới cây, nói bằng một từ cho giao diện.
+
+    `full`: ở ít nhất một cây mẫu hợp, phòng của mẫu đã có đủ `max_placements_per_lab` mẫu tạm (Phase 68, G5).
+    """
     running = job_status in _WAITING
     if status == SampleStatus.RECEIVED.value:
         # Job không còn, hoặc đã dừng mà mẫu vẫn chưa có kết luận: việc kiểm tra đã hỏng, cần người vận hành xem.
@@ -727,7 +752,10 @@ def _stage(status: str, job_status: str | None, in_tree: bool, placed: bool) -> 
         return "processing"
     # Job hỏng sau khi mẫu đã đạt là hỏng ở bước gắn; mẫu được gắn lại sau lần build kế tiếp. Job xong êm mà không
     # có chỗ gắn nào thì mới thật là chưa có cây để gắn.
-    return "placement_failed" if job_status in _STOPPED_SHORT else "accepted"
+    if job_status in _STOPPED_SHORT:
+        return "placement_failed"
+    # Job xong êm mà không gắn vì phòng đã đủ trần mẫu tạm ở cây đó (`placement.place_sample`): nói đúng lý do.
+    return "full" if full else "accepted"
 
 
 def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]]:
@@ -800,6 +828,23 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
         )
     # Cây mà mẫu đã nhận hợp (`kinds.fits`), để "Mẫu của tôi" nói mẫu sẽ vào đâu (Phase 54).
     datasets = session.scalars(select(DatasetDef).order_by(DatasetDef.slug)).all()
+    current_builds = {
+        slug: build
+        for slug, build in session.execute(
+            select(DatasetDef.slug, Build).join(Build, Build.dataset_id == DatasetDef.id).where(Build.is_current)
+        )
+    }
+    filled: dict[tuple[int, int], bool] = {}
+
+    def lab_full(slug: str, lab_id: int) -> bool:
+        """Build hiện hành của cây `slug` đã có đủ mẫu tạm của phòng `lab_id` (đếm như trần của job gắn tạm)."""
+        build = current_builds.get(slug)
+        if build is None:
+            return False
+        if (build.id, lab_id) not in filled:
+            filled[(build.id, lab_id)] = provisional_count(session, build, lab_id) >= settings.max_placements_per_lab
+        return filled[(build.id, lab_id)]
+
     described = {}
     for sample, submission, alignment, job_status, length, acgt_count, submitter, lab_name in rows:
         aligned = alignment is not None and alignment.status == "aligned"
@@ -814,6 +859,8 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             and dataset.pathogen == sample.pathogen
             and fits(pathogen, dataset, lineage=alignment.lineage, acgt_count=acgt_count or 0, meta=sample.meta)
         ]
+        hidden = sample.status == SampleStatus.HIDDEN.value
+        full = any(lab_full(target["dataset"], submission.lab_id) for target in targets)
         described[sample.id] = {
             "internal_id": sample.internal_id,
             "display_name": sample.display_name,
@@ -822,7 +869,7 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "host": sample.host,
             "status": sample.status,
             "published_at": sample.published_at,
-            "stage": _stage(sample.status, job_status, bool(member_of[sample.id]), bool(placed_on[sample.id])),
+            "stage": _stage(sample.status, job_status, bool(member_of[sample.id]), bool(placed_on[sample.id]), full),
             "reject_code": submission.reject_code,
             "reject_message": submission.reject_message,
             "lineage": alignment.lineage if aligned else None,
@@ -837,9 +884,11 @@ def describe(session: Session, sample_ids: Sequence[int]) -> list[dict[str, Any]
             "district": submission.district,
             "lab_code": submission.lab_code,
             "sent_by": submission.sent_by,
-            "hidden_reason": sample.hidden_reason if sample.status == SampleStatus.HIDDEN.value else None,
-            "in_datasets": member_of[sample.id],
-            "placements": placed_on[sample.id],
+            "hidden_reason": sample.hidden_reason if hidden else None,
+            # Mẫu bị ẩn đã bị gỡ khỏi bản publish của mọi cây (Phase 53, 66): link tới cây chỉ mở một cây không có
+            # nó (Phase 68, G9).
+            "in_datasets": [] if hidden else member_of[sample.id],
+            "placements": [] if hidden else placed_on[sample.id],
             "dropped_from": dropped_from[sample.id],
         }
     return [described[sample_id] for sample_id in sample_ids if sample_id in described]

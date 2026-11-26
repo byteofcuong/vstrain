@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts.passwords import WeakPassword, check_policy, hash_password, same_password, verify_password
 from app.audit import record
-from app.models import AppUser, AuditLog, Lab, TrustedDevice, UserRole, UserSession
+from app.models import AppUser, AuditLog, TrustedDevice, UserRole, UserSession
 
 # Phiên hết hạn sau 7 ngày không dùng, và muộn nhất 30 ngày sau lúc đăng nhập dù vẫn đang dùng.
 SESSION_IDLE = dt.timedelta(days=7)
@@ -44,6 +44,14 @@ _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 class EmailTaken(ValueError):
     """Đã có tài khoản dùng email này."""
+
+
+class InvalidAccount(ValueError):
+    """Giá trị mới của một tài khoản sai luật; `problems` là các cặp (trường, mã) như `account_problems`."""
+
+    def __init__(self, problems: list[tuple[str, str]]) -> None:
+        super().__init__(", ".join(code for _, code in problems))
+        self.problems = problems
 
 
 class WrongPassword(ValueError):
@@ -139,7 +147,9 @@ def create_user(
         raise ValueError("The display name must be 1 to 100 characters of readable text")
     if session.scalar(select(AppUser.id).where(AppUser.email == email)) is not None:
         raise EmailTaken(f"There is already an account for {email}")
-    if lab_id is not None and session.get(Lab, lab_id) is None:
+    # Khoá chia sẻ trên dòng phòng (Phase 68, G11): lần xoá phòng chạy cùng lúc chờ tới khi tài khoản được ghi, rồi
+    # thấy phòng có người; phòng vừa bị xoá thì ở đây là `LabNotFound`, không phải lỗi khoá ngoại lúc ghi.
+    if lab_id is not None and not labs.hold_lab(session, lab_id):
         raise labs.LabNotFound(f"No lab with id {lab_id}")
     user = AppUser(email=email, display_name=name, password_hash=hash_password(password), role=role, lab_id=lab_id)
     try:
@@ -157,6 +167,60 @@ def create_user(
             raise
         raise EmailTaken(f"There is already an account for {email}") from None
     record(session, created_by, "user_created", f"user:{user.id}", role=role, lab_id=user.lab_id)
+    session.flush()
+    return user
+
+
+def update_user(
+    session: Session, actor: AppUser, user_id: int, *, display_name: str | None = None, email: str | None = None
+) -> AppUser:
+    """Sửa tên và email của một tài khoản (Phase 68, G11); trường `None` giữ nguyên. Chỉ flush.
+
+    Luật như lúc tạo: ném `InvalidAccount`, `EmailTaken`, `UserNotFound`; khi đó chưa có gì được ghi. Khoá dòng
+    tài khoản `FOR NO KEY UPDATE` như mọi chỗ khác (không chặn khoá ngoại trỏ tới nó). Nhật ký `user_updated` chỉ
+    ghi tên trường đã đổi, không ghi email cũ hay mới. Phiên của tài khoản giữ nguyên: email chỉ là tên đăng nhập,
+    bộ đếm đăng nhập sai nằm trên dòng tài khoản.
+    """
+    problems = []
+    if email is not None:
+        email = normalize_email(email)
+        if not _is_email(email):
+            problems.append(("email", "INVALID_EMAIL"))
+    if display_name is not None:
+        display_name = display_name.strip()
+        if not _is_name(display_name):
+            problems.append(("displayName", "INVALID_NAME"))
+    if problems:
+        raise InvalidAccount(problems)
+    user = session.scalar(
+        select(AppUser)
+        .where(AppUser.id == user_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if user is None:
+        raise UserNotFound(f"No account with id {user_id}")
+    changed = []
+    if display_name is not None and display_name != user.display_name:
+        changed.append("displayName")
+    if email is not None and email != user.email:
+        if session.scalar(select(AppUser.id).where(AppUser.email == email, AppUser.id != user.id)) is not None:
+            raise EmailTaken("There is already an account for this email")
+        changed.append("email")
+    if not changed:
+        return user
+    try:
+        # Savepoint: một lần tạo hay sửa khác vừa lấy email này thì chỉ lần sửa này bị huỷ.
+        with session.begin_nested():
+            if "displayName" in changed:
+                user.display_name = display_name
+            if "email" in changed:
+                user.email = email
+            session.flush()
+    except IntegrityError:
+        session.expire(user)
+        raise EmailTaken("There is already an account for this email") from None
+    record(session, actor.id, "user_updated", f"user:{user.id}", fields=changed)
     session.flush()
     return user
 
