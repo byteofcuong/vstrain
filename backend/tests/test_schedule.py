@@ -556,9 +556,9 @@ def test_two_workers_checking_the_ingest_schedule_at_once_queue_one_ingest(commi
     start = threading.Barrier(4)
     due = schedule._ingest_due
 
-    def slow_check(session, pathogen, mark):
+    def slow_check(session, pathogen, since, mark):
         # Mọi bên cùng thấy "chưa có job nào" rồi mới xếp: không có khoá thì cả bốn cùng xếp.
-        answer = due(session, pathogen, mark)
+        answer = due(session, pathogen, since, mark)
         time.sleep(0.3)
         return answer
 
@@ -625,6 +625,45 @@ def test_a_weekly_source_is_ingested_once_a_week(session):
     # Nguồn của SARS-CoV-2 nạp mỗi bảy ngày: ngày 14–19 không, ngày 20 thì có.
     assert [queued_for_covid(day) for day in range(14, 20)] == [False] * 6
     assert queued_for_covid(20) is True
+
+
+def covid_ingests(session) -> list[Job]:
+    return [job for job in ingest_jobs(session) if job.params == {"pathogen": "sars-cov-2"}]
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_a_weekly_ingest_that_did_not_succeed_holds_back_only_the_rest_of_its_day(session, status):
+    # Phase 69, B4: lần nạp hỏng của nguồn bảy ngày không chặn cả tuần; như nguồn hằng ngày, nó chờ tới mốc ngày sau.
+    session.add(Job(kind=INGEST_JOB, params={"pathogen": "sars-cov-2"}, status=status, created_at=at(20, 0)))
+    session.flush()
+
+    enqueue_due_ingests(session, at(23, 59), 20)
+    enqueue_due_ingests(session, at(19, 59, day=14), 20)
+    assert len(covid_ingests(session)) == 1
+
+    enqueue_due_ingests(session, at(20, 0, day=14), 20)
+    assert len(covid_ingests(session)) == 2
+
+
+def test_a_weekly_ingest_that_succeeded_after_a_failure_holds_the_rest_of_the_week(session):
+    for day, status in ((13, "failed"), (14, "succeeded")):
+        session.add(Job(kind=INGEST_JOB, params={"pathogen": "sars-cov-2"}, status=status, created_at=at(20, 0, day)))
+    session.flush()
+
+    for day in range(15, 21):
+        enqueue_due_ingests(session, at(20, 0, day=day), 20)
+    assert len(covid_ingests(session)) == 2
+
+    enqueue_due_ingests(session, at(20, 0, day=21), 20)
+    assert len(covid_ingests(session)) == 3
+
+
+def test_a_weekly_ingest_still_waiting_holds_back_another_after_its_day(session):
+    session.add(Job(kind=INGEST_JOB, params={"pathogen": "sars-cov-2"}, status="running", created_at=at(20, 0)))
+    session.flush()
+
+    enqueue_due_ingests(session, at(20, 0, day=15), 20)
+    assert len(covid_ingests(session)) == 1
 
 
 # --- Nạp bù (Phase 56, B6) ---

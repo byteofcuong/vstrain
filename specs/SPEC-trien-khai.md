@@ -124,3 +124,102 @@ Bản ghi đầy đủ: `do-dac/results/bang-chung/review-p64-pha{1,2}.txt`.
 - `run --rm backup` ở bản prod kéo theo `prepare` và `init`; runbook dùng `--no-deps`.
 - `MSYS_NO_PATHCONV=1` đặt bằng `export` trong Git Bash cũng làm `curl -o /dev/null` hỏng (`curl.exe` nhận nguyên đường dẫn). Chỉ đặt nó cho lệnh docker.
 - `name.test.ts` quét repo tìm tên cũ `vietstrain`. File cấu hình mới mang tên database phải khớp một mẫu trong `KEPT`.
+
+# Phase 69: vận hành sau review lần hai
+
+Plan: `PLAN-P66-P71-REVIEW-2.md`, P69 (review 2026-11-23, mục #10, #11, #12, B4, B5, H4–H9).
+
+## Objective
+
+Review lần hai tìm ra những chỗ sau trong bản triển khai:
+
+- **#10:** `CMD` của `worker.Dockerfile` vẫn trỏ tới `app.jobs.worker`, module đã dời sang `app.scheduling.worker` ở P65. Compose ghi đè `command` nên chưa hỏng; `docker run vstrain-worker:prod` thì hỏng. `check_prod_image.py` chỉ kiểm image API.
+- **#11:** đặt sau reverse proxy (cách runbook khuyên), giới hạn đăng nhập và tải FASTA của nginx tính theo IP của proxy: mọi người dùng chung một xô.
+- **#12:** runbook nâng cấp không dừng `api`, `worker`, `ingest` trước khi sao lưu và chạy migration. Mẫu nộp trong khoảng đó mất khi quay lại, và API cũ chạy trên schema mới trong lúc `init` chạy.
+- **B4:** một job nạp hỏng tính như đã nạp cho cả chu kỳ. Với SARS-CoV-2 (mỗi bảy ngày) là mất một tuần dữ liệu.
+- **B5:** `backup.sh drill` lấy mã thoát của `wc`, nên không báo bản nén hỏng.
+- **H4:** container của bản prod ghi log không giới hạn.
+- **H5:** bản dump và `deploy/.env` trên host đọc được bởi mọi user.
+- **H6:** CI không chạy `vite build`.
+- **H7:** image nền ghim theo tag, không theo digest.
+- **H8:** file khoá sinh bằng Python 3.11, image API cài trên Python 3.12.
+- **H9:** đổi `VS_DB_PASSWORD` sau lần chạy đầu không đổi mật khẩu đã nằm trong volume của database.
+
+## Thiết kế
+
+- **Image worker (#10):**
+  - `CMD` là `python -m app.scheduling.worker`.
+  - `check_prod_image.py` kiểm cả hai Dockerfile: module trong `CMD` phải có trong `backend/` (kiểm tĩnh, không cần build). Sau đó build đích `prod` của cả hai image và kiểm bên trong: module của `CMD` nạp được, không có `pytest`/`ruff`, không có `tests/`, không chạy bằng root. `--skip-worker-build` bỏ bước build image worker (image nền vài GB): CI dùng cờ này, máy phát triển thì không.
+  - `thu_prod.sh` chạy image worker với `CMD` mặc định trên mạng của stack thử, và chờ dòng "waiting for jobs".
+- **Địa chỉ thật của người dùng sau proxy (#11):**
+  - Service `web` của bản prod chạy `deploy/nginx/real-ip.sh` trước entrypoint của nginx. Script ghi `/etc/nginx/conf.d/00-real-ip.conf` từ hai biến:
+    - `VS_TRUSTED_PROXIES`: địa chỉ hay dải CIDR của proxy, cách nhau bằng dấu cách hay dấu phẩy. Mặc định rỗng: không có `set_real_ip_from` nào, nginx dùng địa chỉ của kết nối như trước.
+    - `VS_REAL_IP_HEADER`: header mang địa chỉ thật, mặc định `X-Forwarded-For`.
+  - Khi có proxy được tin, file có một dòng `set_real_ip_from` cho mỗi địa chỉ, `real_ip_header`, và `real_ip_recursive on`. nginx chỉ tin header khi kết nối đến từ một địa chỉ đã khai, nên người ngoài không tự đặt được IP của mình.
+  - Giá trị sai (không phải IPv4, IPv6 hay CIDR; tên header lạ) thì script thoát mã khác 0 và container `web` không chạy. Không lặng lẽ bỏ qua: bỏ qua thì giới hạn lại thành một xô chung.
+  - `check_prod_compose.py` kiểm `web` của cả bản HTTP và bản HTTPS chạy qua script, và `VS_TRUSTED_PROXIES` mặc định rỗng. `deploy/check_real_ip.py` chạy script trong image nginx thật với từng cấu hình, rồi `nginx -t`.
+- **Runbook (#12, H5, H9), `docs/VAN-HANH.md`:**
+  - Nâng cấp: kiểm hàng đợi, `stop api worker ingest`, rồi mới sao lưu `once`, gắn tag image cũ, kéo mã, `up -d --build`. Trong lúc đó trang vẫn mở nhưng API trả 502.
+  - Quay lại: ghi rõ mọi thứ ghi vào database sau điểm sao lưu (mẫu nộp, tài khoản, job) mất.
+  - Tạo `deploy/.env` bằng `install -m 600`.
+  - Đổi mật khẩu database: `ALTER ROLE` trong database đang chạy, sửa `.env`, rồi `up -d` để các service nhận mật khẩu mới.
+- **Lịch nạp (B4):** trong một chu kỳ `interval_days`, chỉ job nạp **thành công** chặn lần nạp tới hết chu kỳ. Job hỏng hay bị huỷ chỉ chặn tới mốc của ngày sau, như nguồn nạp hằng ngày. Job đang chờ hay đang chạy vẫn chặn.
+- **Sao lưu (B5, H5):**
+  - `drill` lấy mã thoát của chính `tar -tzf`. Bản nén mới nhất hỏng thì diễn tập hỏng.
+  - `backup.sh` đặt `umask 077`: bản dump và bản nén chỉ chủ (root của container) đọc được. Thư mục `db/`, `builds/` mà script tạo thì để `755`: API (UID 999) chỉ đọc tên tệp để báo bản sao lưu cũ.
+  - Runbook ghi: chép bản sao lưu ra ngoài cần quyền root trên server (`--rsync-path="sudo rsync"`).
+- **Log (H4):** mọi service của bản prod dùng driver `json-file`, `max-size: 10m`, `max-file: "5"`. `check_prod_compose.py` kiểm.
+- **CI (H6):** job frontend chạy thêm `npm run build`.
+- **Image nền (H7):** `FROM` của hai Dockerfile và `image` của các service không build (`db`, `backup`, `web`) ghim `@sha256:` của bản đang dùng. Digest đọc bằng `docker image inspect` (hay build history của BuildKit với `nextstrain/base`), không kéo bản mới. Hai bộ kiểm báo lỗi khi thiếu digest. Tag vẫn giữ cạnh digest để người đọc biết đó là bản nào.
+- **File khoá (H8):** sinh lại bằng `pip-compile` trong image API (Python 3.12). Image worker (Python 3.11) vẫn cài từ cùng file; kiểm bằng cách build cả hai image và chạy cả hai bộ pytest.
+
+## Tiêu chí nghiệm thu
+
+| ID | Tiêu chí | Kiểm |
+|---|---|---|
+| V1 | `CMD` của hai Dockerfile trỏ tới module có trong `backend/`; image worker `prod` có `CMD` nạp được, không có `pytest`, `ruff`, `tests/`, không chạy bằng root; chạy image worker với `CMD` mặc định thì worker nhận job | `check_prod_image.py` (hỏng trên mã cũ), `thu_prod.sh` |
+| V2 | Mặc định không có `set_real_ip_from`; `VS_TRUSTED_PROXIES` đặt thì có đủ dòng, `real_ip_header`, `real_ip_recursive on`, và `nginx -t` qua; giá trị sai thì `web` không chạy; bản HTTP và HTTPS đều chạy qua script | `check_real_ip.py`, `check_prod_compose.py`, `thu_prod.sh` (log nginx ghi IP của header khi proxy được tin, IP của proxy khi không) |
+| V3 | Runbook: nâng cấp dừng `api worker ingest` trước sao lưu; quay lại nói dữ liệu sau điểm sao lưu mất; `install -m 600`; đổi mật khẩu bằng `ALTER ROLE` | đọc lại, `thu_prod.sh` chạy các bước nâng cấp, quay lại, đổi mật khẩu |
+| V4 | Nguồn bảy ngày: job hỏng hay bị huỷ hôm nay thì mai nạp lại; job thành công chặn tới hết chu kỳ; job đang chờ vẫn chặn. Nguồn hằng ngày như cũ | pytest `test_schedule.py` |
+| V5 | `drill` hỏng khi bản nén mới nhất hỏng | `test-backup.sh` |
+| V6 | Mọi service của bản prod có log `json-file` 10m × 5 | `check_prod_compose.py` |
+| V7 | Bản dump và bản nén mới có quyền `600`; thư mục script tạo có quyền `755` | `test-backup.sh` |
+| V8 | CI chạy `npm run build` | `gh run` của commit |
+| V9 | `FROM` của hai Dockerfile và `image` của `db`, `backup`, `web` có `@sha256:`; thiếu thì bộ kiểm hỏng | `check_prod_image.py`, `check_prod_compose.py` |
+| V10 | Hai file khoá ghi "Python 3.12"; image API và worker build được; pytest của cả hai qua | build, pytest |
+| V11 | 12 hash đầu vào y hệt; mọi bộ test qua; mutation đủ | `hash_dau_vao.py`, pytest, vitest, e2e, `test-backup.sh` |
+
+## Kết quả (2026-11-27)
+
+| ID | Kết quả |
+|---|---|
+| V1 | đạt: `check_prod_image.py` trên mã cũ báo 4 chỗ (hai image nền không digest; `CMD` của worker trỏ `app.jobs.worker`, cả kiểm tĩnh lẫn trong image); sau khi sửa: "image prod (api và worker): đạt". Stack prod thử: `vstrain-worker:prod` chạy bằng `CMD` mặc định, log "waiting for jobs" |
+| V2 | đạt: `check_real_ip.py` trên mã cũ 13 chỗ hỏng, sau khi sửa đạt; `check_prod_compose.py` kiểm cả bản HTTP và HTTPS. Stack prod thử: mặc định nginx ghi địa chỉ của kết nối (`172.24.0.1`), 40 lần đăng nhập liền bị từ chối 8 lần và một địa chỉ khác trong header vẫn bị từ chối (chung xô); tin `172.24.0.1` thì log ghi `203.0.113.7` của header, 40 lần liền bị từ chối 9 lần và người khác không bị từ chối; `VS_TRUSTED_PROXIES=10.0.0.0/8;evil` thì `web` không phục vụ và log nói lý do |
+| V3 | đạt: stack prod thử chạy các bước của runbook: `stop api worker ingest` (API không trả lời), `backup.sh once`, `up -d`, tạo tài khoản sau "nâng cấp", khôi phục và đổi tên database (số tài khoản về 0 như trước điểm sao lưu), truy vấn mẫu nộp sau điểm sao lưu; đổi mật khẩu bằng `ALTER ROLE`: mật khẩu cũ bị từ chối, mật khẩu mới đăng nhập được, `up -d` với `.env` mới thì `/api/health` 200 |
+| V4 | đạt: `test_schedule.py`, 4 test mới (5 ca); hai ca "hỏng/huỷ chỉ chặn ngày của nó" hỏng trên mã cũ |
+| V5 | đạt: `test-backup.sh`, hai ca bản nén mới nhất bị cắt cụt hay không phải tar; hỏng trên mã cũ |
+| V6 | đạt: `check_prod_compose.py` (mã cũ: cả 8 service không giới hạn); stack thử: `HostConfig.LogConfig` của cả 6 container là json-file 10m × 5 |
+| V7 | đạt: `test-backup.sh`. Bản dump và bản nén **đã** là `600` trước P69 (tệp tạm tạo bằng `mktemp`, rồi `mv`), nên test quyền tệp qua cả trên mã cũ; `umask 077` là lớp phòng thêm (mutant B02 tương đương). Test thư mục `755` giữ cho `umask 077` không khoá API khỏi tên tệp (mutant B03 bị bắt) |
+| V8 | đạt: xem "Kiểm chứng" (CI) |
+| V9 | đạt: hai bộ kiểm báo thiếu digest trên mã cũ; digest đọc bằng `docker image inspect` (`python`, `postgres`, `nginx`) và build history của BuildKit (`nextstrain/base`, image không còn tag trên máy) |
+| V10 | đạt: `pip-compile` trong container dùng một lần của image API. **Không gói nào đổi phiên bản**, chỉ dòng đầu đổi "Python 3.11" thành "3.12". Image `prod` và `dev` của API và worker build được |
+| V11 | đạt: 12 hash đầu vào của mã nhánh y hệt mã `main` trên cùng dữ liệu |
+
+Kiểm chứng:
+- pytest api 1.775 qua, 24 bỏ qua; worker 1.799 qua; ruff sạch (cả `deploy/*.py` với cấu hình của backend).
+- vitest 857 qua; typecheck, lint sạch.
+- `npm run e2e` 165 qua, 1 bỏ qua; `npm run e2e:web` 174 qua, 1 bỏ qua.
+- `test-backup.sh` 153 kiểm tra, 0 hỏng (trên mã cũ: 2 hỏng).
+- `check_prod_compose.py`, `check_prod_image.py` (cả hai image), `check_real_ip.py`: đạt.
+- Stack prod thử (`do-dac/scripts/p69-trien-khai/thu_prod.sh`, project `vstrain-prodthu`): 24 kiểm đạt, 0 hỏng; xong thì `down -v`.
+- Mutation 17/18 bị bắt (`do-dac/scripts/mutation/mutants_p69.py`, `mutants_p69_list.py`); B02 (bỏ `umask 077`) tương đương. Lượt đầu R03–R05 sống vì `check_real_ip.py` chỉ tìm chữ "real-ip:" mà script in cả khi nhận giá trị; đã siết bộ kiểm.
+- Không mời reviewer: không đổi xác thực, quyền riêng tư hay dữ liệu; lịch nạp chỉ nới điều kiện xếp job.
+
+## Điều cần biết (Phase 69)
+
+- Service `web` của bản prod đổi `entrypoint` sang `sh /etc/nginx/vstrain/real-ip.sh` và ghi lại `command`: Compose xoá `CMD` của image khi đặt `entrypoint`.
+- Trong container `db`, kết nối tới `127.0.0.1` là `trust` theo `pg_hba.conf` mặc định của image postgres: kiểm mật khẩu phải đi qua mạng của project (`psql -h db` từ container khác).
+- `docker run vstrain-worker:prod` cần `vendor/` mount ở `/srv/vendor` như service `worker`: registry đọc workflow ở đó ngay khi nạp.
+- Trên Docker Desktop, request từ máy tới nginx của project `vstrain-prodthu` mang địa chỉ gateway `172.24.0.1`; mỗi project có gateway riêng. Runbook bảo đọc địa chỉ thật trong log, không đoán.
+- Image nền ghim digest không tự nhận bản vá; đổi bản là một lần nâng cấp (`docs/VAN-HANH.md`, mục "Hạn chế").
+- `thu_prod.sh` nhận đường dẫn kiểu `D:/…`: lệnh docker chạy với `MSYS_NO_PATHCONV=1`, nên `/d/…` không được đổi và Compose không tìm thấy tệp env.

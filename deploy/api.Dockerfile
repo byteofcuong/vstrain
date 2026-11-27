@@ -3,7 +3,9 @@
 #         để hai bên đọc ghi chung thư mục dữ liệu)
 #   dev   thêm thư viện test (pytest, ruff); là đích cuối, nên `docker compose build` không ghi target thì ra đích này
 #         (máy phát triển mount mã nguồn đè lên, xem docker-compose.yml)
-FROM python:3.12-slim AS base
+# Ghim digest của bản đang dùng (Phase 69, H7): build lại sau này ra đúng image nền đã đo. Đổi bản nền thì đổi cả tag
+# lẫn digest (`docker image inspect --format '{{json .RepoDigests}}' <image>`).
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS base
 
 WORKDIR /srv/backend
 # Cài thư viện trước để tận dụng cache. File khoá có hash của mọi gói, kể cả gói phụ thuộc (Phase 65; sinh lại bằng

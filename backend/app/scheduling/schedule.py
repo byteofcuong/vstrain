@@ -10,7 +10,7 @@ tất định, nên cùng đầu vào thì dựng lại chỉ tốn máy mà ra 
 import datetime as dt
 import logging
 
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -238,15 +238,21 @@ INGEST_JOB = "ingest_genbank"
 _INGEST_LOCK = 7_251_025
 
 
-def _ingest_due(session: Session, pathogen: str, mark: dt.datetime) -> bool:
-    """Chưa có job nạp nào của mầm bệnh được tạo từ `mark`, và không có job nào đang chờ hay đang chạy.
+def _ingest_due(session: Session, pathogen: str, since: dt.datetime, mark: dt.datetime) -> bool:
+    """Không có job nạp nào của mầm bệnh đang chờ hay đang chạy, không có job thành công nào được tạo từ đầu chu kỳ
+    (`since`), và không có job nào được tạo từ mốc của hôm nay (`mark`).
 
-    Job hỏng cũng tính: hỏng thì đợi tới mốc của ngày sau, không dội máy chủ của nguồn mỗi phút.
+    Job hỏng hay bị huỷ chỉ chặn tới mốc của ngày sau: không dội máy chủ của nguồn mỗi phút, mà cũng không bỏ cả chu
+    kỳ của nguồn nạp mỗi tuần (Phase 69, B4).
     """
     recent = select(Job.id).where(
         Job.kind == INGEST_JOB,
         Job.params["pathogen"].astext == pathogen,
-        or_(Job.created_at >= mark, Job.status.in_(_WAITING)),
+        or_(
+            Job.status.in_(_WAITING),
+            Job.created_at >= mark,
+            and_(Job.created_at >= since, Job.status == JobStatus.SUCCEEDED.value),
+        ),
     )
     return session.scalar(recent.limit(1)) is None
 
@@ -271,7 +277,7 @@ def enqueue_due_ingests(session: Session, now: dt.datetime, hour: int | None) ->
     for pathogen in sorted(PATHOGENS):
         # Nguồn nạp mỗi `interval_days` ngày (SARS-CoV-2: bảy): mốc lùi về đầu chu kỳ đó.
         since = mark - dt.timedelta(days=PATHOGENS[pathogen].source.interval_days - 1)
-        if _ingest_due(session, pathogen, since):
+        if _ingest_due(session, pathogen, since, mark):
             job = queue.enqueue(session, INGEST_JOB, {"pathogen": pathogen})
             log.info("Scheduled the GenBank ingest of %s as job %s", pathogen, job.id)
             queued.append(job.id)

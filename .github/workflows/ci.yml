@@ -69,6 +69,8 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run lint
+      # Bản build mà nginx phát (Phase 69, H6): lỗi chỉ lộ ra khi bundle, như import vòng hay asset thiếu.
+      - run: npm run build
 
   # Sao lưu và khôi phục (deploy/backup/test-backup.sh), trong image postgres:16 như service `backup`, trên database
   # dùng một lần của CI.
@@ -104,5 +106,9 @@ jobs:
       - uses: actions/checkout@v5
       # Cấu hình bản triển khai: mật khẩu bắt buộc, restart, không mount mã, không mở cổng database, tắt /api/docs.
       - run: python3 deploy/check_prod_compose.py
-      # Image prod của API: không thư viện test, không test, không cache, chạy bằng user 999.
-      - run: python3 deploy/check_prod_image.py
+      # Image prod: image nền ghim digest, CMD trỏ tới module có thật; image API không thư viện test, không test, không
+      # cache, chạy bằng user 999. Image worker nặng vài GB (nextstrain/base) nên CI chỉ kiểm tĩnh Dockerfile của nó; máy
+      # phát triển build và kiểm cả hai (Phase 69).
+      - run: python3 deploy/check_prod_image.py --skip-worker-build
+      # nginx sau reverse proxy: mặc định không tin proxy nào; giá trị sai thì không khởi động (Phase 69, #11).
+      - run: python3 deploy/check_real_ip.py

@@ -21,6 +21,9 @@
 # trỏ tới nó và chỉ bị xoá sau nhiều ngày, nên bản nén lấy sau bản dump có đủ những gì bản dump trỏ tới.
 #   VS_DRILL_DB          database mà diễn tập khôi phục vào rồi xoá (mặc định vstrain_restore); test đặt tên riêng
 set -u
+# Bản sao lưu chứa băm mật khẩu và email: mọi tệp script ghi chỉ chủ của nó đọc được (Phase 69, H5). Thư mục thì
+# tạo riêng với 755, xem `backup_pair`.
+umask 077
 
 backup_dir=${VS_BACKUP_DIR:-/backups}
 builds_dir=${VS_BUILDS_DIR:-/srv/builds}
@@ -106,7 +109,8 @@ backup_pair() {
     stamp=$1
     dump="$backup_dir/db/vstrain-$stamp.dump"
     archive="$backup_dir/builds/builds-$stamp.tar.gz"
-    mkdir -p "$backup_dir/db" "$backup_dir/builds" || return 1
+    # Thư mục để 755: API (UID 999) đọc tên tệp để báo bản sao lưu cũ. Tệp bên trong vẫn là 600.
+    (umask 022 && mkdir -p "$backup_dir/db" "$backup_dir/builds") || return 1
     # Đọc trước khi dump: bản publish hiện hành lúc này vẫn còn trên đĩa khi nén (chúng chỉ bị xoá sau nhiều ngày).
     expected=$(current_publications) || { log "không đọc được danh sách bản publish hiện hành"; return 1; }
     dump_tmp=$(new_tmp "$dump") || return 1
@@ -284,8 +288,9 @@ drill() {
     echo "bản dump của diễn tập: $(du -h "$work/drill.dump" 2> /dev/null | cut -f1)"
     newest=$(ls -1 "$backup_dir/builds" 2> /dev/null | grep -E "$ARCHIVE_NAMES" | sort | tail -n 1)
     if [ -n "$newest" ]; then
-        if entries=$(tar -tzf "$backup_dir/builds/$newest" | wc -l); then
-            echo "bản nén mới nhất $newest đọc được: $entries mục"
+        # Mã thoát là của tar: trong một ống, `$?` là của lệnh cuối (Phase 69, B5).
+        if tar -tzf "$backup_dir/builds/$newest" > "$work/archive-list"; then
+            echo "bản nén mới nhất $newest đọc được: $(wc -l < "$work/archive-list") mục"
         else
             log "bản nén mới nhất $newest không đọc được"
             status=1

@@ -3,7 +3,9 @@
 #
 # Hai đích (Phase 64, specs/SPEC-trien-khai.md): `prod` chỉ có thư viện chạy; `dev` thêm thư viện test và là đích cuối,
 # nên `docker compose build` không ghi target thì ra đích này.
-FROM nextstrain/base:build-20260930T105229Z AS base
+# Ghim digest của bản đang dùng (Phase 69, H7): build lại sau này ra đúng image nền đã đo. Đổi bản nền thì đổi cả tag
+# lẫn digest (`docker image inspect --format '{{json .RepoDigests}}' <image>`).
+FROM nextstrain/base:build-20260930T105229Z@sha256:bcb301c850c328418c522cf3e648c7e55de3065d44a5fe99c537eac39e856bfb AS base
 
 # Thư viện của backend nằm trong một venv riêng, để không đụng tới các gói Python mà Augur phụ thuộc.
 RUN python3 -m venv /opt/vstrain
@@ -21,7 +23,7 @@ ENV PATH=/opt/vstrain/bin:$PATH PYTHONPATH=/srv/backend PYTHONUNBUFFERED=1 PYTHO
 # Bỏ entrypoint của Nextstrain (nó dành cho lệnh `nextstrain build`) và không chạy bằng root.
 USER nextstrain
 ENTRYPOINT []
-CMD ["python", "-m", "app.jobs.worker"]
+CMD ["python", "-m", "app.scheduling.worker"]
 
 FROM base AS prod
 

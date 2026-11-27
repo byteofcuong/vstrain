@@ -232,6 +232,38 @@ expect "diễn tập trên database thử qua" [ $? -eq 0 ]
 expect "diễn tập xoá database khôi phục của nó khi xong" \
     [ -z "$(psql -At -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '${scratch}_drill_restore'")" ]
 
+# Bản nén mới nhất hỏng (cắt cụt giữa chừng) thì diễn tập hỏng: mã thoát là của tar, không phải của `wc` (Phase 69, B5).
+head -c 60 "$dir/builds/builds-20261023.tar.gz" > "$dir/builds/builds-20261024.tar.gz"
+PGDATABASE=$scratch VS_DRILL_DB=${scratch}_drill_restore VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source \
+    sh "$backup" drill >/dev/null 2>&1
+expect "diễn tập hỏng khi bản nén mới nhất bị cắt cụt" [ $? -ne 0 ]
+echo "không phải tar" > "$dir/builds/builds-20261024.tar.gz"
+PGDATABASE=$scratch VS_DRILL_DB=${scratch}_drill_restore VS_BACKUP_DIR=$dir VS_BUILDS_DIR=$dir/source \
+    sh "$backup" drill >/dev/null 2>&1
+expect "diễn tập hỏng khi bản nén mới nhất không phải tar" [ $? -ne 0 ]
+expect "diễn tập hỏng vẫn xoá database khôi phục của nó" \
+    [ -z "$(psql -At -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '${scratch}_drill_restore'")" ]
+rm -f "$dir/builds/builds-20261024.tar.gz"
+
+# Bản sao lưu chỉ chủ của nó đọc được; thư mục do script tạo thì user khác (API, UID 999) vẫn đọc được tên tệp để báo
+# bản sao lưu cũ (Phase 69, H5). Chạy với umask 022 như một shell thường.
+perm_dir=$(mktemp -d)
+mkdir -p "$perm_dir/source"
+(umask 022; PGDATABASE=$scratch VS_BACKUP_DIR=$perm_dir/backups VS_BUILDS_DIR=$perm_dir/source \
+    VS_BACKUP_TODAY=20261023 sh "$backup" tick 2>/dev/null)
+expect "sao lưu vào thư mục chưa có thì qua" exists "$perm_dir/backups/db/vstrain-20261023.dump"
+expect "bản dump mới chỉ chủ đọc được (600)" [ "$(stat -c %a "$perm_dir/backups/db/vstrain-20261023.dump")" = 600 ]
+expect "bản nén mới chỉ chủ đọc được (600)" \
+    [ "$(stat -c %a "$perm_dir/backups/builds/builds-20261023.tar.gz")" = 600 ]
+for part in backups backups/db backups/builds; do
+    expect "thư mục $part do script tạo đọc được tên tệp (755)" [ "$(stat -c %a "$perm_dir/$part")" = 755 ]
+done
+(umask 022; PGDATABASE=$scratch VS_BACKUP_DIR=$perm_dir/backups VS_BUILDS_DIR=$perm_dir/source \
+    VS_BACKUP_TODAY=20261023 sh "$backup" once 2>/dev/null)
+expect "bản dump của once chỉ chủ đọc được (600)" \
+    [ "$(stat -c %a "$(ls -d "$perm_dir"/backups/db/vstrain-20261023-*.dump | head -n 1)")" = 600 ]
+rm -rf "$perm_dir"
+
 # Từ chối khôi phục vào database đang chạy và vào database hệ thống.
 # Các phép thử "từ chối" chạy với dropdb, createdb, pg_restore giả: chúng chỉ ghi lại lời gọi. Nếu lớp chặn bị thiếu
 # (mã cũ, hay một mutant), test hỏng mà không database thật nào bị xoá. Chỉ `pg_restore --list` đi tới bản thật.

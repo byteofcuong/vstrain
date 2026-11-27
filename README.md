@@ -187,20 +187,20 @@ Tạm dừng lịch bằng tay khi bảo trì stack chính: `python -m app.cli s
 
 ## Cập nhật thư viện
 
-Gói trực tiếp của backend khai ở `backend/requirements.txt` (chạy) và `backend/requirements-dev.txt` (test). Image và CI cài từ hai file khoá có hash của mọi gói, kể cả gói phụ thuộc: `requirements.lock`, `requirements-dev.lock`. Đổi một gói thì sửa file `.txt` rồi sinh lại hai file khoá trong một container Python 3.11, phiên bản thấp hơn trong hai image:
+Gói trực tiếp của backend khai ở `backend/requirements.txt` (chạy) và `backend/requirements-dev.txt` (test). Image và CI cài từ hai file khoá có hash của mọi gói, kể cả gói phụ thuộc: `requirements.lock`, `requirements-dev.lock`. Đổi một gói thì sửa file `.txt` rồi sinh lại hai file khoá trong một container dùng một lần của image API (Python 3.12, như CI). Image worker (Python 3.11) cài từ cùng file khoá: build lại cả hai image và chạy cả hai bộ pytest.
 
 ```bash
-MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD/backend:/src" -w /src python:3.11-slim python -c "
+MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml run --rm --no-deps -T -w /srv/backend api python -c "
 import subprocess, sys
-subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'pip-tools'])
-common = ['pip-compile', '--quiet', '--generate-hashes', '--strip-extras', '--no-emit-index-url']
+subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '--user', 'pip-tools'])
+common = [sys.executable, '-m', 'piptools', 'compile', '--quiet', '--generate-hashes', '--strip-extras', '--no-emit-index-url']
 subprocess.check_call(common + ['--output-file=requirements.lock', 'requirements.txt'])
 subprocess.check_call(common + ['--output-file=requirements-dev.lock', 'requirements.txt', 'requirements-dev.txt'])
 "
 docker compose -f deploy/docker-compose.yml build api worker   # rồi chạy hai bộ pytest
 ```
 
-Frontend dùng `package-lock.json` của npm. Soát lỗ hổng: `docs/VAN-HANH.md`, mục 8.
+Frontend dùng `package-lock.json` của npm. Soát lỗ hổng: `docs/VAN-HANH.md`, mục "Soát lỗ hổng của thư viện".
 
 ## Cấu trúc thư mục
 

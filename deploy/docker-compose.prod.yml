@@ -7,8 +7,17 @@
 #
 # Khác máy phát triển: mật khẩu lấy từ .env (thiếu thì Compose từ chối chạy); image không có thư viện test; mã nằm
 # trong image, không mount; mọi service tự khởi động lại; database không mở cổng; API chỉ đi qua nginx; cookie phiên
-# chỉ đi qua HTTPS; không có /api/docs.
+# chỉ đi qua HTTPS; không có /api/docs; log của mỗi container tối đa 50 MB. Image không build ghim digest của bản đã
+# dùng (Phase 69, H7); đổi bản thì đổi cả tag lẫn digest.
 name: ${VS_PROJECT:-vstrain}
+
+# Log của Docker không tự xoay vòng: không giới hạn thì log của worker (mỗi job dựng cây vài nghìn dòng) đầy đĩa
+# sau vài tháng (Phase 69, H4).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
 
 x-database: &database
   VS_DATABASE_URL: postgresql+psycopg://vstrain:${VS_DB_PASSWORD:?đặt VS_DB_PASSWORD trong deploy/.env}@db:5432/vstrain
@@ -30,10 +39,11 @@ x-backend: &backend
     - ../vendor:/srv/vendor:ro
     - ${VS_HOST_DATA:?đặt VS_HOST_DATA trong deploy/.env}:/data
   restart: unless-stopped
+  logging: *logging
 
 services:
   db:
-    image: postgres:16
+    image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
     environment:
       POSTGRES_USER: vstrain
       POSTGRES_PASSWORD: ${VS_DB_PASSWORD:?đặt VS_DB_PASSWORD trong deploy/.env}
@@ -47,6 +57,7 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+    logging: *logging
 
   # Một lần, trước mọi service khác: tạo thư mục dữ liệu cho user 999 (API và worker chạy bằng user đó). Không đổi
   # quyền của gì đã có bên trong.
@@ -62,6 +73,7 @@ services:
       - work:/work
     command: ["install", "-d", "-o", "999", "-g", "999", "/data", "/data/builds", "/data/sources", "/work"]
     restart: "no"
+    logging: *logging
 
   # Một lần, trước API: migration và dữ liệu địa danh.
   init:
@@ -122,7 +134,7 @@ services:
   # Sao lưu mỗi ngày một cặp (database rồi thư mục bản dựng) vào VS_HOST_BACKUPS. Thư mục đó vẫn nằm trên máy này:
   # chép nó ra ngoài theo docs/VAN-HANH.md, mục "Sao lưu ra ngoài máy".
   backup:
-    image: postgres:16
+    image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
     # Chờ migration: lần sao lưu đầu của một bản cài mới không được là database rỗng (nó sẽ là cặp của cả ngày đó).
     depends_on:
       init:
@@ -145,11 +157,19 @@ services:
       timeout: 30s
       start_period: 30m
       retries: 1
+    logging: *logging
 
   # Cổng vào duy nhất: frontend đã build (`npm run build` trong frontend/), các bản publish, và /api chuyển sang `api`.
   # HTTPS: đặt sau một reverse proxy có TLS, hoặc chồng thêm docker-compose.prod-https.yml (docs/VAN-HANH.md).
+  # Sau proxy: khai địa chỉ của proxy ở VS_TRUSTED_PROXIES để giới hạn đăng nhập và tải FASTA tính theo người dùng,
+  # không theo proxy (deploy/nginx/real-ip.sh, Phase 69). Mặc định không tin proxy nào.
   web:
-    image: nginx:1.28-alpine
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    entrypoint: ["sh", "/etc/nginx/vstrain/real-ip.sh"]
+    command: ["nginx", "-g", "daemon off;"]
+    environment:
+      VS_TRUSTED_PROXIES: ${VS_TRUSTED_PROXIES:-}
+      VS_REAL_IP_HEADER: ${VS_REAL_IP_HEADER:-X-Forwarded-For}
     depends_on:
       - api
     ports:
@@ -160,6 +180,7 @@ services:
       - ../frontend/dist:/usr/share/nginx/html:ro
       - ${VS_HOST_DATA:?đặt VS_HOST_DATA trong deploy/.env}/builds:/srv/builds:ro
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   pgdata:

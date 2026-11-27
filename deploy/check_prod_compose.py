@@ -1,4 +1,5 @@
-"""Kiểm cấu hình của bản triển khai (`docker-compose.prod.yml`, Phase 64, specs/SPEC-trien-khai.md, D1).
+"""Kiểm cấu hình của bản triển khai (`docker-compose.prod.yml`; specs/SPEC-trien-khai.md, Phase 64 D1, Phase 69 V2,
+V6, V9).
 
 Đọc cấu hình đã render bằng `docker compose config` (không chạy container nào). Từ thư mục gốc của repo:
 
@@ -19,6 +20,11 @@ PROD = DEPLOY / "docker-compose.prod.yml"
 HTTPS = DEPLOY / "docker-compose.prod-https.yml"
 ONE_SHOT = {"prepare", "init"}
 BUILT = {"prepare", "init", "api", "worker", "ingest"}
+# Log của mỗi container: tối đa 5 tệp 10 MB (Phase 69, H4).
+LOGGING = {"driver": "json-file", "options": {"max-size": "10m", "max-file": "5"}}
+# nginx ghi cấu hình real IP trước khi khởi động (Phase 69, #11).
+REAL_IP_ENTRYPOINT = ["sh", "/etc/nginx/vstrain/real-ip.sh"]
+NGINX_COMMAND = ["nginx", "-g", "daemon off;"]
 SAMPLE_ENV = "VS_DB_PASSWORD=abc123\nVS_HOST_DATA=/srv/vstrain/data\nVS_HOST_BACKUPS=/srv/vstrain/backups\n"
 
 
@@ -69,6 +75,18 @@ def problems() -> list[str]:
             found.append(f"{name}: không build đích prod")
         if name != "web" and service.get("ports"):
             found.append(f"{name}: mở cổng {service['ports']}")
+        if service.get("logging") != LOGGING:
+            found.append(f"{name}: log không giới hạn 10m × 5: {service.get('logging')}")
+        if name not in BUILT and "@sha256:" not in service.get("image", ""):
+            found.append(f"{name}: image {service.get('image')} không ghim @sha256:")
+    found += real_ip_problems("HTTP", services["web"])
+    trusted = compose(SAMPLE_ENV + "VS_TRUSTED_PROXIES=10.0.0.0/8\nVS_REAL_IP_HEADER=X-Real-IP\n", PROD)
+    if trusted.returncode != 0:
+        found.append(f"VS_TRUSTED_PROXIES: docker compose config hỏng: {trusted.stderr.strip()}")
+    else:
+        environment = json.loads(trusted.stdout)["services"]["web"].get("environment", {})
+        if environment.get("VS_TRUSTED_PROXIES") != "10.0.0.0/8" or environment.get("VS_REAL_IP_HEADER") != "X-Real-IP":
+            found.append("web: VS_TRUSTED_PROXIES, VS_REAL_IP_HEADER của .env không tới nginx")
     for name in ("api", "worker", "ingest", "init"):
         environment = services[name].get("environment", {})
         if environment.get("VS_API_DOCS") != "false":
@@ -87,6 +105,22 @@ def problems() -> list[str]:
         web = json.loads(https.stdout)["services"]["web"]
         if sorted(int(port["target"]) for port in web.get("ports", [])) != [80, 443]:
             found.append("HTTPS: web không nghe cả 80 và 443")
+        found += real_ip_problems("HTTPS", web)
+    return found
+
+
+def real_ip_problems(variant: str, web: dict) -> list[str]:
+    """nginx chạy qua real-ip.sh; mặc định không tin proxy nào (Phase 69, #11)."""
+    found = []
+    if web.get("entrypoint") != REAL_IP_ENTRYPOINT or web.get("command") != NGINX_COMMAND:
+        found.append(f"{variant}: web không chạy qua real-ip.sh: {web.get('entrypoint')} {web.get('command')}")
+    if not any(volume.get("target") == "/etc/nginx/vstrain" for volume in web.get("volumes", [])):
+        found.append(f"{variant}: web không mount deploy/nginx")
+    environment = web.get("environment", {})
+    if environment.get("VS_TRUSTED_PROXIES") != "":
+        found.append(f"{variant}: VS_TRUSTED_PROXIES mặc định phải rỗng: {environment.get('VS_TRUSTED_PROXIES')!r}")
+    if environment.get("VS_REAL_IP_HEADER") != "X-Forwarded-For":
+        found.append(f"{variant}: VS_REAL_IP_HEADER mặc định phải là X-Forwarded-For")
     return found
 
 

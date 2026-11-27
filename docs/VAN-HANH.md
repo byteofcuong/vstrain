@@ -25,7 +25,7 @@ Có thêm HTTPS thì thêm `-f deploy/docker-compose.prod-https.yml` vào `P`, n
 
 ```bash
 git clone https://github.com/byteofcuong/vstrain.git && cd vstrain
-cp deploy/.env.example deploy/.env
+install -m 600 deploy/.env.example deploy/.env   # mật khẩu database: chỉ chủ của tệp đọc được
 # Sửa deploy/.env: VS_DB_PASSWORD (chỉ chữ và số, ví dụ `openssl rand -hex 24`), VS_HOST_DATA, VS_HOST_BACKUPS.
 sudo mkdir -p /srv/vstrain/data /srv/vstrain/backups
 (cd frontend && npm ci && npm run build)
@@ -63,12 +63,22 @@ Nạp xong thì bấm "Dựng ngay" ở trang Quản trị cho từng bộ dữ 
 
 Cookie phiên có cờ `Secure`: qua HTTP thuần, trình duyệt không gửi lại cookie, nên **không đăng nhập được**. Có hai cách bật HTTPS:
 
-- **Sau một reverse proxy có TLS** (Caddy, Traefik, nginx của hệ thống). Đây là cách khuyên dùng. Đặt `VS_HTTP_BIND=127.0.0.1:8080` trong `.env`, rồi cho proxy chuyển `https://<tên miền>` tới `127.0.0.1:8080`.
+- **Sau một reverse proxy có TLS** (Caddy, Traefik, nginx của hệ thống). Đây là cách khuyên dùng. Đặt `VS_HTTP_BIND=127.0.0.1:8080` trong `.env`, rồi cho proxy chuyển `https://<tên miền>` tới `127.0.0.1:8080`. Khai thêm địa chỉ của proxy, xem "Địa chỉ thật của người dùng" bên dưới.
 - **nginx của VStrain tự giữ chứng chỉ:**
   1. Đặt `vstrain.crt` (chuỗi đầy đủ) và `vstrain.key` vào một thư mục.
   2. Trong `.env`, đặt `VS_CERT_DIR` trỏ tới thư mục đó.
   3. Thêm `-f deploy/docker-compose.prod-https.yml` vào `P`, rồi chạy `$P up -d`.
   4. Khi tên miền đã ổn định, đặt `VS_HSTS_MAX_AGE=31536000`.
+
+### Địa chỉ thật của người dùng
+
+nginx giới hạn số lần đăng nhập và số lần tải FASTA theo địa chỉ IP. Sau một reverse proxy, mọi request đến từ địa chỉ của proxy: không khai gì thì mọi người dùng chung một xô, và một người thử mật khẩu là đủ chặn đăng nhập của tất cả.
+
+1. Xem proxy kết nối tới nginx từ địa chỉ nào: gửi một request qua proxy, rồi đọc cột đầu của dòng mới nhất trong `$P logs --tail 5 web`. Proxy chạy trên cùng server và nối tới `127.0.0.1:8080` thì đó thường là gateway của mạng Docker, ví dụ `172.18.0.1`.
+2. Trong `.env`, đặt `VS_TRUSTED_PROXIES` là địa chỉ đó (hay dải CIDR của nó). Nhiều proxy thì cách nhau bằng dấu cách hay dấu phẩy. Proxy gửi địa chỉ thật ở header khác `X-Forwarded-For` thì đặt thêm `VS_REAL_IP_HEADER`.
+3. `$P up -d web`, rồi đọc lại log: cột đầu giờ là địa chỉ của người dùng.
+
+nginx chỉ đọc header từ các địa chỉ đã khai. Không có proxy thì để trống `VS_TRUSTED_PROXIES`: khai thừa một địa chỉ mà người ngoài nối tới được thì họ tự đặt được IP của mình và thoát giới hạn. Giá trị không phải địa chỉ IP thì `web` không khởi động; lý do nằm trong `$P logs web`.
 
 ## 4. Giám sát
 
@@ -99,14 +109,15 @@ $B/backup.sh drill     # diễn tập: dump, khôi phục vào vstrain_restore, 
 Cả hai bản của cặp vẫn nằm trên server: hỏng đĩa hay mất server là mất cả database lẫn bản sao lưu. VStrain **không tự gửi** bản sao lưu đi đâu, nên không giữ khoá của dịch vụ nào. Người vận hành chép chúng ra ngoài, mỗi ngày hoặc ít nhất mỗi tuần:
 
 ```bash
-# Trên một máy khác (máy sao lưu), kéo về thư mục bản sao lưu của server:
-rsync -a --delete <user>@<server>:/srv/vstrain/backups/ /duong/dan/sao-luu/vstrain/
+# Trên một máy khác (máy sao lưu), kéo về thư mục bản sao lưu của server. Bản sao lưu chỉ root đọc được (chúng chứa
+# băm mật khẩu và email), nên rsync ở phía server chạy bằng sudo:
+rsync -a --delete --rsync-path="sudo rsync" <user>@<server>:/srv/vstrain/backups/ /duong/dan/sao-luu/vstrain/
 # Kiểm cặp mới nhất đọc được:
 ls /duong/dan/sao-luu/vstrain/db | tail -n 1
 tar -tzf "$(ls -d /duong/dan/sao-luu/vstrain/builds/* | tail -n 1)" > /dev/null && echo "bản nén đọc được"
 ```
 
-Có thể dùng `rclone` tới một kho lưu trữ, hay một ổ ngoài thay cho `rsync`. Điều cần giữ là luôn chép **cả cặp cùng ngày**: một bản dump đi với bản nén cùng nhãn ngày, hay cùng nhãn ngày giờ.
+Ở máy sao lưu, giữ thư mục đó chỉ chủ đọc được (`chmod 700`). Có thể dùng `rclone` tới một kho lưu trữ, hay một ổ ngoài thay cho `rsync`. Điều cần giữ là luôn chép **cả cặp cùng ngày**: một bản dump đi với bản nén cùng nhãn ngày, hay cùng nhãn ngày giờ.
 
 ### Diễn tập khôi phục ở máy khác
 
@@ -120,26 +131,37 @@ Mỗi tháng một lần. Đây là cách duy nhất biết chắc bản sao lư
 
 ## 6. Nâng cấp
 
-```bash
-$B/backup.sh once                                   # cặp mang giờ: điểm để quay lại
-docker image tag vstrain-api:prod vstrain-api:truoc-nang-cap
-docker image tag vstrain-worker:prod vstrain-worker:truoc-nang-cap
-git rev-parse HEAD > deploy/.ban-truoc              # commit đang chạy
-git pull
-(cd frontend && npm ci && npm run build)
-$P up -d --build                                    # init chạy migration trước khi API khởi động lại
-$P ps && curl -s http://127.0.0.1/api/health
-```
-
-Kiểm hàng đợi trước khi nâng cấp. Nâng cấp khởi động lại worker, nên cắt ngang job đang dựng cây; job đó bị đánh hỏng sau 90 giây, và lịch không thử lại trước hạn kế tiếp. Xem ở trang Quản trị, hay bằng:
+Trước hết kiểm hàng đợi. Nâng cấp dừng worker, nên cắt ngang job đang dựng cây; job đó bị đánh hỏng sau 90 giây, và lịch không thử lại trước hạn kế tiếp. Chờ job xong, hay chấp nhận dựng lại sau. Xem ở trang Quản trị, hay bằng:
 
 ```bash
 $P exec -T db psql -U vstrain -d vstrain -c "SELECT id, kind, status FROM job WHERE status IN ('queued','running')"
 ```
 
+Rồi nâng cấp:
+
+```bash
+$P stop api worker ingest                           # không còn gì ghi vào database; trang vẫn mở, API trả 502
+$B/backup.sh once                                   # cặp mang giờ: điểm để quay lại, có mọi thứ đã ghi
+docker image tag vstrain-api:prod vstrain-api:truoc-nang-cap
+docker image tag vstrain-worker:prod vstrain-worker:truoc-nang-cap
+git rev-parse HEAD > deploy/.ban-truoc              # bản mã đang chạy
+git pull
+(cd frontend && npm ci && npm run build)
+$P up -d --build                                    # init chạy migration xong thì api, worker, ingest mới khởi động
+$P ps && curl -s http://127.0.0.1/api/health
+```
+
+Dừng ba service trước khi sao lưu vì hai lẽ. Một là bản sao lưu có mọi mẫu đã nộp: mẫu nộp giữa lần sao lưu và migration sẽ không có trong cặp `once`. Hai là API cũ không chạy trên schema mới trong lúc `init` chạy migration.
+
 ## 7. Quay lại bản trước
 
 Migration không có đường lùi tự động. Quay lại gồm ba bước: lấy mã cũ, lấy image cũ, lấy database của cặp sao lưu `once` làm ngay trước khi nâng cấp.
+
+**Mọi thứ ghi vào database sau điểm sao lưu đó sẽ mất:** mẫu nộp trên bản mới, tài khoản tạo hay sửa, mật khẩu đổi, mẫu ẩn hay công bố, job và nhật ký. Trước khi quay lại, xem có gì phải báo người dùng nộp lại (giờ của nhãn `once` là UTC):
+
+```bash
+$P exec -T db psql -U vstrain -d vstrain -c "SELECT id, created_at FROM submission WHERE created_at > '<YYYY-MM-DD HH:MM:SS>+00'"
+```
 
 ```bash
 git checkout "$(cat deploy/.ban-truoc)"
@@ -162,7 +184,23 @@ Bản dựng: giải nén `builds-<nhãn>.tar.gz` của cùng cặp ra một th�
 $P exec -T db psql -U vstrain -d postgres -c "DROP DATABASE vstrain_old"
 ```
 
-## 8. Soát lỗ hổng của thư viện
+## 8. Đổi mật khẩu database
+
+`VS_DB_PASSWORD` chỉ đặt mật khẩu khi database được tạo lần đầu (volume `pgdata` rỗng). Sửa `.env` sau đó thì database vẫn giữ mật khẩu cũ, còn các service dùng mật khẩu mới và không kết nối được. Đổi theo thứ tự:
+
+```bash
+# 1. Đổi trong database đang chạy (ALTER ROLE). psql trong container `db` vào qua socket, không cần mật khẩu cũ;
+#    mật khẩu mới gõ hai lần ở dấu nhắc, không nằm trong lịch sử lệnh. Chỉ dùng chữ và số, như mục 2.
+$P exec db psql -U vstrain -d vstrain -c '\password vstrain'
+# 2. Ghi mật khẩu mới vào VS_DB_PASSWORD của deploy/.env.
+# 3. Tạo lại các service để chúng nhận mật khẩu mới, rồi kiểm:
+$P up -d
+$P ps && curl -s http://127.0.0.1/api/health
+```
+
+`\password` gửi lệnh `ALTER ROLE vstrain PASSWORD '…'` với mật khẩu đã băm. Giữa bước 1 và bước 3, các service đang chạy vẫn giữ kết nối cũ; kết nối mới (sau khi một service khởi động lại) thì hỏng cho tới bước 3. Làm ba bước liền nhau.
+
+## 9. Soát lỗ hổng của thư viện
 
 | Ngày | Lệnh | Kết quả |
 |---|---|---|
@@ -178,9 +216,10 @@ docker run --rm -v "$PWD/backend:/src:ro" python:3.12-slim   python -c "import s
 (cd frontend && npm audit)
 ```
 
-## 9. Hạn chế
+## 10. Hạn chế
 
 - **Bản sao lưu nằm trên cùng máy**, cho tới khi người vận hành chép nó ra ngoài (mục 5).
+- **Image nền ghim digest** (Phase 69): build lại ra đúng bản đã đo, nhưng không tự nhận bản vá bảo mật của `python`, `postgres`, `nginx`, `nextstrain/base`. Đổi bản là một lần nâng cấp: sửa tag và digest trong hai Dockerfile và `docker-compose.prod.yml`, build, chạy lại các bộ test.
 - **Công cụ của workflow chạy cùng UID với worker.**
   - Worker tự đánh dấu không đọc được: tiến trình cùng UID không đọc được môi trường hay bộ nhớ của nó, nên không lấy được mật khẩu database.
   - Công cụ cũng không nhận biến môi trường nào của worker.
