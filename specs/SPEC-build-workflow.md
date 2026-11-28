@@ -19,7 +19,7 @@ Giữ thuật toán xoay vòng hiện có: mẫu trong nước trước (theo đ
 | mầm bệnh, `status = 'accepted'`, có ngày | như nhau | như nhau |
 | serotype (bỏ qua khi dataset là `all`) | `meta.serotype_genbank` | lineage của kết quả gióng lúc nộp (`sample_alignment.lineage`, `status = 'aligned'`) |
 | số A, C, G, T của cả chuỗi ≥ `min_length` | cột mới `sample_sequence.acgt_count` | như nhau |
-| độ phủ gen ≥ 0,9 (chỉ dataset không phải genome, ví dụ gen E) | `meta.<gen>_coverage` (cột của ingest Nextstrain) khi có | không có cột này: chỉ xét A/C/G/T; workflow tự loại nếu không cắt được gen |
+| ~~độ phủ gen ≥ 0,9 (chỉ dataset không phải genome)~~ bỏ ở Phase 70: cây gen E nhận như upstream | | |
 | có nước và vùng (workflow loại `country=?`, `region=?`) | `country`, `meta.region` | `country`; vùng được điền "Asia" |
 | không phải mẫu nuôi cấy phòng thí nghiệm | `meta.is_lab_host` khác `'true'` | như nhau |
 | không nằm trong danh sách loại | accession không có trong `exclude.txt` của workflow (đường dẫn trong `pathogen.toml`) và `app/pathogens/<id>/exclude_vn.txt` | như nhau (mẫu nộp không có accession) |
@@ -132,3 +132,71 @@ Bản ghi: `do-dac/results/bang-chung/review-p24-pha1.txt`, `review-p24-pha2.txt
 - Hash đổi theo metadata: một lần nạp lại GenBank sửa vùng hay serotype của mẫu đã chọn sẽ làm lịch dựng lại cây đó (một lần mỗi chu kỳ 24 giờ).
 - Lên mã P24 làm hash của mọi dataset đổi, nên lịch dựng lại cả mười cây (khoảng 90 phút). Máy khởi động lại giữa lúc dựng thì job đó hỏng ("Worker stopped reporting"), không publish gì; chạy lại bằng tay hoặc chờ chu kỳ sau.
 - Test e2e huỷ dựng cây giờ chờ bước `workflow`; sau khi huỷ, các rule đã xong vẫn hiện thành bước con.
+
+## Phase 70: chọn mẫu theo quyết định khoa học (2026-11-28)
+
+Sửa các phát hiện khoa học của review lần hai (`#6`, `#15`, `#16`, E8, F5–F7), theo lựa chọn của người dùng: sởi ép
+các chủng mà upstream luôn giữ; cây gen E bỏ ngưỡng độ phủ 0,9 khi chọn mẫu (cửa nộp giữ 0,9); kho bối cảnh
+SARS-CoV-2 25.000. Sau khi gộp, R3 dựng lại cả 12 cây.
+
+### Thiết kế
+
+- **Sởi (#6).** `[workflow] include` của `pathogen.toml` trỏ tới danh sách luôn giữ của upstream
+  (`defaults/include_strains_N450.txt`, khoá theo mã Pathoplexus). Registry đọc nó thành `Pathogen.included_accessions`.
+  Bước chọn mẫu thêm mọi mẫu có accession trong danh sách, ngoài trần, như `augur subsample --include` giữ chúng bất kể
+  bộ lọc: chỉ cần đúng mầm bệnh, đã công bố, có chuỗi, không nằm trong danh sách loại. Không xét nước, vùng hay độ
+  dài (27/34 chủng không có nước), nhưng phải có ngày: file đầu vào và cây theo thời gian cần nó (cả 34 chủng đều
+  có). Vai trò `home` khi nước là nước nhà, còn lại `context`. Adapter sởi trả danh sách đó
+  làm `upstream_include`, nên `include.txt` có mã nội bộ của các chủng này, và overlay thêm
+  `custom_subsample.<đích>.samples.all.include = data/include.txt`. Khác upstream: không chia `early`/`late` và không
+  lọc `min_date: 1950` (webapp đã chọn mẫu; chưa có mẫu sởi nào trước 1950 trong database).
+- **Gen E (#15).** Bỏ điều kiện `<gen>_coverage >= min_gene_coverage` ở bước chọn mẫu: cây gen E nhận như upstream,
+  workflow tự loại chuỗi không cắt được gen (`align_and_extract_E`, `--min-length 1000`). `min_gene_coverage` chỉ còn là
+  ngưỡng của cửa nộp (`kinds.py`, quyết định riêng của VStrain), nên vào `_TREE_IRRELEVANT`.
+- **SARS-CoV-2 (#16).** `context_pool` và `context_candidates` lên 25.000 (P62a đã đo proximity với kho 25.000: qua).
+- **E8.** Lần nạp gửi `If-None-Match`/`If-Modified-Since` lấy từ `SOURCE.json` của lần nạp **thành công** gần nhất có
+  cùng cấu hình nguồn (`config`, hash của `[source]`). Cả hai file trả 304 thì job dừng sớm với `unchanged: true`, không
+  tạo thư mục ngày, không nạp. Một file đổi thì tải lại cả hai. Lần nạp xong ghi `imported_at` vào `SOURCE.json`; lần tải
+  mà nạp hỏng không bao giờ làm mốc. Đổi cấu hình nguồn (ví dụ `context_pool`) thì tải lại không điều kiện.
+- **F5.** Docstring của `inputs_hash` không hứa "cùng hash thì ra cùng cây": workflow có bước ngẫu nhiên, hash chỉ
+  quyết định có dựng lại hay không.
+- **F7.** Chỉ báo tin cậy của tip tạm (`confidence.py`) đổi độ phân kỳ ra số thay thế bằng cách nhân với độ dài
+  reference: đúng khi `div` tính theo từng vị trí. Adapter khai `divergence_per_site` (dengue, sởi: có; ncov:
+  `divergence_unit: mutations`, không). `submission_pathogen()` từ chối mầm bệnh nhận mẫu nộp mà cây có `div` tuyệt đối.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| S1 | Đủ 34 chủng của `include_strains_N450.txt` trong danh sách chọn và trong `include.txt` của cây sởi, cả khi phần trong nước và bối cảnh đã đầy trần, cả chủng không có nước hay vùng; chủng bị loại, chưa công bố hay không có chuỗi thì không | pytest `test_build_selection.py`, `test_build_inputs.py`, `test_pathogen_registry.py`; R3 đếm trong cây |
+| S2 | Overlay sởi có `include: data/include.txt` ở `custom_subsample` | pytest `test_build_workflow.py` |
+| S3 | Cây gen E chọn cả bản ghi có độ phủ dưới 0,9; cửa nộp vẫn đòi 0,9; đổi `min_gene_coverage` không đổi hash cây | pytest `test_build_selection.py`, `test_sequence_kinds.py`, `test_pathogen_registry.py` |
+| S4 | `context_pool` = `context_candidates` = 25.000 | pytest `test_pathogen_registry.py` |
+| S5 | Nạp gửi request có điều kiện; hai file 304 thì không nạp, không tạo thư mục; một file đổi thì nạp đủ; mốc chỉ từ lần nạp thành công cùng cấu hình | pytest `test_genbank_source.py` |
+| S6 | Mầm bệnh nhận mẫu nộp phải có cây `div` theo vị trí; cờ của adapter khớp cấu hình vendor | pytest `test_submission*.py`, `test_build_workflow.py` |
+| S7 | Hash đầu vào: cả 12 cây đổi (dengue vì S3, sởi vì S1, SARS-CoV-2 vì S4 và cấu hình) | `hash_dau_vao.py` trước và sau |
+| S8 | R3: 12 job dựng cây thành công; đo 1b gen E, số mẫu E thêm, 34 chủng trong cây sởi, trung vị đột biến tới bối cảnh SARS-CoV-2 | `do-dac/results/R3-dung-lai/` |
+
+### Kết quả (mã, 2026-11-28)
+
+- S1, S2: sởi với dữ liệu phát triển chọn 2.028 mẫu, đủ 34/34 chủng (27 chủng không có nước, vai trò `context`); 28
+  mẫu nằm ngoài trần 2.000.
+- S3: đo trên dữ liệu phát triển trước khi sửa, cả năm cây gen E đều chạm trần 2.000; bỏ ngưỡng thì đổi chỗ trong
+  cây: `dengue-all-e` 137 mẫu (32 có độ phủ dưới 0,5), DENV1 65, DENV2 108, DENV3 124, DENV4 106.
+- S5: thêm hai ca sau lượt mutation đầu (C04, C08 sống): chỉ file sau đổi thì file đầu tải lại trọn; file đầu đã đổi
+  thì file sau hỏi không điều kiện.
+- S7: cả 12 hash đổi (`hash_dau_vao.py` trên cùng dữ liệu, trước và sau mã).
+- pytest api 1.811 test, không hỏng; worker 1.811 passed; `ruff` sạch; vitest 857; `npm run e2e` 165/1, `npm run e2e:web` 174/1.
+- Mutation 24/24 (`mutants_p70.py`): 22/24 ở lượt đầu, C04 và C08 bị bắt sau khi thêm test.
+- Không reviewer (không đụng quyền, xoá dữ liệu hay migration).
+- S8 ghi ở mục R3 dưới đây, sau khi dựng lại.
+
+### Điều cần biết
+
+- Chủng ép vào cây phải có ngày (`date_min`): không có thì `augur_date` của file đầu vào hỏng.
+- Danh sách luôn giữ khoá theo accession của Pathoplexus; đổi nguồn sởi thì kiểm lại `included_accessions` khớp
+  accession trong database.
+- `include.txt` được `augur subsample` tìm theo thư mục config rồi thư mục chạy, nên overlay ghi đường dẫn tương đối
+  `data/include.txt`.
+- Lần nạp đầu sau khi đổi `[source]` (R3: kho 25.000) tải lại không điều kiện; từ lần sau, nguồn chưa đổi thì job chỉ
+  có bước `download` và kết quả `unchanged: true`.

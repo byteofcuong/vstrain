@@ -23,6 +23,10 @@ def confidence(pathogen: str, serotype: str, gene: str, placement: SamplePlaceme
 
     "Vị trí không chắc" khi cành gắn từ ngưỡng của cây đó (`uncertain_branch_substitutions`), hay khi QC không tốt.
     Ngưỡng chọn bằng phép đo 1b phân tầng (`specs/SPEC-tin-cay-tip-tam.md`).
+
+    Giả định: `div` của cây tính theo từng vị trí (mặc định của `augur refine`), nên nhân với độ dài reference ra số
+    thay thế. Cây có `div` là số đột biến (ncov, `divergence_unit: mutations`) sẽ cho số sai gấp độ dài reference; mầm
+    bệnh như vậy không được nhận mẫu nộp (`submission_pathogen`, `WorkflowAdapter.divergence_per_site`; Phase 70, F7).
     """
     reference = get_lineage(pathogen, serotype).reference(gene)
     branch = round(max(0.0, placement.div - placement.attach_div) * reference.reference_length)

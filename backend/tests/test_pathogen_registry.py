@@ -241,6 +241,14 @@ def test_the_measles_config_builds_the_n450_tree_with_the_vendored_workflow():
     # Không nhận mẫu nộp; không lọc theo độ phủ gen; danh sách loại của workflow khoá theo mã Pathoplexus.
     assert (measles.lineages, measles.min_gene_coverage) == ({}, None)
     assert "PP_003NB5Z" in measles.excluded_accessions
+    # Phase 70 (#6): danh sách luôn giữ của upstream (`include_strains_N450.txt`), đọc như danh sách loại.
+    listed = measles.workflow.path / "defaults" / "include_strains_N450.txt"
+    lines = [line.split("#", 1)[0].strip() for line in listed.read_text(encoding="utf-8").splitlines()]
+    assert measles.included_accessions == frozenset(line for line in lines if line)
+    assert len(measles.included_accessions) == 34
+    assert not measles.included_accessions & measles.excluded_accessions
+    assert measles.workflow.include == "defaults/include_strains_N450.txt"
+    assert get_pathogen("dengue").included_accessions == frozenset()
     assert measles.excluded_names == frozenset()
     (dataset,) = measles.datasets
     assert (dataset.slug, dataset.serotype, dataset.gene, dataset.min_length) == ("measles-n450", "global", "N450", 400)
@@ -262,10 +270,10 @@ def test_the_sars_cov_2_config_prefilters_the_open_data_and_builds_one_vietnam_t
     assert "MN908947" not in covid.excluded_accessions
     assert covid.source.prefilter.home_country == "Vietnam"
     # Kho ứng viên bối cảnh lấy đều theo (nước, tháng) từ chính tập mở (Phase 63), không từ tập `open/asia`.
-    assert (covid.source.prefilter.context_pool, covid.source.prefilter.min_length) == (10000, 27000)
+    assert (covid.source.prefilter.context_pool, covid.source.prefilter.min_length) == (25000, 27000)
     assert covid.source.prefilter.include_strains == ("Wuhan-Hu-1/2019",)
-    # Webapp đưa cả kho cho workflow, workflow chọn bối cảnh theo proximity.
-    assert covid.context_candidates == 10000
+    # Webapp đưa cả kho cho workflow, workflow chọn bối cảnh theo proximity. Kho 25.000 từ Phase 70 (#16).
+    assert covid.context_candidates == 25000
     assert get_pathogen("dengue").context_candidates is None
     assert covid.require_full_date is True
     assert covid.always_include == ("Wuhan-Hu-1/2019",)
@@ -293,8 +301,9 @@ def test_dengue_keeps_its_defaults_for_the_new_fields():
 def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
     # Hash đầu vào của mọi dataset gồm hash của cấu hình: đổi một trường mà cây đọc là dựng lại cả mười cây (khoảng 90
     # phút). Cố ý đổi thì cập nhật hash này, và ghi lý do vào đặc tả. Trường chỉ để hiển thị hay chỉ dùng cho mẫu nộp
-    # không làm đổi hash (test ở dưới).
-    assert get_pathogen("dengue").config_sha256 == "a52fd8354c9f162e6e95299455f4cba205914fa1687570dc03a52621a34ccfd4"
+    # không làm đổi hash (test ở dưới). Đổi lần gần nhất ở Phase 70: `min_gene_coverage` ra khỏi hash (#15), trường mới
+    # `workflow.include` (#6); R3 dựng lại cả mười cây.
+    assert get_pathogen("dengue").config_sha256 == "0b17adc203f8c7903070ffea79a2afb16c3ea1e7d1ab47a46e68b3beabc6a005"
 
 
 @pytest.mark.parametrize(
@@ -317,6 +326,8 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         ('date_caveat = "shared_clock"', 'date_caveat = "short_segment"'),
         ('date_caveat = "shared_clock"\n', ""),
         (GLOBAL_URL, 'global_tree_url = "https://nextstrain.org/dengue/denv1"'),
+        # Phase 70 (#15): ngưỡng độ phủ gen chỉ còn ở cửa nộp, cây không đọc nó.
+        ("min_gene_coverage = 0.9", "min_gene_coverage = 0.8"),
     ],
     ids=[
         "name_vi",
@@ -335,6 +346,7 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "date_caveat",
         "date_caveat removed",
         "global_tree_url",
+        "min_gene_coverage",
     ],
 )
 def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_config_hash(config, old, new):
@@ -348,13 +360,12 @@ def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_conf
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("min_gene_coverage = 0.9", "min_gene_coverage = 0.8"),
         ('commit = "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"', 'commit = "0000000000000000000000000000000000000000"'),
         ("max_samples = 2000", "max_samples = 1500"),
         ("min_context_share = 0.25", "min_context_share = 0.3"),
         ('lineage_column = "serotype_genbank"', 'lineage_column = "serotype"'),
     ],
-    ids=["selection", "workflow commit", "max_samples", "min_context_share", "lineage_column"],
+    ids=["workflow commit", "max_samples", "min_context_share", "lineage_column"],
 )
 def test_fields_the_trees_read_change_the_config_hash(config, old, new):
     before = load(config).config_sha256
@@ -473,6 +484,8 @@ BROKEN = [
     ('"auspice/dengue_{serotype}_{gene}_tip-frequencies.json"', '"auspice/{serotype}.json"', "frequencies_pattern"),
     ('exclude = "defaults/exclude.txt"', 'exclude = "defaults/missing.txt"', "workflow.exclude"),
     ('exclude = "defaults/exclude.txt"', 'exclude = "../../../outside.txt"', "workflow.exclude"),
+    ("[workflow]\n", '[workflow]\ninclude = "defaults/missing.txt"\n', "workflow.include"),
+    ("[workflow]\n", '[workflow]\ninclude = "../../../outside.txt"\n', "workflow.include"),
     ('extra_exclude = "exclude_vn.txt"', 'extra_exclude = "missing.txt"', "selection.extra_exclude"),
     ("min_gene_coverage = 0.9", "min_gene_coverage = 1.5", "min_gene_coverage"),
     ('key = "denv1"', 'key = "denv5"', "denv5"),

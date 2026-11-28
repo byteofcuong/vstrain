@@ -5,6 +5,7 @@ import re
 import pytest
 from sqlalchemy import select
 
+from app.build.inputs import _include as _include_of
 from app.build.inputs import root_sample, start_build, write_inputs
 from app.build.metadata import METADATA_COLUMNS, augur_date
 from app.jobs import queue
@@ -303,6 +304,25 @@ def test_include_lists_the_chosen_submitted_samples_and_the_upstream_include_lis
     lines = (phylogenetic / "data" / "include.txt").read_text(encoding="utf-8").splitlines()
     assert lines == sorted([forced.internal_id, *(sample.internal_id for sample in submitted)])
     assert (phylogenetic / "data" / "exclude.txt").read_text(encoding="utf-8") == ""
+
+
+def test_measles_include_lists_the_strains_its_workflow_always_keeps(session):
+    # Phase 70 (#6): danh sách luôn giữ của upstream sởi khoá theo mã Pathoplexus; đọc từ bản chép thật.
+    dataset = make_dataset(
+        session, slug="measles-n450", pathogen="measles", lineage=None, serotype="global", gene="N450", min_length=400
+    )
+    listed = sorted(get_pathogen("measles").included_accessions)
+    kept = [
+        add_genome(session, "", 2019, serotype=None, acgt=450, pathogen="measles", accession=accession)
+        for accession in listed[:2]
+    ]
+    add_genome(session, "Japan", 2019, serotype=None, acgt=450, pathogen="measles", accession="PP_100001")
+    build = new_build(session, dataset)
+    folder = get_pathogen("measles").workflow.path / "data"
+
+    lines = _include_of(session, build.id, dataset, folder)
+
+    assert lines == sorted(sample.internal_id for sample in kept)
 
 
 def test_every_metadata_column_is_read_by_the_vendored_workflow():

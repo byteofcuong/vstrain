@@ -19,7 +19,8 @@ from app.pathogens.registry import Prefilter, Source
 Runner = Callable[[str, list[str | Path]], object]
 
 # Số tên giữ cho mỗi ô (nước, tháng) trong lúc đọc. Tập mở có hơn 9 triệu dòng: giữ hết tên thì riêng phần này đã vài
-# GB. Vòng tròn chỉ lấy tới độ sâu `kho / số ô` (P62a: 10.000 mẫu trên khoảng 14.000 ô), nên 64 là thừa.
+# GB. Vòng tròn chỉ lấy tới độ sâu khoảng `kho / số ô` (P63 đo 2.531 ô; kho 25.000 từ Phase 70: khoảng 10), nên 64
+# là thừa.
 BUCKET_CAP = 64
 # Cột cố định của tập mở ncov mà kho cần, ngoài các cột có tên trong `source.columns`.
 REGION, LENGTH = "region", "length"

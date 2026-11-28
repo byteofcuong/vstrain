@@ -17,8 +17,9 @@ Sau phase này:
   bằng chính script của upstream.
 - "Mẫu của tôi" cho biết mẫu là loại gì và sẽ vào những cây nào.
 
-Khoa học không đổi: không sửa `vendor/`, không đổi ngưỡng, cách lọc hay cách cắt gen của workflow; mọi ngưỡng đọc từ
-cấu hình đã có.
+Khoa học không đổi: không sửa `vendor/`, không đổi ngưỡng, cách lọc hay cách cắt gen của workflow. Ngưỡng độ phủ
+gen E 0,9 (`min_gene_coverage`) là của riêng VStrain, không có ở upstream (review lần hai, #15): nó chỉ là cửa nộp mẫu.
+Từ Phase 70 bước chọn mẫu của cây gen E không dùng nó (`specs/SPEC-build-workflow.md`, mục Phase 70).
 
 ## Thiết kế
 
@@ -28,7 +29,7 @@ cấu hình đã có.
 |---|---|---|
 | Độ dài tối thiểu khi nộp (cả `len` và số A, C, G, T) | `min_length` nhỏ nhất trong các dataset của mầm bệnh | 1.000 |
 | Ngưỡng genome (số A, C, G, T của chuỗi nộp) | `min_length` nhỏ nhất của các dataset `gene = "genome"` | 5.000 |
-| Ngưỡng một gen | `[selection] min_gene_coverage` | 0,9 |
+| Ngưỡng một gen (riêng VStrain, chỉ ở cửa nộp) | `[selection] min_gene_coverage` | 0,9 |
 
 - `min_length` của dataset đã theo `filter.min_length` của workflow (P23); test ở bộ worker so hai bên.
 - Bỏ `min_valid_nt` khỏi `pathogen.toml` và `Lineage`: nó là ngưỡng riêng của hệ thống này, không có ở upstream.
@@ -104,7 +105,7 @@ cấu hình đã có.
 | E6 | Ngưỡng theo upstream: `min_length` của dataset bằng `filter.min_length` của `config_dengue.yaml`; tham số gắn gen E bằng rule `align_and_extract_E`; `min_valid_nt` không còn | `test_pathogen_registry.py` (worker) |
 | E7 | Gắn tạm: genome lên cây genome và gen E cùng serotype; chuỗi E chỉ lên cây gen E; không lên cây `all`; reference và annotation đúng theo gen; chuỗi gốc lệch độ dài thì lỗi | `test_ingest.py`, `test_placement_*.py` |
 | E8 | `place_pending` chạy cho cây gen E và chỉ lấy mẫu hợp | `test_ingest.py` |
-| E9 | Chọn mẫu: mẫu nộp thiếu khoá độ phủ không vào cây gen E; có độ phủ ≥ 0,9 thì vào; bản ghi GenBank như cũ | `test_build_selection.py` |
+| E9 | Chọn mẫu: mẫu nộp thiếu khoá độ phủ không vào cây gen E; có độ phủ ≥ 0,9 thì vào; bản ghi GenBank như cũ (**thay ở Phase 70**: bước chọn mẫu không lọc độ phủ) | `test_build_selection.py` |
 | E10 | Job `gene_coverage` tính bù và gắn tạm; chạy lại không làm gì; `init-db` chỉ xếp khi cần | `test_ingest.py`, `test_db.py` hay test của CLI |
 | E11 | API trả `kind`, `targets`; giao diện không còn chuỗi "10.000"/"10,000", có câu cho `NOT_GENOME_OR_E` | `test_submissions_api.py`, `i18n.test.ts`, `form.test.ts` |
 | E12 | e2e: nộp một chuỗi gen E thật của fixture, mẫu được nhận là gen E và có tip tạm trên `dengue-denv1-e`, "Mẫu của tôi" nói loại và cây | `e2e/submission.spec.ts` |

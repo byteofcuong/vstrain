@@ -33,6 +33,9 @@ output_pattern = "auspice/measles_{gene}_{serotype}.json"
 frequencies_pattern = "auspice/measles_{gene}_{serotype}_tip-frequencies.json"
 # Danh sách loại của workflow, khoá theo mã Pathoplexus (tính từ `path`).
 exclude = "defaults/dropped_strains.txt"
+# Danh sách luôn giữ của workflow cho cây N450 (`subsample.N450/global.*.include`), cùng khoá: các chủng này luôn vào
+# cây, ngoài trần (Phase 70, specs/SPEC-build-workflow.md).
+include = "defaults/include_strains_N450.txt"
 serotypes = ["global"]
 genes = ["N450"]
 

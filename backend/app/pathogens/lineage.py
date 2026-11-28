@@ -36,7 +36,8 @@ class Lineage:
     """Reference, annotation và ngưỡng để gióng và gắn tạm một mẫu nộp; đọc từ `pathogen.toml`.
 
     Cây do workflow của Nextstrain dựng (ADR-011), với tham số của workflow; lineage chỉ phục vụ mẫu nộp. Ngưỡng nhận
-    mẫu lấy từ `min_length` của dataset và `min_gene_coverage`, như workflow (Phase 54), không ở đây.
+    mẫu lấy từ `min_length` của dataset (như workflow) và `min_gene_coverage` (riêng của VStrain cho mẫu nộp; Phase 54,
+    Phase 70), không ở đây.
     """
 
     pathogen: str

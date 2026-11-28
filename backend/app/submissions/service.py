@@ -17,6 +17,7 @@ from sqlalchemy import Select, delete, false, func, null, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit import record
+from app.build.workflow import adapter_for
 from app.config import settings
 from app.geo.normalize import place_key, strip_diacritics
 from app.geo.resolve import PlaceResolver
@@ -146,11 +147,16 @@ def today_in_vietnam() -> dt.date:
 def submission_pathogen() -> Pathogen:
     """Mầm bệnh nhận mẫu nộp: mầm bệnh khai báo `lineages` (reference để gióng mẫu nộp) trong `pathogen.toml`.
 
-    Hiện chỉ dengue. Hai mầm bệnh cùng nhận thì form phải hỏi mầm bệnh; chưa có, nên đó là lỗi cấu hình.
+    Hiện chỉ dengue. Hai mầm bệnh cùng nhận thì form phải hỏi mầm bệnh; chưa có, nên đó là lỗi cấu hình. Cây của nó
+    phải tính `div` theo từng vị trí: chỉ báo tin cậy của tip tạm dựa vào đó (`confidence.py`; Phase 70, F7).
     """
     taking = [pathogen for pathogen in PATHOGENS.values() if pathogen.lineages]
     if len(taking) != 1:
         raise RuntimeError(f"Submissions need exactly one pathogen with lineages; {len(taking)} pathogens have them")
+    if not adapter_for(taking[0]).divergence_per_site:
+        raise RuntimeError(
+            f"Submissions to {taking[0].id} are not supported: its trees do not count divergence per site"
+        )
     return taking[0]
 
 

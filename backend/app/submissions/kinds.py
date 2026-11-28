@@ -1,8 +1,9 @@
-"""Loại của một chuỗi nộp (genome hay một gen) và các cây nó hợp, theo đúng ngưỡng của workflow (Phase 54).
+"""Loại của một chuỗi nộp (genome hay một gen) và các cây nó hợp (Phase 54).
 
-Mọi ngưỡng lấy từ cấu hình đã có, không ngưỡng riêng: `min_length` của dataset (theo `filter.min_length` của workflow:
-dengue genome 5.000, gen E 1.000) và `[selection] min_gene_coverage` (0,9). Số A, C, G, T tính trên chuỗi nộp, như
-`augur filter --min-length` và như điều kiện chọn mẫu (`app/build/selection.py`, `_eligible`).
+Ngưỡng độ dài theo workflow: `min_length` của dataset (theo `filter.min_length` của workflow: dengue genome 5.000, gen
+E 1.000). Số A, C, G, T tính trên chuỗi nộp, như `augur filter --min-length` và như điều kiện chọn mẫu
+(`app/build/selection.py`, `_eligible`). Ngưỡng độ phủ gen `[selection] min_gene_coverage` (0,9) là của riêng VStrain,
+chỉ cho mẫu nộp: workflow không có ngưỡng này, và từ Phase 70 bước chọn mẫu của cây gen E cũng không dùng nó.
 """
 
 import re

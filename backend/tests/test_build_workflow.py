@@ -52,8 +52,9 @@ def test_the_measles_overlay_builds_one_target_from_every_sample_the_webapp_chos
         "inputs": [{"name": "webapp", "metadata": "data/metadata.tsv", "sequences": "data/sequences.fasta"}],
         # Tên mẫu là mã nội bộ, ở cột `strain`.
         "strain_id_field": "strain",
-        # Workflow ưu tiên `custom_subsample` hơn `subsample`: lấy trọn, chỉ giữ ngưỡng độ dài của nó.
-        "custom_subsample": {"N450/global": {"samples": {"all": {"min_length": 400}}}},
+        # Workflow ưu tiên `custom_subsample` hơn `subsample`: lấy trọn, chỉ giữ ngưỡng độ dài của nó. `include`
+        # giữ các chủng mà upstream luôn giữ, bất kể ngưỡng đó (Phase 70, #6).
+        "custom_subsample": {"N450/global": {"samples": {"all": {"min_length": 400, "include": "data/include.txt"}}}},
     }
     assert targets(measles) == ("auspice/measles_N450_global.json", "auspice/measles_N450_global_tip-frequencies.json")
 
@@ -259,3 +260,22 @@ def test_a_workflow_kind_without_an_adapter_is_refused_instead_of_being_built_as
     ):
         with pytest.raises(workflow.UnknownWorkflow, match="mpox"):
             call()
+
+
+def test_each_adapter_says_how_its_vendored_workflow_counts_divergence():
+    # F7 (Phase 70): cờ của adapter phải khớp cấu hình của workflow đã chép. dengue không truyền `--divergence-units`
+    # (mặc định của Augur là theo vị trí), sởi ghi rõ theo vị trí, ncov ghi số đột biến.
+    import yaml
+
+    from app.build.workflow import ADAPTERS
+
+    dengue = get_pathogen("dengue").workflow.path
+    rules = "".join(path.read_text(encoding="utf-8") for path in sorted((dengue / "rules").glob("*.smk")))
+    assert "divergence-unit" not in rules and "divergence_unit" not in rules
+    measles = (get_pathogen("measles").workflow.path / "defaults" / "config.yaml").read_text(encoding="utf-8")
+    assert "--divergence-units mutations-per-site" in measles and "--divergence-units mutations\n" not in measles
+    ncov = yaml.safe_load((get_pathogen("sars-cov-2").workflow.path / "defaults" / "parameters.yaml").read_text())
+    assert ncov["refine"]["divergence_unit"] == "mutations"
+
+    flags = {kind: adapter.divergence_per_site for kind, adapter in ADAPTERS.items()}
+    assert flags == {"dengue": True, "measles": True, "ncov": False}

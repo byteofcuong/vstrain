@@ -179,22 +179,20 @@ def test_a_tree_of_all_serotypes_takes_every_serotype_and_samples_without_one(se
     assert set(picked(session, dataset)) == {sample.id for sample in chosen} | {submitted.id}
 
 
-def test_a_gene_tree_needs_enough_letters_and_good_coverage_of_the_gene(session):
+def test_a_gene_tree_needs_enough_letters_but_takes_any_coverage_of_the_gene(session):
+    # Phase 70 (#15): cây gen E nhận như upstream; workflow tự loại chuỗi không cắt được gen (`align_and_extract_E`).
+    # Ngưỡng 0,9 chỉ còn ở cửa nộp (`kinds.py`).
     good = add_genome(session, "Thailand", 2019, acgt=1_500, meta={"E_coverage": "0.95"})
-    edge = add_genome(session, "Thailand", 2019, acgt=1_000, meta={"E_coverage": "0.9"})
+    low = add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": "0.6"})
+    lower = add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": "0.3"})
+    blank = add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": ""})
     add_genome(session, "Thailand", 2019, acgt=999, meta={"E_coverage": "1.0"})
-    add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": "0.89"})
-    add_genome(session, "Thailand", 2019, acgt=10_000, meta={"E_coverage": ""})
-    # Mẫu nộp: độ phủ do job kiểm tra ghi (Phase 54), cùng ngưỡng với bản ghi GenBank. Thiếu khoá là chưa tính,
-    # nên chưa đủ điều kiện (trước Phase 54 mẫu nộp thiếu độ phủ được nhận chỉ theo số chữ).
-    submitted = add_submitted(session, acgt=10_500, meta={"E_coverage": "1.0"})
-    e_only = add_submitted(session, acgt=1_485, meta={"E_coverage": "0.9"})
-    add_submitted(session, acgt=10_500)
-    add_submitted(session, acgt=10_500, meta={"E_coverage": "0.89"})
+    submitted = add_submitted(session, acgt=10_500, meta={"E_coverage": "0.89"})
+    uncounted = add_submitted(session, acgt=10_500)
     add_submitted(session, acgt=999, meta={"E_coverage": "1.0"})
     dataset = make_dataset(session, slug="dengue-denv1-e", gene="E", lineage=None, min_length=1000)
 
-    assert set(picked(session, dataset)) == {good.id, edge.id, submitted.id, e_only.id}
+    assert set(picked(session, dataset)) == {good.id, low.id, lower.id, blank.id, submitted.id, uncounted.id}
 
 
 def test_a_sequence_of_only_the_e_gene_never_joins_a_genome_tree(session):
@@ -370,6 +368,69 @@ def test_a_measles_tree_takes_samples_of_any_lineage_without_gene_coverage_colum
     add_genome(session, "Vietnam", 2019)  # dengue: mầm bệnh khác
 
     assert picked(session, measles) == {home.id: "home", abroad.id: "context"}
+
+
+MEASLES_INCLUDED = sorted(PATHOGENS["measles"].included_accessions)
+
+
+def test_measles_always_takes_the_strains_its_workflow_always_keeps_even_beyond_the_cap(session, monkeypatch):
+    # Phase 70 (#6): như `augur subsample --include`, chủng trong `include_strains_N450.txt` vào cây bất kể trần và
+    # các bộ lọc của bước chọn (27/34 chủng thật không có nước). Vẫn phải công bố, có chuỗi, không bị loại.
+    measles = make_dataset(
+        session,
+        slug="measles-n450",
+        pathogen="measles",
+        lineage=None,
+        serotype="global",
+        gene="N450",
+        min_length=400,
+        max_samples=2,
+        min_context_share=0.5,
+    )
+
+    def measles_genome(country, accession, acgt=450, **fields):
+        return add_genome(
+            session, country, 2019, serotype=None, acgt=acgt, pathogen="measles", accession=accession, **fields
+        )
+
+    for country, accession in (("Vietnam", "PP_100001"), ("Vietnam", "PP_100002"), ("Japan", "PP_100003")):
+        measles_genome(country, accession)
+    measles_genome("Japan", "PP_100004")
+    a, b, c, d, e, f, g = MEASLES_INCLUDED[:7]
+    no_country = measles_genome("", a, meta={"region": ""})
+    measles_genome("Japan", g, date_min=None, date_max=None)  # cây theo thời gian cần ít nhất năm lấy mẫu
+    short = measles_genome("Japan", b, acgt=100)
+    home = measles_genome("Vietnam", c, acgt=100)  # quá ngắn cho vòng xoay: chỉ vào được nhờ danh sách
+    measles_genome("Japan", d, status="hidden")
+    measles_genome("Japan", e, published_at=None)
+    no_sequence = add_sample(session, country="Japan", pathogen="measles", accession=f, meta={"region": "Asia"})
+    excluded = dataclasses.replace(
+        PATHOGENS["measles"], excluded_accessions=PATHOGENS["measles"].excluded_accessions | {a}
+    )
+
+    chosen = picked(session, measles)
+
+    # Trần 2 (một trong nước, một bối cảnh) đã đầy; ba chủng luôn giữ nằm ngoài trần.
+    assert Counter(chosen.values()) == {"home": 2, "context": 3} and no_sequence.id not in chosen
+    assert {key: chosen[key] for key in (no_country.id, short.id, home.id)} == {
+        no_country.id: "context",
+        short.id: "context",
+        home.id: "home",
+    }
+    assert len(chosen) == 5
+    monkeypatch.setitem(PATHOGENS, "measles", excluded)
+    assert no_country.id not in picked(session, measles)
+
+
+def test_a_strain_kept_by_the_workflow_that_is_also_chosen_normally_is_taken_once(session):
+    measles = make_dataset(
+        session, slug="measles-n450", pathogen="measles", lineage=None, serotype="global", gene="N450", min_length=400
+    )
+    listed = add_genome(
+        session, "Japan", 2019, serotype=None, acgt=450, pathogen="measles", accession=MEASLES_INCLUDED[0]
+    )
+
+    assert [choice.sample_id for choice in select_samples(session, measles)] == [listed.id]
 
 
 def ncov_genome(session, country, day, name, **fields):

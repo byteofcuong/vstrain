@@ -130,6 +130,9 @@ class _Workflow(_Strict):
     exclude: str
     # Danh sách loại của workflow khoá theo tên mẫu (ncov), không chỉ theo accession.
     exclude_names: bool = False
+    # Danh sách mẫu luôn giữ của workflow, khoá theo accession (tính từ `path`): bước chọn mẫu thêm mọi mẫu có trong
+    # đó, ngoài trần, như `augur subsample --include` (Phase 70, sởi).
+    include: str | None = None
     lineage_column: Name | None = None  # cột lineage của nguồn (serotype của dengue); không có thì không lọc
     serotypes: list[Name] = Field(min_length=1)
     genes: list[Name] = Field(min_length=1)
@@ -322,6 +325,7 @@ class Workflow:
     genes: tuple[str, ...]
     kind: str = "dengue"
     root: Path | None = None  # thư mục đã chép, có `SHA256SUMS`
+    include: str | None = None  # danh sách luôn giữ của workflow, tính từ `path`
 
 
 @dataclass(frozen=True)
@@ -355,7 +359,8 @@ class Pathogen:
     datasets: tuple[DatasetSpec, ...]
     # Accession không bao giờ được chọn vào cây: danh sách của workflow cộng danh sách của hệ thống này.
     excluded_accessions: frozenset[str]
-    min_gene_coverage: float | None  # độ phủ gen tối thiểu (`<gen>_coverage`) cho cây một gen
+    # Độ phủ gen tối thiểu (`<gen>_coverage`) của một mẫu nộp chỉ có một gen (`kinds.py`). Cây không đọc nó (Phase 70).
+    min_gene_coverage: float | None
     # Của cấu hình đã parse, trừ trường chỉ để hiển thị hay chỉ cho mẫu nộp (`_TREE_IRRELEVANT`): đổi một trường
     # mà cây đọc là đổi đầu vào của mọi cây.
     config_sha256: str
@@ -365,6 +370,8 @@ class Pathogen:
     always_include: tuple[str, ...] = ()
     global_tree_url: str | None = None  # cây toàn cầu của Nextstrain
     context_candidates: int | None = None  # workflow chọn bối cảnh trong tới chừng này ứng viên (ncov)
+    # Accession luôn vào cây, ngoài trần (danh sách luôn giữ của workflow, `workflow.include`).
+    included_accessions: frozenset[str] = frozenset()
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -389,7 +396,8 @@ def _file(base: Path, relative: str, field: str) -> Path:
 
 
 def _accessions(path: Path) -> set[str]:
-    """Accession trong một danh sách loại: mỗi dòng "<accession> [# chú thích]"; dòng trống và chú thích bị bỏ."""
+    """Accession trong một danh sách loại hay luôn giữ: mỗi dòng "<accession> [# chú thích]"; dòng trống và chú thích
+    bị bỏ."""
     accessions = set()
     for line in path.read_text(encoding="utf-8").splitlines():
         accession = line.split("#", 1)[0].strip()
@@ -399,7 +407,7 @@ def _accessions(path: Path) -> set[str]:
 
 
 # Trường của `pathogen.toml` không đổi cây nào: tên và tiêu đề để hiển thị, tham số gióng và ngưỡng của mẫu nộp
-# (Phase 52). Đường dẫn theo khoá; `[]` là mọi phần tử của một danh sách.
+# (Phase 52; độ phủ gen từ Phase 70). Đường dẫn theo khoá; `[]` là mọi phần tử của một danh sách.
 _TREE_IRRELEVANT = (
     ("name_vi",),
     ("name_en",),
@@ -413,6 +421,7 @@ _TREE_IRRELEVANT = (
     # Ứng viên bối cảnh của workflow tự chọn (Phase 63): ảnh hưởng của nó lên cây đã nằm trong `inputs_hash` (mẫu được
     # chọn), và trường mới không được làm đổi hash của mầm bệnh không khai nó.
     ("selection", "context_candidates"),
+    ("selection", "min_gene_coverage"),
     ("lineages", "[]", "title"),
     ("lineages", "[]", "max_divergence"),
     ("alignment",),
@@ -500,6 +509,11 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         for item in raw.lineages
     }
     workflow_excluded = _accessions(_file(workflow_dir, raw.workflow.exclude, "workflow.exclude"))
+    included = (
+        _accessions(_file(workflow_dir, raw.workflow.include, "workflow.include"))
+        if raw.workflow.include is not None
+        else set()
+    )
     # Danh sách của workflow khoá theo đúng thứ workflow so (`augur filter --exclude` so với tên mẫu của nó): theo tên
     # thì chỉ so với tên, không với accession (exclude.txt của ncov có accession của chính gốc cây, `MN908947`).
     excluded = set() if raw.workflow.exclude_names else set(workflow_excluded)
@@ -537,6 +551,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             genes=tuple(raw.workflow.genes),
             kind=raw.workflow.kind,
             root=root,
+            include=raw.workflow.include,
         ),
         lineages=lineages,
         datasets=tuple(
@@ -551,6 +566,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         always_include=tuple(raw.selection.always_include),
         context_candidates=raw.selection.context_candidates,
         global_tree_url=raw.global_tree_url,
+        included_accessions=frozenset(included),
     )
 
 

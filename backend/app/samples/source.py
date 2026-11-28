@@ -6,6 +6,9 @@ trong nguồn. Lịch build có sẵn thấy hash đầu vào đổi và tự d�
 
 Thứ tự là để không bao giờ ẩn hay ghi đè dựa trên một file hỏng: mọi phép kiểm (cột, ngưỡng rút) xong trước lần
 ghi đầu tiên, và việc ẩn chỉ làm sau khi nạp xong.
+
+Lần tải gửi request có điều kiện theo bản của lần nạp thành công gần nhất (Phase 70, E8): nguồn không đổi thì job dừng
+sau bước tải, không tải lại vài GB.
 """
 
 import csv
@@ -52,6 +55,7 @@ KEEP_SOURCES = 7
 # Hơn chừng này phần bản ghi biến mất thì nhiều khả năng file bị cụt hơn là bị rút thật: không ẩn gì, job hỏng.
 WITHDRAW_LIMIT = Fraction(1, 20)  # phân số, không phải số thực: biên 5% so đúng
 WITHDRAWN = "withdrawn_at"  # khoá trong `sample.meta`: lúc bản ghi được thấy là đã rút khỏi nguồn
+IMPORTED = "imported_at"  # khoá trong `SOURCE.json`: bản này đã nạp xong (mốc của request có điều kiện)
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _FILE_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 # Thư mục dở của một lần tải bị dừng giữa chừng (worker bị dừng hẳn): không bao giờ là một bản tốt.
@@ -78,20 +82,29 @@ def download(
     max_bytes: int = MAX_DOWNLOAD_BYTES,
     timeout: float = DOWNLOAD_TIMEOUT,
     deadline: float = DOWNLOAD_DEADLINE,
-) -> dict[str, Any]:
+    etag: str | None = None,
+    last_modified: str | None = None,
+) -> dict[str, Any] | None:
     """Tải `url` vào `destination` qua một file `.part`; trả về kích thước, SHA-256 và các header nhận diện bản.
 
     `timeout` là hạn của từng thao tác mạng, `deadline` là hạn của cả lần tải (giây). Lỗi thì ném `SourceProblem`,
-    xoá `.part`, và để nguyên `destination` cũ nếu có.
+    xoá `.part`, và để nguyên `destination` cũ nếu có. Có `etag` hay `last_modified` (của bản đã nạp) thì gửi request
+    có điều kiện; máy chủ trả 304 (bản đó vẫn là bản mới nhất) thì trả `None` và không ghi gì.
     """
     if urlsplit(url).scheme not in ("http", "https"):
         raise SourceProblem(f"Only web addresses can be downloaded, not {url[:100]!r}")
+    conditions = {
+        header: value
+        for header, value in (("If-None-Match", etag), ("If-Modified-Since", last_modified))
+        if value is not None
+    }
+    request = urllib.request.Request(url, headers=conditions)  # noqa: S310 - scheme đã kiểm ở trên
     partial = destination.with_name(destination.name + ".part")
     digest = hashlib.sha256()
     size = 0
     started = time.monotonic()
     try:
-        with _OPENER.open(url, timeout=timeout) as response, partial.open("wb") as output:
+        with _OPENER.open(request, timeout=timeout) as response, partial.open("wb") as output:
             declared = response.headers.get("Content-Length")
             # `read1` trả ngay phần đã tới, để hạn tổng được xét sau mỗi lần nhận, không đợi đủ một khối.
             while chunk := response.read1(_CHUNK):
@@ -106,6 +119,11 @@ def download(
                 raise SourceProblem(f"{url} ended after {size} of {declared} bytes")
             headers = response.headers
         partial.replace(destination)
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == 304 and conditions:
+            return None
+        raise SourceProblem(f"Downloading {url} failed: {error}") from error
     except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
         raise SourceProblem(f"Downloading {url} failed: {error}") from error
     finally:
@@ -270,23 +288,76 @@ def _clear_leftovers(folder: Path) -> None:
             shutil.rmtree(path)
 
 
-def _fetch(source: Source, folder: Path, day: str) -> tuple[dict[str, Path], dict[str, Any]]:
+def source_config(source: Source) -> str:
+    """Hash của `[source]`: bản nạp với cấu hình khác (ví dụ `context_pool`) không làm mốc cho request có điều kiện."""
+    return hashlib.sha256(json.dumps(asdict(source), sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _last_import(folder: Path, config: str) -> dict[str, Any] | None:
+    """`SOURCE.json` của lần nạp thành công gần nhất, nếu cùng cấu hình nguồn; không thì `None`.
+
+    Chỉ xét lần nạp thành công mới nhất: một lần cũ hơn với cấu hình đó không nói gì về những gì database đang có.
+    """
+    if not folder.is_dir():
+        return None
+    days = sorted(
+        (path for path in folder.iterdir() if _DAY.match(path.name) and path.is_dir() and not path.is_symlink()),
+        reverse=True,
+    )
+    for day in days:
+        try:
+            record = json.loads((day / "SOURCE.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get(IMPORTED):
+            return record if record.get("config") == config else None
+    return None
+
+
+def _mark_imported(folder: Path) -> None:
+    """Ghi vào `SOURCE.json` của bản vừa nạp xong: từ nay nó là mốc của request có điều kiện."""
+    path = folder / "SOURCE.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record[IMPORTED] = dt.datetime.now(dt.UTC).isoformat()
+    path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+
+
+def _fetch(source: Source, folder: Path, day: str) -> tuple[dict[str, Path] | None, dict[str, Any]]:
     """Tải hai file vào `<ngày>.part/`, ghi `SOURCE.json`, rồi mới đổi tên thành `<ngày>/`.
 
     Bản cùng ngày đã có được dời sang `<ngày>.old/` và chỉ bị xoá sau khi bản mới vào chỗ; hỏng giữa chừng thì nó
     được trả lại.
+
+    Request có điều kiện theo bản của lần nạp thành công gần nhất (`_last_import`): cả hai file chưa đổi thì không ghi
+    gì và trả `(None, <bản đó>)`. Một file đổi thì cả hai được tải trọn (file chưa đổi tải lại không điều kiện), vì
+    bản đã nạp có thể không còn trên đĩa.
     """
     folder.mkdir(parents=True, exist_ok=True)
     _clear_leftovers(folder)
+    config = source_config(source)
+    mark = _last_import(folder, config)
     partial, old, final = folder / f"{day}.part", folder / f"{day}.old", folder / day
     partial.mkdir()
     try:
         urls = {"metadata": source.metadata_url, "sequences": source.sequences_url}
         names = {kind: _file_name(url) for kind, url in urls.items()}
         limit = source.max_download_mb << 20
-        record: dict[str, Any] = {
-            kind: download(url, partial / names[kind], max_bytes=limit) for kind, url in urls.items()
-        }
+        record: dict[str, Any] = {}
+        for kind, url in urls.items():
+            # Một file đã đổi thì file sau tải không điều kiện: đằng nào cũng cần cả hai.
+            previous = mark.get(kind) if mark is not None and all(item is None for item in record.values()) else None
+            validators = (
+                {"etag": previous.get("etag"), "last_modified": previous.get("last_modified")}
+                if isinstance(previous, dict)
+                else {}
+            )
+            record[kind] = download(url, partial / names[kind], max_bytes=limit, **validators)
+        if mark is not None and all(item is None for item in record.values()):
+            return None, mark
+        for kind, url in urls.items():
+            if record[kind] is None:
+                record[kind] = download(url, partial / names[kind], max_bytes=limit)
+        record["config"] = config
         record["downloaded_at"] = dt.datetime.now(dt.UTC).isoformat()
         (partial / "SOURCE.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
         if final.is_dir() and not final.is_symlink():
@@ -318,8 +389,25 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
     folder = Path(settings.data_dir) / "sources" / pathogen.id
 
     with context.step("download") as step:
-        files, record = _fetch(pathogen.source, folder, started.date().isoformat())
-        step.metrics.update({f"{kind}_bytes": record[kind]["bytes"] for kind in files})
+        fetched, record = _fetch(pathogen.source, folder, started.date().isoformat())
+        if fetched is None:
+            step.metrics["unchanged"] = 1
+        else:
+            step.metrics.update({f"{kind}_bytes": record[kind]["bytes"] for kind in fetched})
+    if fetched is None:
+        # Nguồn chưa đổi từ lần nạp thành công gần nhất: database đã có đúng bản này (E8).
+        keep_latest(folder, KEEP_SOURCES)
+        return {
+            "unchanged": True,
+            "created": 0,
+            "updated": 0,
+            "changed": 0,
+            "withdrawn": 0,
+            "restored": 0,
+            "metadata_sha256": record["metadata"]["sha256"],
+            "sequences_sha256": record["sequences"]["sha256"],
+        }
+    files = fetched
 
     source = pathogen.source
     unpacked = {"metadata": context.work_dir / "metadata.tsv", "sequences": context.work_dir / "sequences.fasta"}
@@ -379,6 +467,7 @@ def ingest_genbank(context: JobContext) -> dict[str, Any]:
             queue_republish(session, list(withdrawn.values()), superseded=True)
             session.commit()
             step.metrics["withdrawn"] = len(withdrawn)
+        _mark_imported(files["metadata"].parent)
     finally:
         # Bản giải nén nặng hàng trăm MB; file nén gốc còn trong `data/sources/`.
         _remove(unpacked.values())

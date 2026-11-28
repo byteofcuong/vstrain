@@ -46,6 +46,10 @@ class WorkflowAdapter:
     Thêm một mầm bệnh có workflow mới là thêm một adapter vào `ADAPTERS`; không có nhánh theo kiểu workflow ở chỗ khác.
     """
 
+    # `div` của cây tính theo từng vị trí (mặc định của `augur refine`), không phải số đột biến. Chỉ báo tin cậy của tip
+    # tạm (`app/submissions/confidence.py`) dựa vào điều này (Phase 70, F7).
+    divergence_per_site = True
+
     def input_names(self, dataset: DatasetDef) -> tuple[str, str]:
         """Tên file metadata và file chuỗi mà overlay trỏ tới, trong thư mục `data/` của workflow."""
         return METADATA, SEQUENCES
@@ -120,9 +124,18 @@ class _Measles(WorkflowAdapter):
             "builds": [target],
             "inputs": _local_inputs(),
             "strain_id_field": "strain",
-            # Workflow ưu tiên `custom_subsample` hơn `subsample` (`rules/config.smk`): webapp đã chọn mẫu.
-            "custom_subsample": {target: {"samples": {"all": {"min_length": dataset.min_length}}}},
+            # Workflow ưu tiên `custom_subsample` hơn `subsample` (`rules/config.smk`): webapp đã chọn mẫu. `include`
+            # giữ các chủng mà upstream luôn giữ (`upstream_include`), bất kể ngưỡng độ dài (Phase 70, #6). Augur tìm
+            # đường dẫn tương đối ở thư mục chạy trước.
+            "custom_subsample": {
+                target: {"samples": {"all": {"min_length": dataset.min_length, "include": "data/include.txt"}}}
+            },
         }
+
+    def upstream_include(self, dataset: DatasetDef) -> tuple[str, str] | None:
+        # `subsample.<đích>.*.include` của `defaults/config.yaml`, khoá theo mã Pathoplexus (`workflow.include`).
+        include = get_pathogen(dataset.pathogen).workflow.include
+        return (include, "accession") if include is not None else None
 
 
 # Scheme chọn mẫu của webapp cho ncov (Phase 63, specs/SPEC-covid-proximity.md).
@@ -139,6 +152,9 @@ class _Ncov(WorkflowAdapter):
     trong nước của trần), bối cảnh là mẫu nước khác chọn theo mức giống về di truyền với tập focal
     (`priorities: proximity`), tới phần bối cảnh của trần.
     """
+
+    # `refine.divergence_unit: mutations` của `defaults/parameters.yaml`: `div` là số đột biến.
+    divergence_per_site = False
 
     def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
         home = dataset.home_country

@@ -35,6 +35,10 @@ DENGUE = get_pathogen("dengue")
 COLUMNS = [*DENGUE.source.required_columns, "authors"]
 
 
+# File trong thư mục phục vụ bật ETag theo nội dung và 304; mỗi request ghi một dòng "<đường dẫn> <If-None-Match>".
+CONDITIONAL = ".conditional"
+
+
 # --- Máy chủ HTTP cục bộ: phục vụ file trong một thư mục, hoặc một câu trả lời hỏng theo đường dẫn ---
 
 
@@ -68,9 +72,21 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         body = target.read_bytes()
+        etag = '"phien-ban-1"'
+        if (self.folder / CONDITIONAL).exists():
+            # Như S3 của data.nextstrain.org: ETag theo nội dung, trả 304 khi bản của bên tải còn đúng (Phase 70, E8).
+            etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+            with (self.folder / CONDITIONAL).open("a", encoding="utf-8") as log:
+                log.write(f"{self.path} {self.headers.get('If-None-Match')}\n")
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.end_headers()
+                return
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("ETag", '"phien-ban-1"')
+        self.send_header("ETag", etag)
+        self.send_header("Last-Modified", "Wed, 25 Nov 2026 20:00:00 GMT")
         self.end_headers()
         self.wfile.write(body)
 
@@ -741,3 +757,123 @@ def test_the_withdrawal_limit_of_a_prefiltered_source_counts_every_record(sessio
 
     with pytest.raises(SourceProblem, match="3/40"):
         ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})
+
+
+# --- Request có điều kiện (Phase 70, E8) ---
+
+
+def requests_of(served: Path) -> list[str]:
+    return (served / CONDITIONAL).read_text(encoding="utf-8").splitlines()
+
+
+def test_a_download_sends_the_validators_it_is_given_and_reports_a_file_that_did_not_change(server, tmp_path):
+    base, served = server
+    (served / CONDITIONAL).write_text("", encoding="utf-8")
+    (served / "a.zst").write_bytes(b"x" * 1000)
+    first = download(f"{base}/a.zst", tmp_path / "a.zst")
+
+    again = download(f"{base}/a.zst", tmp_path / "b.zst", etag=first["etag"], last_modified=first["last_modified"])
+
+    assert again is None and not (tmp_path / "b.zst").exists() and not list(tmp_path.glob("*.part"))
+    assert requests_of(served) == ["/a.zst None", f"/a.zst {first['etag']}"]
+    (served / "a.zst").write_bytes(b"y" * 1000)
+    changed = download(f"{base}/a.zst", tmp_path / "b.zst", etag=first["etag"])
+    assert changed["sha256"] == hashlib.sha256(b"y" * 1000).hexdigest()
+
+
+def test_an_unchanged_source_is_not_downloaded_or_imported_again(session, feed, tmp_path):
+    (feed / CONDITIONAL).write_text("", encoding="utf-8")
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-1")
+    folder = Path(settings.data_dir) / "sources" / "dengue"
+    before = {path.name: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+    result = ingest_now(session, tmp_path / "job-2")
+
+    assert result["unchanged"] is True and result["created"] == 0
+    assert result["metadata_sha256"] == hashlib.sha256((feed / "metadata_all.tsv.zst").read_bytes()).hexdigest()
+    assert {path.name: path.read_bytes() for path in folder.rglob("*") if path.is_file()} == before
+    # Chỉ có bước tải; không giải nén, không nạp, không rút.
+    last_job = session.scalar(select(func.max(JobStep.job_id)))
+    names = [
+        step.name for step in session.scalars(select(JobStep).filter_by(job_id=last_job).order_by(JobStep.position))
+    ]
+    assert names == ["download"]
+    assert len(requests_of(feed)) == 4 and all(not line.endswith(" None") for line in requests_of(feed)[2:])
+
+
+def test_when_one_file_changed_both_are_downloaded_whole_and_imported(session, feed, tmp_path):
+    (feed / CONDITIONAL).write_text("", encoding="utf-8")
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-1")
+    sequences = (feed / "sequences_all.fasta.zst").read_bytes()
+    (feed / "metadata_all.tsv.zst").write_text(metadata_text(ACCESSIONS, [*COLUMNS, "new"]), encoding="utf-8")
+    assert (feed / "sequences_all.fasta.zst").read_bytes() == sequences
+
+    result = ingest_now(session, tmp_path / "job-2")
+
+    assert "unchanged" not in result and result["unknown_columns"] == ["new"]
+    day = Path(settings.data_dir) / "sources" / "dengue" / dt.datetime.now(dt.UTC).date().isoformat()
+    assert (day / "sequences_all.fasta.zst").read_bytes() == sequences
+    # File đầu đã đổi thì file sau hỏi không điều kiện, một lần.
+    second = requests_of(feed)[2:]
+    assert len(second) == 2 and not second[0].endswith(" None")
+    assert second[1] == "/sequences_all.fasta.zst None"
+
+
+def test_when_only_the_second_file_changed_the_first_is_downloaded_again_whole(session, feed, tmp_path):
+    (feed / CONDITIONAL).write_text("", encoding="utf-8")
+    publish(feed, ACCESSIONS)
+    ingest_now(session, tmp_path / "job-1")
+    metadata = (feed / "metadata_all.tsv.zst").read_bytes()
+    fasta = "".join(f">{accession}\n{'ACGT' * 3000}A\n" for accession in ACCESSIONS)
+    (feed / "sequences_all.fasta.zst").write_text(fasta, encoding="utf-8")
+
+    result = ingest_now(session, tmp_path / "job-2")
+
+    assert "unchanged" not in result and result["updated"] == len(ACCESSIONS)
+    day = Path(settings.data_dir) / "sources" / "dengue" / dt.datetime.now(dt.UTC).date().isoformat()
+    assert (day / "metadata_all.tsv.zst").read_bytes() == metadata
+    # metadata: 304, sequences: 200, rồi metadata tải lại không điều kiện.
+    second = requests_of(feed)[2:]
+    assert len(second) == 3 and second[2] == "/metadata_all.tsv.zst None"
+
+
+def test_a_download_whose_import_failed_is_never_the_mark_for_the_next_one(session, feed, tmp_path, monkeypatch):
+    (feed / CONDITIONAL).write_text("", encoding="utf-8")
+    publish(feed, ACCESSIONS)
+
+    def breaks(*args, **options):
+        raise OSError("disk full")
+
+    real_import = source.import_genbank
+    monkeypatch.setattr(source, "import_genbank", breaks)
+    with pytest.raises(OSError):
+        ingest_now(session, tmp_path / "job-1")
+    monkeypatch.setattr(source, "import_genbank", real_import)
+
+    result = ingest_now(session, tmp_path / "job-2")
+
+    assert "unchanged" not in result and result["created"] == 20
+    assert all(line.endswith(" None") for line in requests_of(feed))
+
+
+def test_a_changed_source_config_downloads_without_conditions(session, covid_feed, tmp_path, server, monkeypatch):
+    # R3: kho bối cảnh 10.000 lên 25.000 phải nạp lại dù tập mở chưa đổi.
+    _, served = server
+    (served / CONDITIONAL).write_text("", encoding="utf-8")
+    covid_feed["rows"] = covid_rows(range(3), range(2))
+    ingest_now(session, tmp_path / "w1", {"pathogen": "sars-cov-2"})
+    assert ingest_now(session, tmp_path / "w2", {"pathogen": "sars-cov-2"})["unchanged"] is True
+    covid = registry.PATHOGENS["sars-cov-2"]
+    bigger = dataclasses.replace(covid.source.prefilter, context_pool=covid.source.prefilter.context_pool + 1)
+    monkeypatch.setitem(
+        registry.PATHOGENS,
+        "sars-cov-2",
+        dataclasses.replace(covid, source=dataclasses.replace(covid.source, prefilter=bigger)),
+    )
+
+    result = ingest_now(session, tmp_path / "w3", {"pathogen": "sars-cov-2"})
+
+    assert "unchanged" not in result
+    assert all(line.endswith(" None") for line in requests_of(served)[-2:])

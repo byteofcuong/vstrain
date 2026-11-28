@@ -99,9 +99,20 @@ Không mời reviewer. Phase chỉ đổi mẫu bối cảnh công khai nào đ�
 
 ## Điều cần biết
 
-- Mỗi lần nạp (hằng tuần), kho ứng viên được chọn lại từ bản nguồn mới. Mẫu rời kho vẫn ở database (cách rút chỉ hỏi bản nguồn đầy đủ, như Phase 53), nên số ứng viên tăng dần qua các tuần. Bước chọn mẫu cắt ở `context_candidates` (10.000), chia đều theo (nước, năm).
+- Mỗi lần nạp (hằng tuần), kho ứng viên được chọn lại từ bản nguồn mới. Mẫu rời kho vẫn ở database (cách rút chỉ hỏi bản nguồn đầy đủ, như Phase 53), nên số ứng viên tăng dần qua các tuần. Bước chọn mẫu cắt ở `context_candidates` (10.000; 25.000 từ Phase 70), chia đều theo (nước, năm).
 - Hash đầu vào của cây SARS-CoV-2 đổi khi kho đổi, tức gần như mỗi tuần. Lịch dựng lại 168 giờ, khớp nhịp nạp.
 - `--subsample-seed 0` đi qua `sampling_scheme` của scheme ncov. Nếu ncov đổi cách đọc trường đó, overlay phải đổi theo (test `test_build_workflow.py`).
 - Snakemake 9 hạ mức RAM khai của rule xuống bằng `--resources mem_mb` thay vì từ chối chạy. Đã thử bằng một Snakefile tạm.
 - `seed_datasets` không sửa dataset đã có: tiêu đề "bối cảnh thế giới" được sửa tay trên database phát triển. Database mới nhận tiêu đề đúng từ cấu hình.
 - Sao lưu trước R2: `webapp/backups/db/vietstrain-truoc-p63-20261121.dump`.
+
+## Phase 70 (2026-11-28)
+
+- **Kho 25.000 (#16).** `context_pool` và `context_candidates` lên 25.000, theo lựa chọn của người dùng. P62a đã đo rule
+  proximity với kho 25.000 trên máy này: qua (≤ 51 s, ≤ 2,48 GB RAM). Chú thích "khoảng 14.000 ô" ở `prefilter.py` sai:
+  P63 đếm được 2.531 ô (nước, tháng), nên vòng tròn lấy tới độ sâu khoảng 10, vẫn dưới `BUCKET_CAP` 64.
+- **Bối cảnh cố định 750 (F6).** Phần bối cảnh của cây là `max_samples × min_context_share` = 3.000 × 0,25 = 750 mẫu,
+  cố định, bất kể số mẫu Việt Nam. Kho lớn hơn chỉ cho proximity nhiều ứng viên hơn để chọn 750 mẫu đó, không làm cây
+  lớn hơn. Giữ nguyên: đổi tỉ lệ là đổi cách đọc cây (tỉ lệ mẫu Việt Nam ở byline, Phase 35).
+- Nạp lại với kho mới: cấu hình nguồn đổi nên lần nạp đầu sau Phase 70 tải không điều kiện (E8,
+  `specs/SPEC-build-workflow.md`, mục Phase 70). R3 đo lại trung vị số đột biến tới bối cảnh.

@@ -2609,3 +2609,15 @@ def test_a_hidden_sample_has_no_way_to_the_tree(session, client, lab, data_dir):
     for sample in (placed_one, member):
         body = client.get(f"/api/submissions/{sample.internal_id}").json()
         assert (body["stage"], body["placements"], body["inDatasets"]) == ("hidden", [], [])
+
+
+def test_submissions_are_refused_for_a_pathogen_whose_tree_counts_divergence_in_whole_mutations(monkeypatch):
+    # F7 (Phase 70): chỉ báo tin cậy của tip tạm nhân `div` với độ dài reference, nên chỉ đúng với `div` theo từng vị
+    # trí. ncov ghi `div` là số đột biến (`divergence_unit: mutations`): mở nộp mẫu cho nó phải bị chặn.
+    import dataclasses
+
+    dengue = PATHOGENS["dengue"]
+    covid = dataclasses.replace(PATHOGENS["sars-cov-2"], lineages=dengue.lineages)
+    monkeypatch.setattr(service, "PATHOGENS", {"sars-cov-2": covid})
+    with pytest.raises(RuntimeError, match="per site"):
+        service.submission_pathogen()
