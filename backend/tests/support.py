@@ -234,3 +234,32 @@ def make_build(
         (stored.parent / "versions.json").write_text(json.dumps(TOOL_VERSIONS), encoding="utf-8")
         (stored.parent / "workflow.json").write_text(json.dumps({"commit": BUILT_WITH_COMMIT}), encoding="utf-8")
     return build
+
+
+def with_root_gap(tree: dict, position: int, gene: str | None = None) -> dict:
+    """Sửa `tree` (cây thật) thành cây mà `augur ancestral` suy ra gốc có `-` ở `position` (tính từ 1), như R3 gặp.
+
+    Gốc mang `-`; mọi nhánh con của gốc có đột biến `-<position><base cũ>` (hay đổi đột biến sẵn có ở vị trí đó thành
+    từ `-`), nên chuỗi của mọi node khác vẫn như cũ. `gene`: tên gen amino acid mà cả cây là gen đó (cây gen E), để
+    codon ở gốc cũng thành `X` và nhánh con có đột biến từ `X`, như `augur translate` dịch gốc có `-`.
+    """
+    root = tree["root_sequence"]["nuc"]
+    base = root[position - 1]
+    assert base in "ACGT", base
+    tree["root_sequence"]["nuc"] = root[: position - 1] + "-" + root[position:]
+    codon = (position - 1) // 3
+    amino = tree["root_sequence"][gene][codon] if gene else None
+    if gene:
+        protein = tree["root_sequence"][gene]
+        tree["root_sequence"][gene] = protein[:codon] + "X" + protein[codon + 1 :]
+    for child in tree["tree"]["children"]:
+        mutations = child.setdefault("branch_attrs", {}).setdefault("mutations", {})
+        for key, at, old, new in [("nuc", position, base, "-")] + ([(gene, codon + 1, amino, "X")] if gene else []):
+            listed = mutations.get(key, [])
+            same = [text for text in listed if int(text[1:-1]) == at]
+            if same:
+                listed = [new + text[1:] if text in same else text for text in listed]
+            else:
+                listed = [*listed, f"{new}{at}{old}"]
+            mutations[key] = listed
+    return tree

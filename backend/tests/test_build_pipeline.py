@@ -29,9 +29,9 @@ from app.models import (
 )
 from app.pathogens import get_pathogen, registry
 from app.samples.importer import import_genbank
-from app.submissions.placement import tree_reference
+from app.submissions.placement import nextclade_tree, tree_reference
 from tests.publish_check import check_publication
-from tests.support import add_pathogen, add_sample, make_build
+from tests.support import add_pathogen, add_sample, make_build, with_root_gap
 from tests.test_build_selection import add_genome, add_sequence, add_submitted, ncov_genome
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -544,6 +544,30 @@ def test_a_small_dataset_is_built_by_the_vendored_workflow(session, tmp_path, mo
         (placed,) = list(csv.DictReader(handle, delimiter="\t"))
     assert (placed["seqName"], placed["errors"]) == (outside.internal_id, "")
     assert placed["clade"].startswith("DENV1/")
+
+    # R3, G4: gốc có `-` (như cây DENV2, DENV4 thật): Nextclade bỏ dấu `-` của reference, toạ độ dồn lệch và đột biến
+    # `-<vị trí><base>` trên nhánh mâu thuẫn. Cây và reference đưa cho Nextclade vẫn cho cùng kết quả gắn.
+    gapped = with_root_gap(json.loads((folder / "auspice.json").read_text()), 2_000)
+    gapped_path = work / "gapped.json"
+    gapped_path.write_text(json.dumps(gapped), encoding="utf-8")
+    placing.run_tool(
+        "place-gap",
+        [
+            "nextclade",
+            "run",
+            f"--input-ref={tree_reference(gapped, DENV1, work)}",
+            f"--input-tree={nextclade_tree(gapped, gapped_path, DENV1, work)}",
+            *DENV1.nextclade_alignment_args,
+            "--output-tsv=placed-gap.tsv",
+            "outside.fasta",
+        ],
+        timeout=300,
+    )
+    with (work / "placed-gap.tsv").open(newline="") as handle:
+        (again,) = list(csv.DictReader(handle, delimiter="\t"))
+    private = "privateNucMutations."
+    same = ("seqName", "errors", "clade", f"{private}totalPrivateSubstitutions", f"{private}unlabeledSubstitutions")
+    assert {name: again[name] for name in same} == {name: placed[name] for name in same}
 
 
 @pytest.mark.tools

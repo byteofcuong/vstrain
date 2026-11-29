@@ -37,7 +37,7 @@ from app.submissions import service
 from app.submissions.align import raw_sequences
 from app.submissions.ingest import GENE_COVERAGE_JOB, ingest_sample, queue_gene_coverage
 from app.submissions.placement import node_names, place_on_build, place_pending
-from tests.support import add_sample
+from tests.support import add_sample, with_root_gap
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TODAY = dt.date(2026, 10, 13)
@@ -495,6 +495,19 @@ def test_a_sequence_of_only_the_e_gene_becomes_a_provisional_tip_of_the_e_tree_o
     row = session.scalars(select(SamplePlacement).filter_by(sample_id=e_only.id)).one()
     assert {name: getattr(row, name) for name in where} == with_qc
     assert row.qc_status is None
+    assert queue.finish(session, context.job, {})
+
+    # R3, G4: workflow có thể suy ra gốc có `-`, mà Nextclade bỏ dấu `-` của reference (cây gen E: annotation vượt biên,
+    # Nextclade sập). Trên cây có gốc như vậy mẫu vẫn gắn được, đúng chỗ như trên cây không có `-`. Phần tính bù dưới
+    # đây cũng chạy trên cây này.
+    tree_path.write_text(json.dumps(with_root_gap(json.loads(tree_path.read_text()), 700, "E")), encoding="utf-8")
+    queue.enqueue(session, "measure_place", {}, priority=100)
+    context = claimed(session, tmp_path / "root-gap")
+    sequence = raw_sequences(session, [e_only.id])[0]
+    assert place_on_build(context, lineage, e_tree, build, sequence, name="root-gap") is not None
+    session.expire_all()
+    row = session.scalars(select(SamplePlacement).filter_by(sample_id=e_only.id)).one()
+    assert {name: getattr(row, name) for name in where} == with_qc
     assert queue.finish(session, context.job, {})
 
     # Job tính bù (mẫu nộp trước Phase 54 không có độ phủ): bỏ độ phủ và chỗ gắn, rồi chạy job.

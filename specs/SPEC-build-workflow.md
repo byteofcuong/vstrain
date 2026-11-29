@@ -200,3 +200,91 @@ SARS-CoV-2 25.000. Sau khi gộp, R3 dựng lại cả 12 cây.
   `data/include.txt`.
 - Lần nạp đầu sau khi đổi `[source]` (R3: kho 25.000) tải lại không điều kiện; từ lần sau, nguồn chưa đổi thì job chỉ
   có bước `download` và kết quả `unchanged: true`.
+
+## R3: dựng lại 12 cây sau Phase 70 (2026-11-29)
+
+R3 dựng lại cả 12 cây bằng mã P70 trên dữ liệu phát triển (một lần nạp SARS-CoV-2 với kho 25.000 trước), rồi đo S8.
+Khi đo 1b gen E, phát hiện tip tạm không gắn được lên cây có chuỗi gốc chứa dấu `-`; sửa trong R3.
+
+### Sửa: chuỗi gốc có khoảng trống
+
+`augur ancestral` suy ra gốc cây từ alignment, nên gốc có thể có `-` ở vị trí mà phần lớn chuỗi bên dưới thiếu. Từ
+P24, gắn tạm đưa chính chuỗi gốc cho Nextclade làm `--input-ref`. Nextclade bỏ mọi dấu `-` khi đọc reference:
+
+- cây gen E (1.485 nt) còn 1.483 nt, annotation `1..1485` vượt biên, Nextclade sập (`range end index 1485 out of range`);
+- cây genome không sập, nhưng đột biến trên nhánh `-594A` không khớp base của reference đã bị dồn toạ độ, Nextclade
+  dừng với "origin state of the mutation is inconsistent".
+
+Cây hiện hành lúc phát hiện: root có `-` ở `dengue-denv2` (21 vị trí), `dengue-denv4` (20), `dengue-all` (1),
+`dengue-denv4-e` (2); root DENV2/DENV4 có `-` từ build đầu tiên (2026-10-23). Database phát triển không có tip tạm nào nên
+chưa có job gắn nào hỏng vì nó, nhưng mọi mẫu nộp DENV2, DENV4 (genome) và DENV4 gen E sẽ hỏng.
+
+Sửa (`placement.py`): khi gốc có `-`, gắn tạm đưa Nextclade một bản sao cây ở thư mục làm việc của lần gắn:
+
+- chuỗi gốc thay mỗi `-` bằng base của reference của gen ở cùng vị trí (gốc đã gióng theo reference nên cùng toạ độ),
+  và `--input-ref` là chuỗi đó;
+- trên mỗi đường từ gốc xuống, đột biến nuc đầu tiên tại một vị trí như vậy (`-594A`) được viết lại từ base mới
+  (`T594A`), hay bỏ nếu đích bằng base mới; đột biến sau đó giữ nguyên;
+- bỏ đột biến amino acid và chuỗi gốc amino acid: codon có `-` ở gốc được dịch thành `X`, Nextclade dịch reference ra
+  amino acid thật và từ chối `X36K`. Gắn tạm chỉ dùng đột biến nuc (chỗ gắn, đột biến riêng, clade, QC).
+
+Gốc không có `-` thì giữ đúng như trước (cây gốc, chuỗi gốc nguyên văn). Bản publish không đổi.
+
+### Tiêu chí nghiệm thu (sửa)
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| G1 | Gốc có `-`: `--input-ref` cùng độ dài với gốc, `-` thay bằng base của reference | pytest `test_placement_read.py` |
+| G2 | Đột biến nuc đầu tiên tại vị trí `-` trên mỗi đường được viết lại hay bỏ; đột biến về sau, đột biến ở vị trí khác giữ nguyên; không còn đột biến amino acid | pytest `test_placement_read.py` |
+| G3 | Gốc không có `-`: cây đưa cho Nextclade là cây của build, không ghi file cây | pytest `test_placement_read.py` |
+| G4 | Nextclade gắn được mẫu lên cây có gốc chứa `-` (gen E và genome) | pytest `-m tools` |
+| G5 | Cây hiện hành DENV2, DENV4, DENV4-E: mẫu vốn là tip gắn lại được, ít đột biến riêng | `do-dac/scripts/r3-dung-lai/thu_viet_lai_cay.py` |
+
+### Kết quả (2026-11-29)
+
+Dữ liệu phát triển; số liệu và script ở `do-dac/results/R3-dung-lai/`, `do-dac/scripts/r3-dung-lai/`.
+
+- **Nạp.** Job `ingest_genbank` SARS-CoV-2 (kho 25.000): 14.016 mẫu mới, 13.506 cập nhật; database có 29.158 mẫu
+  SARS-CoV-2 (Việt Nam 3.304; trước 15.097).
+- **Dựng lại.** 12 job dựng cây đều thành công, tổng 106,5 phút; publish và gắn lại đều thành công.
+
+| Cây | Tip trước | Tip sau |
+|---|---|---|
+| `dengue-all` | 2.000 | 2.000 |
+| `dengue-all-e` | 1.684 | 1.637 |
+| `dengue-denv1` / `-e` | 1.733 / 1.992 | 1.703 / 1.976 |
+| `dengue-denv2` / `-e` | 1.961 / 1.983 | 1.959 / 1.971 |
+| `dengue-denv3` / `-e` | 1.981 / 1.981 | 1.980 / 1.933 |
+| `dengue-denv4` / `-e` | 1.615 / 1.991 | 1.618 / 1.954 |
+| `measles-n450` | 1.817 | 1.845 |
+| `sars-cov-2-vietnam` | 2.958 | 2.804 |
+
+- **S1 (sởi).** 34/34 chủng của `include_strains_N450.txt` là tip của cây mới (cây trước: 6/34).
+- **S3 (gen E).** Tip có độ phủ E dưới 0,9 trong cây mới: `dengue-all-e` 68, DENV1 55, DENV2 86, DENV3 72, DENV4 60
+  (cây trước: 0). Tổng tip cây gen E giảm nhẹ: workflow (`align_and_extract_E`, lọc đồng hồ) loại nhiều hơn trong số
+  mẫu mới được chọn.
+- **S4 (SARS-CoV-2).** Trung vị số đột biến từ tip bối cảnh tới tip Việt Nam gần nhất vẫn 7 (p25 4, p75 10, p90 13).
+  Phần bối cảnh 723 → 569 tip, 88 → 65 nước: `augur subsample` của scheme proximity trả 589 trên trần 750 (23.403 ứng
+  viên bị loại theo tiêu chí của nó), 35 mẫu bị QC loại sau khi gộp.
+- **1b gen E (DENV1, 20 mẫu giữ lại, seed 1).** Lần chạy đầu sập ở bước gắn tạm: cây thiếu 20 mẫu có gốc chứa `-` (mục
+  sửa ở trên). Sau khi sửa: gắn được 20/20, 0,57 s/mẫu (trung vị); trùng láng giềng với cây đầy đủ 18/20 (Việt Nam
+  15/15, bối cảnh 3/5); trần (cây đầy đủ dựng lần hai) cũng 18/20 với chỗ gắn, cây đầy đủ hai lần trùng nhau 20/20. R1:
+  20/20. Hai mẫu lệch là mẫu bối cảnh có độ phủ E 1,0 (Thái Lan chỉ có gen E, Philippines); workflow loại 42/1.956 mẫu
+  của cây thiếu (R1: 2/1.967). Chưa tìm hiểu vì sao hai mẫu đó lệch.
+- **Sửa gốc có `-`.** G1–G3: `test_placement_read.py` (5 test mới). G4: hai test `-m tools` hỏng trước khi sửa (gen E:
+  `range end index 1485 out of range`; genome: `G2039A ... origin state ... inconsistent`), qua sau khi sửa, với cùng
+  chỗ gắn và cùng số đột biến riêng như trên cây không có `-`. G5: trên cây hiện hành, Nextclade nguyên văn hỏng ở
+  DENV2, DENV4, DENV4-E; với cây viết lại, mẫu vốn là tip gắn lại với 0–2 đột biến riêng (một mẫu DENV4 12), cây không có
+  `-` (DENV1-E) cho kết quả y hệt.
+- pytest api 1.792 passed / 24 skipped, worker 1.816 passed; `ruff` sạch. Mutation 11/11 (`mutants_r3.py`). Không đổi
+  giao diện, không e2e. Không reviewer (không đụng quyền, xoá dữ liệu hay migration).
+
+### Điều cần biết (R3)
+
+- Gốc cây do `augur ancestral` suy ra có thể có `-`; cây genome DENV2, DENV4 có từ build đầu tiên. Mọi chỗ đưa chuỗi gốc
+  cho Nextclade phải qua `tree_reference` và `nextclade_tree`.
+- Database phát triển không có tip tạm nào, nên lỗi này chưa từng làm job gắn hỏng; e2e chỉ nộp mẫu DENV1 (gốc không có
+  `-`).
+- Script đo 1b của R1 import `app.build.align`, đã dời sang `app.submissions.align` ở P65: bản cho R3 là
+  `do-dac/scripts/r3-dung-lai/do_gan_tam_r3.py`.
+- Cây gen E có thể ít tip hơn trước dù chọn thêm mẫu: workflow loại mẫu độ phủ thấp ở bước cắt gen.

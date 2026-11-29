@@ -1,8 +1,9 @@
 import pytest
 
+from app.build.deep_json import load_json
 from app.pathogens import get_pathogen
 from app.pathogens.lineage import GeneReference
-from app.submissions.placement import Placement, node_names, read_placement, tree_reference
+from app.submissions.placement import Placement, nextclade_tree, node_names, read_placement, tree_reference
 
 
 def node(name: str, div: float, *children: dict) -> dict:
@@ -174,3 +175,121 @@ def test_a_root_sequence_of_another_length_than_the_reference_of_the_gene_is_ref
         tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "A" * reference.reference_length}}, reference, tmp_path
     )
     assert exact == tmp_path / "root.fasta"
+
+
+# --- R3: chuỗi gốc có `-` (Nextclade bỏ dấu `-` của reference) ---
+
+
+def reference_of(folder, text: str) -> GeneReference:
+    path = folder / "ref.fasta"
+    path.write_text(f">ref\n{text}\n", encoding="ascii")
+    return GeneReference("E", path, path, path, ())
+
+
+def mutated(name: str, nuc: list[str], *children: dict, amino: dict | None = None, div: float = 0.01) -> dict:
+    made = node(name, div, *children)
+    made["branch_attrs"] = {"mutations": {"nuc": nuc, **(amino or {})}, "labels": {"aa": name}}
+    return made
+
+
+def test_a_gap_in_the_root_is_given_to_nextclade_as_the_base_of_the_reference(tmp_path):
+    # G1: Nextclade bỏ `-` khi đọc --input-ref; reference ngắn đi thì annotation vượt biên hay toạ độ dồn lệch.
+    gapped = tree(node("ROOT", 0.0)) | {"root_sequence": {"nuc": "A-GT-CN", "E": "X"}}
+    folder = tmp_path / "work"
+    folder.mkdir()
+
+    path = tree_reference(gapped, reference_of(tmp_path, "ACGTACG"), folder)
+
+    assert path.read_text(encoding="ascii") == ">root\nACGTACN\n"
+
+
+def test_the_tree_given_to_nextclade_starts_the_first_mutation_below_a_root_gap_from_the_base_of_the_reference(
+    tmp_path,
+):
+    # G2: gốc "A-GT", reference "ACGT": vị trí 2 là `-` ở gốc, C ở reference.
+    root = mutated(
+        "ROOT",
+        [],
+        mutated(
+            "N1",
+            ["-2A", "G3T"],
+            mutated("A", ["A2G", "T3C"], div=0.02),  # sau -2A: giữ nguyên
+            node("B", 0.03),
+            # Xoá thật rồi lấp lại: `-` ở H không còn là `-` của gốc, giữ nguyên.
+            mutated("E1", ["A2-"], mutated("H", ["-2G"], div=0.05), div=0.04),
+            amino={"E": ["X1K"]},
+        ),
+        mutated("C", ["-2C"], mutated("D", ["C2T"], div=0.06), div=0.05),  # đích bằng base mới: bỏ
+        mutated("F", ["A1G"], mutated("G", ["-2T"], div=0.08), div=0.07),  # đột biến đầu tiên ở vị trí 2 nằm sâu hơn
+        mutated("K", ["T2A"], div=0.09),  # cây tự mâu thuẫn (gốc là `-`): giữ nguyên để Nextclade báo
+        div=0.0,
+    )
+    original = tree(root) | {"root_sequence": {"nuc": "A-GT", "E": "X"}}
+    tree_path = tmp_path / "auspice.json"
+    tree_path.write_text("{}", encoding="utf-8")
+    folder = tmp_path / "work"
+    folder.mkdir()
+
+    path = nextclade_tree(original, tree_path, reference_of(tmp_path, "ACGT"), folder)
+
+    assert path == folder / "tree.json"
+    written = load_json(path.read_bytes())
+    assert written["root_sequence"] == {"nuc": "ACGT"}
+    assert (written["version"], written["meta"]) == ("v2", {})
+
+    def mutations(name: str) -> dict:
+        stack = [written["tree"]]
+        while stack:
+            current = stack.pop()
+            if current["name"] == name:
+                return (current.get("branch_attrs") or {}).get("mutations")
+            stack.extend(current.get("children", []))
+        raise KeyError(name)
+
+    assert mutations("N1") == {"nuc": ["C2A", "G3T"]}  # không còn đột biến amino acid
+    assert mutations("A") == {"nuc": ["A2G", "T3C"]}
+    assert mutations("C") == {"nuc": []}
+    assert mutations("D") == {"nuc": ["C2T"]}
+    assert mutations("F") == {"nuc": ["A1G"]}
+    assert mutations("G") == {"nuc": ["C2T"]}
+    assert mutations("B") is None
+    assert mutations("E1") == {"nuc": ["A2-"]}
+    assert mutations("H") == {"nuc": ["-2G"]}
+    assert mutations("K") == {"nuc": ["T2A"]}
+    # Cấu trúc, tên, độ phân kỳ và nhãn của cây giữ nguyên.
+    assert node_names(written) == node_names(original)
+    assert [child["name"] for child in written["tree"]["children"]] == ["N1", "C", "F", "K"]
+    assert [child["name"] for child in written["tree"]["children"][0]["children"]] == ["A", "B", "E1"]
+    assert written["tree"]["children"][1]["node_attrs"] == {"div": 0.05}
+    assert written["tree"]["children"][0]["branch_attrs"]["labels"] == {"aa": "N1"}
+    # Cây của build không bị sửa.
+    assert original["root_sequence"]["nuc"] == "A-GT"
+    assert original["tree"]["children"][0]["branch_attrs"]["mutations"]["nuc"] == ["-2A", "G3T"]
+
+
+def test_a_tree_whose_root_has_no_gap_is_given_to_nextclade_as_it_is(tmp_path):
+    # G3
+    whole = tree(mutated("ROOT", [], mutated("N1", ["A1G"], amino={"E": ["M1K"]}), div=0.0))
+    whole |= {"root_sequence": {"nuc": "ACGT", "E": "M"}}
+    tree_path = tmp_path / "auspice.json"
+    folder = tmp_path / "work"
+    folder.mkdir()
+
+    assert nextclade_tree(whole, tree_path, reference_of(tmp_path, "ACGT"), folder) == tree_path
+    assert nextclade_tree(BASE, tree_path, reference_of(tmp_path, "ACGT"), folder) == tree_path
+    assert list(folder.iterdir()) == []
+
+
+def test_a_deep_tree_with_a_root_gap_is_rewritten_without_recursion(tmp_path):
+    # Cây thật sâu khoảng 500 tầng; đệ quy của Python 3.11 dừng ở 1.000 khung.
+    deepest = node("T", 0.0)
+    for level in range(3_000):
+        deepest = mutated(f"N{level}", [], deepest)
+    deepest["branch_attrs"]["mutations"]["nuc"] = ["-1G"]
+    gapped = tree(deepest) | {"root_sequence": {"nuc": "-C"}}
+    folder = tmp_path / "work"
+    folder.mkdir()
+
+    path = nextclade_tree(gapped, tmp_path / "auspice.json", reference_of(tmp_path, "AC"), folder)
+
+    assert load_json(path.read_bytes())["tree"]["branch_attrs"]["mutations"] == {"nuc": ["A1G"]}

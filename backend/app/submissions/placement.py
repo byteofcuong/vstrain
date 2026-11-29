@@ -6,6 +6,7 @@ gần những mẫu nào, còn vị trí chính thức chỉ có sau lần build
 """
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.build.deep_json import load_json
+from app.build.deep_json import dump_json, load_json
 from app.build.publish import build_folder, builds_root
 from app.config import settings
 from app.jobs.steps import JobContext
@@ -130,8 +131,80 @@ def tree_reference(tree: dict[str, Any], reference: GeneReference, folder: Path)
             f"{reference.reference_length} nt"
         )
     path = folder / "root.fasta"
-    path.write_text(f">root\n{root}\n", encoding="ascii", newline="\n")
+    path.write_text(f">root\n{_filled_root(root, reference)}\n", encoding="ascii", newline="\n")
     return path
+
+
+def _filled_root(root: str, reference: GeneReference) -> str:
+    """Chuỗi gốc với mỗi `-` thay bằng base của reference ở cùng vị trí (R3).
+
+    `augur ancestral` có thể suy ra `-` ở gốc; Nextclade bỏ mọi `-` khi đọc `--input-ref`, nên reference ngắn đi và toạ
+    độ dồn lệch (gen E: annotation vượt biên, Nextclade sập). Gốc đã gióng theo reference nên cùng toạ độ với nó.
+    """
+    if "-" not in root:
+        return root
+    lines = reference.reference_fasta.read_text(encoding="ascii").splitlines()
+    bases = "".join(line.strip() for line in lines if not line.startswith(">"))
+    return "".join(bases[index] if base == "-" else base for index, base in enumerate(root))
+
+
+_MUTATION = re.compile(r"(\D)(\d+)(\D)")
+
+
+def nextclade_tree(tree: dict[str, Any], tree_path: Path, reference: GeneReference, folder: Path) -> Path:
+    """Cây để Nextclade gắn mẫu: cây của build, hay một bản sao khớp `tree_reference` khi gốc có `-` (R3).
+
+    Bản sao có gốc như `tree_reference` đưa Nextclade. Trên mỗi đường từ gốc xuống, đột biến nuc đầu tiên tại một vị
+    trí gốc có `-` (`-594A`) được viết lại từ base mới (`T594A`), hay bỏ khi đích bằng base mới; chuỗi của mọi node
+    khác gốc vẫn như cũ. Đột biến amino acid và chuỗi gốc amino acid bị bỏ: codon có `-` ở gốc được dịch là `X`, mà
+    Nextclade dịch reference ra amino acid thật và từ chối đột biến từ `X`. Gắn tạm chỉ dùng đột biến nuc.
+    """
+    root = (tree.get("root_sequence") or {}).get("nuc")
+    if not root or "-" not in root:
+        return tree_path
+    filled = _filled_root(root, reference)
+    gaps = {index + 1: filled[index] for index, base in enumerate(root) if base == "-"}
+
+    top: dict[str, Any] = {}
+    # (node của build, bản sao đang dựng, các vị trí còn `-` thừa hưởng từ gốc). Không đệ quy: cây thật sâu ~500 tầng.
+    pending = [(tree["tree"], top, frozenset(gaps))]
+    while pending:
+        original, copy, inherited = pending.pop()
+        copy.update((key, value) for key, value in original.items() if key not in ("children", "branch_attrs"))
+        attributes = original.get("branch_attrs")
+        if attributes is not None:
+            copy["branch_attrs"] = {key: value for key, value in attributes.items() if key != "mutations"}
+            if "mutations" in attributes:
+                nuc, inherited = _rewritten(attributes["mutations"].get("nuc") or [], gaps, inherited)
+                copy["branch_attrs"]["mutations"] = {"nuc": nuc}
+        if "children" in original:
+            copy["children"] = made = [{} for _ in original["children"]]
+            pending.extend((child, into, inherited) for child, into in zip(original["children"], made, strict=True))
+
+    rewritten = {key: value for key, value in tree.items() if key not in ("tree", "root_sequence")}
+    rewritten |= {"tree": top, "root_sequence": {"nuc": filled}}
+    path = folder / "tree.json"
+    path.write_bytes(dump_json(rewritten))
+    return path
+
+
+def _rewritten(
+    mutations: list[str], gaps: dict[int, str], inherited: frozenset[int]
+) -> tuple[list[str], frozenset[int]]:
+    """Đột biến nuc của một nhánh theo gốc đã lấp, và các vị trí vẫn còn `-` thừa hưởng từ gốc sau nhánh đó."""
+    kept = []
+    for text in mutations:
+        found = _MUTATION.fullmatch(text)
+        if found is None or int(found[2]) not in inherited:
+            kept.append(text)
+            continue
+        position = int(found[2])
+        inherited = inherited - {position}
+        if found[1] != "-":
+            kept.append(text)  # cây tự mâu thuẫn: để Nextclade báo như trước
+        elif found[3] != gaps[position]:
+            kept.append(f"{gaps[position]}{position}{found[3]}")
+    return kept, inherited
 
 
 def place_on_build(
@@ -152,6 +225,7 @@ def place_on_build(
         handle.write(f">{sample.internal_id}\n{sample.sequence}\n")
     base = load_json(tree_path.read_bytes())  # cây có thể sâu hơn giới hạn của `json.loads` (Phase 53)
     reference = tree_reference(base, gene, folder)
+    nextclade_input_tree = nextclade_tree(base, tree_path, gene, folder)
     # QC của dataset Nextclade (Phase 55). File chỉ có khối `qc`: tham số gióng vẫn là `nextclade_alignment_args`.
     qc_arguments = []
     if gene.qc_json is not None:
@@ -167,7 +241,7 @@ def place_on_build(
             "run",
             f"--input-ref={reference}",
             f"--input-annotation={gene.annotation}",
-            f"--input-tree={tree_path}",
+            f"--input-tree={nextclade_input_tree}",
             *gene.nextclade_alignment_args,
             *qc_arguments,
             f"--output-ndjson={folder / 'placed.ndjson'}",
