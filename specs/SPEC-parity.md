@@ -38,7 +38,7 @@ Workflow `nextstrain/dengue` ở commit `f6bb8a3` chạy nguyên vẹn trong ima
 | K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | đạt (P24): `tests/test_build_selection.py` (B1): accession trong `exclude.txt` và mẫu `is_lab_host` không bao giờ được chọn |
 | K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | đạt (P24): `augur export` của workflow tự validate, workflow hỏng thì job hỏng; `augur validate` chạy tay qua cho cây sởi và SARS-CoV-2 (P29) |
 | K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | đạt (2026-10-24): cả năm chỉ số, trung vị A–B ≤ p95 A–A; validate 20/20 |
-| K10 | Cách chọn mẫu của ứng dụng không làm lệch bức tranh dịch tễ so với cách chọn của Nextstrain | cây trên nextstrain.org | should | P62a | mục "Đối chứng cách chọn mẫu" | không | đo ở P62a, ngoài sản phẩm (K9 đưa cùng tập mẫu vào hai bên nên không đo phần này) |
+| K10 | Cách chọn mẫu của ứng dụng không làm lệch bức tranh dịch tễ so với cách chọn của Nextstrain | cây trên nextstrain.org | should | P62a | mục "Đối chứng cách chọn mẫu" | không | đo ở P62a, ngoài sản phẩm (K9 đưa cùng tập mẫu vào hai bên nên không đo phần này): không thấy lệch, cỡ mẫu nhỏ, chỉ DENV1 genome |
 | K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | đạt (P24): mẫu nộp bị workflow loại có ghi chú, hiện ở "Mẫu của tôi" (`droppedFrom`); `tests/test_build_pipeline.py` (B7) |
 
 Ghi chú:
@@ -119,7 +119,7 @@ Pool 9.405 mẫu DENV1 genome (Việt Nam 1.586). Mười lần chạy, `augur v
 | Lệch phân bố nước ở nút trong (chỉ để biết) | 0,041 | 0,007 | 0,769 | 0,776 |
 | Chênh ngày gốc (năm) | 0,50 | 2,64 | 2,78 | 5,48 |
 
-**K10 đạt.** Trung vị U–V không vượt hẳn dao động tự nhiên ở các chỉ số dùng để kết luận: nguồn du nhập còn đồng ý
+**K10: không thấy lệch, cỡ mẫu nhỏ, chỉ DENV1 genome** (bản đầu ghi "đạt"; sửa ở Phase 71). Chỉ RF là chỉ số có nghĩa ở DENV1 (hai chỉ số genotype vô hiệu, nguồn du nhập chỉ có hai giá trị; xem dưới), và RF nằm ở mức biên; mỗi bên 5 lần, một serotype, một gen. Theo cách đọc đã chốt trước, trung vị U–V không vượt hẳn dao động tự nhiên ở các chỉ số dùng để kết luận: nguồn du nhập còn đồng ý
 hơn cả hai lần chạy upstream với nhau (0,034 so với 0,059), và RF trên tip Việt Nam ngang mức dao động của chính
 cây V (0,096 so với 0,088). Đổi lại, cây của ứng dụng mang 1.486 mẫu Việt Nam thay vì 155.
 
@@ -247,6 +247,7 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | "Focus on selected" (`focus=selected`) | **làm ở P49** ("Tập trung vào mẫu đang hiện") | `SPEC-viewer-auspice-lon.md` X1 |
 | "Explode tree by" | **làm ở P49** ("Tách cây theo"); chỉ liệt kê cột có giá trị ở node trong; ghi `ex=` lên URL (Auspice không ghi) | X2 |
 | "Show all labels" cho nhãn nhánh (`showBranchLabels=all`) | **làm ở P48** ("Hiện mọi nhãn") | `SPEC-viewer-auspice-nho.md` N1 |
+| Chọn nhãn nhánh: mọi khoá có trong `branch_attrs.labels` của cây (`choose-branch-labelling.js`) | Ba lựa chọn cố định: clade, aa, không (`BRANCH_LABELS` ở `state/view.ts`); khoá nhãn khác của workflow không hiện được | ghi ở P71, chưa làm |
 | Mục "Genotype" trong ô tô màu: gõ gen và vị trí | **làm ở P48** ("Kiểu gen…"); vị trí sai thì báo thay vì bỏ lặng lẽ | N2 |
 | Kéo thả file CSV/TSV vào trang để thêm cột metadata | **làm ở P49** (cả nút chọn file); không nhận Excel, bỏ qua toạ độ; cột trùng khoá mang thêm tên file thay vì ghi đè | X3 |
 | Tải "Genetic diversity data (TSV)" | **làm ở P48** | N3 |
@@ -254,6 +255,11 @@ Thứ tự ưu tiên 1–7 (PLAN-NGANG mục 4): thiếu giờ thì cắt từ d
 | Thanh trượt ngày bắt đầu từ ngày của gốc | **làm ở P48** cho thanh trượt; animation vẫn chạy trong khoảng của tip (có chủ ý) | N5 |
 
 Tần suất theo màu đang tô là **giống** Auspice: panel tần suất của Auspice luôn dùng `controls.colorBy` (`components/frequencies/index.js`), và bấm một thanh entropy là đổi `colorBy` thành kiểu gen tại vị trí đó (`components/entropy/index.js`, `changeColorBy`). Khác duy nhất là viewer mặc định tính trên mẫu Việt Nam (V2.4).
+
+**Chọn mẫu so với upstream sau Phase 70:**
+
+- **Sởi:** overlay thay khối subsample của upstream, nên từ P29 tới P69 cây mất các chủng của `include_strains_N450.txt` (6 chủng vaccine Edmonston, 28 chủng tham chiếu genotype WHO), trừ khi vòng xoay tình cờ chọn. Từ P70 các chủng đó luôn được chọn (`[selection] include` của `pathogen.toml`); R3: 34/34 có trong cây. Phần còn lại vẫn là cách chọn của ứng dụng, không theo cách chia của upstream.
+- **Gen E:** phần phylogenetic của upstream không lọc theo độ phủ gen E (chỉ `--min-length 1000` trên chuỗi đã cắt). Từ P70 cây gen E của ứng dụng cũng vậy; ngưỡng 0,9 chỉ còn ở cửa nộp mẫu và là ngưỡng riêng của VStrain (`SPEC-gen-e.md`). R3: 341 tip có độ phủ dưới 0,9 vào năm cây gen E.
 
 **Mầm bệnh thứ hai** (trước đây nằm trong danh sách cắt): làm ở P29, sởi chỉ cây N450, thêm SARS-CoV-2 làm dataset demo (dengue vẫn là mầm bệnh lõi, nộp mẫu chỉ cho dengue); kết quả ở `specs/SPEC-nhieu-mam-benh.md`.
 

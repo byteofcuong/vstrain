@@ -14,14 +14,14 @@ Tài liệu này trả lời một câu hỏi: năm vấn đề đã đo đượ
 
 | # | Tiêu chí | Ngưỡng | Baseline (Nextstrain) | Kết quả trên ứng dụng | Đạt |
 |---|---|---|---|---|---|
-| 1 | Nộp một genome hợp lệ vào cây ≤ 5.000 tip, tip tạm hiện trên cây (từ Phase 38 chỉ người nộp và admin thấy, tới khi mẫu được công bố) | ≤ 30 giây | Dựng lại cả cây: 2.020 giây | 2,4 giây ở cây 4.949 tip; 1,1 giây ở cây 1.964 tip | có |
+| 1 | Nộp một genome hợp lệ vào cây ≤ 5.000 tip, tip tạm hiện trên cây (từ Phase 38 chỉ phòng đã nộp và admin thấy, tới khi mẫu được công bố) | ≤ 30 giây | Nextclade chạy tay trên cây đang phát: 0,36 giây (đo sau, 2026-11-22); để mẫu thành tip thật: dựng lại cả cây, 2.020 giây | 2,4 giây ở cây 4.949 tip; 1,1 giây ở cây 1.964 tip | có |
 | 1b | Mẫu gắn tạm có hàng xóm gần nhất trùng với cây dựng lại | ≥ 85% | Prototype: 88–91% | 95 trong 100 mẫu | có |
 | 2 | Build không chạy lại bước gióng hàng; thời gian từng bước được ghi; N = 2.000 không chậm hơn baseline | ≤ 771 giây | 771 giây, trong đó gióng 72 giây | 755, 770, 770 giây trên cùng tập mẫu; mỗi bước có thời gian và log trong database | có, sát ngưỡng |
 | 3 | Cây 35 nghìn tip: thời gian tới khung hình đầu | ≤ 1 giây | Auspice 4,44 giây | 0,47 giây (trung vị 5 lần, qua nginx) | có |
 | 3b | Cây 35 nghìn tip: lọc hoặc đổi màu | ≤ 100 ms main thread bận | Auspice 1.971–2.879 ms | Nhiều nhất 40 ms; task dài nhất 26 ms | có |
 | 3c | Rê chuột và bấm vào tip cho đúng mẫu | có | — | 100 tip ngẫu nhiên đều đúng | có |
 | 4 | 4.305 bản ghi dengue Việt Nam: gán được tỉnh | ≥ 781 | 88 (2,0%) | 782 (18,2%) | có |
-| 4b | Gán được tỉnh hoặc vùng | 2.306, tức mọi giá trị không trống | không có cấp vùng | 2.306 (53,6%); 0 giá trị chưa khớp | có |
+| 4b | Gán được tỉnh hoặc vùng | 2.306, tức mọi giá trị không trống | không có cấp vùng riêng: vài luật của Augur ghi tên vùng vào `division`, chỗ của tỉnh | 2.306 (53,6%); 0 giá trị chưa khớp | có |
 | 4c | 331 cách viết của 63 tỉnh ra đúng tỉnh | ≥ 95% | Augur đúng 245 (74%) | 320 (96,7%) chỉ nhờ chuẩn hoá; 331 khi có bảng tên thay thế | có |
 | 5 | Mẫu tên `Hà_Nội/01/2024` đi trọn luồng nộp và dựng cây | qua | `augur tree` thoát mã 2 | qua, kể cả khi tên là `Hà_Nội/01/2024; touch pwned` | có |
 | 5b | Chuỗi tấn công trong tham số không được thực thi | không tạo file, job bị từ chối | `--tree-builder-args` thực thi lệnh | không file nào được tạo; công cụ ngoài danh sách bị từ chối trước khi chạy | có |
@@ -31,7 +31,7 @@ Hai tiêu chí của các mốc sau, đo thêm vì chúng trả lời cùng năm
 | Tiêu chí | Baseline | Kết quả |
 |---|---|---|
 | Sửa một cách viết địa danh chưa khớp, tới lúc người xem thấy tỉnh mới trên cây | Sửa file TSV trong repo rồi chạy lại cả workflow (771 giây ở 2.000 chuỗi) | 0,64 giây; không job dựng cây nào được xếp, `tree.json` giữ nguyên hash |
-| Mẫu nộp thành tip chính thức mà không ai gõ lệnh | Lịch nằm ngoài ứng dụng (GitHub Actions): nạp hằng ngày, `check-new-data` bỏ dựng cây khi sha256 của cả tập dữ liệu không đổi; không có đường cho mẫu chưa lên GenBank | Worker tự xét mỗi phút, chỉ dựng khi tập mẫu đổi; một lần xét tốn 19–64 ms mỗi bộ dữ liệu |
+| Mẫu nộp vào cây chính thức (hoặc được báo lý do) mà không ai gõ lệnh | Lịch nằm ngoài ứng dụng (GitHub Actions): nạp hằng ngày, `check-new-data` bỏ dựng cây khi sha256 của cả tập dữ liệu không đổi; không có đường cho mẫu chưa lên GenBank | Worker tự xét mỗi phút, chỉ dựng khi tập mẫu đổi; một lần xét tốn 19–64 ms mỗi bộ dữ liệu |
 
 ## Đo lại sau khi đưa dựng cây về workflow của Nextstrain (2026-10-26)
 
@@ -197,6 +197,29 @@ nó vào cây. Tập mẫu gần nhất trong cây chính thức trùng hẳn v�
 - Số liệu: `thoi_gian_nop_r1_genome.json`, `thoi_gian_nop_r1_gen_e.json`, `gan_tam_r1_denv1.json`,
   `gan_tam_r1_denv1_e.json`, `tip_gen_e_r1.json`.
 
+## Dựng lại 12 cây sau Phase 70 (2026-11-29)
+
+Phase 70 đổi cách chọn mẫu theo các quyết định khoa học của review lần hai: cây sởi luôn có 34 chủng tham chiếu của
+upstream, cây gen E không lọc theo độ phủ (như upstream), kho bối cảnh của SARS-CoV-2 lên 25.000 mẫu. Cả 12 hash đầu
+vào đổi nên 12 cây được dựng lại (R3). Chi tiết ở [`specs/SPEC-build-workflow.md`](../specs/SPEC-build-workflow.md),
+mục R3.
+
+- **Dựng lại.** 12 job thành công, tổng 106,5 phút trên một worker.
+- **Sởi.** 34/34 chủng của `include_strains_N450.txt` (vaccine Edmonston và chủng tham chiếu genotype của WHO) là tip
+  của cây; cây trước có 6/34.
+- **Gen E.** Tip có độ phủ gen E dưới 0,9 nay vào cây như ở upstream: `dengue-all-e` 68, DENV1 55, DENV2 86, DENV3 72,
+  DENV4 60 (cây trước: 0). Cửa nộp mẫu vẫn đòi độ phủ 0,9; đó là ngưỡng riêng của VStrain (`specs/SPEC-gen-e.md`).
+- **SARS-CoV-2.** Trung vị số đột biến từ tip bối cảnh tới tip Việt Nam gần nhất vẫn là 7; phần bối cảnh 569 tip từ 65
+  nước (trước 723 tip, 88 nước).
+- **1b gen E** (DENV1, 20 mẫu bỏ ra, seed 1): 18/20 gắn đúng (Việt Nam 15/15, bối cảnh 3/5), bằng trần 18/20 của chính
+  lượt đo; R1 là 20/20. Hai mẫu lệch là mẫu bối cảnh có độ phủ gen E 1,0; vì sao lệch thì **chưa tìm hiểu**.
+- **Lỗi tìm ra khi đo.** Gốc cây do `augur ancestral` suy ra có thể chứa `-`, mà Nextclade bỏ mọi `-` khi đọc
+  reference. Vì vậy gắn tạm hỏng trên cây có gốc như vậy: cây gen E làm Nextclade sập, cây genome làm nó dừng vì đột
+  biến trên nhánh không khớp. Cây DENV2, DENV4 và DENV4 gen E bị từ build đầu tiên (Phase 24); chưa mẫu nộp nào gặp vì
+  database phát triển chưa có mẫu nộp DENV2–4. Nay lần gắn tạm thay `-` bằng base của reference và viết lại các đột biến
+  tương ứng trong một bản sao cây; cây và bản publish không đổi.
+- Số liệu: ngoài repo, như các phép đo khác của R3 (`specs/SPEC-build-workflow.md`, mục R3).
+
 ## Đọc lại sau review (2026-11-17, sửa ở Phase 65)
 
 Ngày 2026-11-17 tám reviewer đọc lại toàn bộ ứng dụng và đối chiếu từng phần với mã của Nextstrain. Số đo ở các mục
@@ -286,13 +309,14 @@ từng cây (tập mẫu được chọn), và xét lịch ngay trong ứng dụ
 **Đề xuất gửi upstream (không làm trong đồ án):**
 
 1. `augur/data/geolocation_rules.tsv`: thêm luật cho Nha Trang (→ Khánh Hòa), sửa ba luật lạ `Binh Dinh` → `Binhdinh`,
-   `Tra Vinh` → `Travinh`, `Central Region` → `Vietnam` (dòng 45126, 45154, 45137).
+   `Tra Vinh` → `Travinh`, `Central Region` → `Vietnam` (dòng 45126, 45154, 45137), và hai luật làm mất tỉnh:
+   `Quangnam` chỉ còn vùng `South Central Coast` (dòng 45150), `Vinh Phuc/*` thành `Vinhphuc` (dòng 45155).
 2. Auspice `src/util/treeJsonProcessing.ts`, dòng 182: `nodesArray.push(...flattenTree(treeRootNode))` trải mảng vào
    tham số hàm và tràn stack ở khoảng 100 nghìn tip; thay bằng một vòng lặp là đủ.
 
 ## Điều ứng dụng không làm tốt hơn
 
-Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm gấp đôi, và viewer mở cây lớn chậm hơn (0,78 so với 0,47 giây ở 35 nghìn tip; các mục trên).
+Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên gióng hàng và các bước dưới đây là của workflow, không còn của ứng dụng; bảng dưới là số đo của mốc M7, giữ lại làm lịch sử. Sau khi đo lại, ứng dụng còn kém mốc M7 ở hai chỗ: nộp mẫu chậm hơn gấp đôi (2,53 so với 1,1 giây), và viewer mở cây lớn chậm hơn (0,80 so với 0,47 giây ở 35 nghìn tip; các mục trên).
 
 **Dựng cây không nhanh hơn Nextstrain (mốc M7).** Gióng từng mẫu một lần lúc nhập bỏ được bước gióng hàng, là bước tăng nhanh hơn tuyến tính theo số mẫu. Nhưng `augur refine`, bước chiếm phần lớn thời gian và chạy một luồng, lại chậm hơn trên đầu vào của ứng dụng, và ăn hết phần tiết kiệm được.
 
@@ -309,11 +333,11 @@ Từ Phase 24 cây được dựng bằng chính workflow của Nextstrain, nên
 - Một phép thử tách nguyên nhân ở 2.000 mẫu cho thấy trong khoảng 85 giây chênh của `refine`, nhiều nhất 32 giây là do môi trường chạy, ít nhất 54 giây là do đầu vào (alignment của Nextclade và cây dựng từ nó). Vì sao đầu vào này làm `refine` chậm hơn thì **chưa tìm hiểu**.
 - Thứ giữ thời gian dựng cây trong tầm kiểm soát vì thế là trần số mẫu của mỗi bộ dữ liệu, và việc chỉ dựng lại khi tập mẫu đã đổi. Còn thứ làm người nộp không phải chờ là tip tạm, không phải build nhanh.
 
-**Mẫu gắn tạm chỉ là tạm.** 5 trong 100 mẫu thử ở mốc M7, và 4 trong 100 khi đo lại trên cây dựng bằng workflow, không rơi cạnh hàng xóm gần nhất của chúng trong cây dựng lại. Phần lớn là mẫu Việt Nam, nằm ở phần cây dày đặc mẫu rất giống nhau.
+**Mẫu gắn tạm chỉ là tạm.** 5 trong 100 mẫu thử ở mốc M7, và 4 trong 100 khi đo lại trên cây dựng bằng workflow, không rơi cạnh hàng xóm gần nhất của chúng trong cây dựng lại. Đó là mẫu bốc ngẫu nhiên, hiếm khi xa cây. Đo riêng mẫu có cành cuối dài (Phase 55, [`specs/SPEC-tin-cay-tip-tam.md`](../specs/SPEC-tin-cay-tip-tam.md)): mẫu có cành gắn từ 60 thay thế gắn đúng 38/49 (78%), dưới 60 là 47/51 (92%); 11 trong 15 mẫu sai thuộc nhóm cành dài, tức kiểu mẫu của một lần du nhập mới. Giao diện ghi "vị trí không chắc" cho nhóm đó.
 
 ## Cách đo từng tiêu chí
 
-### 1. Thời gian từ lúc nộp tới lúc tip tạm công khai
+### 1. Thời gian từ lúc nộp tới lúc tip tạm hiện
 
 Script đăng nhập bằng một tài khoản tạm, gửi một genome GenBank không nằm trong cây qua `POST /api/submissions`, rồi hỏi `GET /api/datasets/<slug>/placements` tới khi mẫu có trong danh sách. Thời gian tính từ lúc gửi form. Mỗi lần một genome khác nhau, 20 lần.
 
@@ -425,7 +449,7 @@ Phase 61 đổi cách trạng thái xem đi lên URL và đi ngược lại (`sp
 
 ## Kiểm thử
 
-Bản cuối (2026-10-28, sau Phase 49): 1.257 test backend trong image api (15 test cần công cụ sinh học tự bỏ qua ở đó), 1.272 test trong image worker với công cụ thật (cả hai là lần chạy ở Phase 46; backend không đổi từ đó), 711 test logic của frontend, 137 test đầu-cuối và 146 khi đi qua nginx. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
+Bản cuối (2026-11-29, sau R3): 1.792 test backend trong image api (24 test cần công cụ sinh học tự bỏ qua ở đó), 1.816 test trong image worker với công cụ thật, 857 test logic của frontend, 165 test đầu-cuối và 174 khi đi qua nginx (frontend và đầu-cuối là lần chạy ở Phase 70; R3 không đổi frontend). Ngày 2026-10-28 (sau Phase 49) các con số là 1.257, 1.272, 711, 137 và 146. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh, quyền riêng tư của mẫu, khoá tài khoản, quyền theo phòng, triển khai) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
 
 Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một request ghi lớn hơn trần của API có lúc nhận trang 502 của nginx thay cho lời từ chối 413 của API (2 trong 160 request 4,5 MB), vì API trả lời rồi đóng kết nối khi nginx còn đang gửi thân. Sau khi sửa (API đọc bỏ thân rồi mới trả lời): 640 request liền đều nhận 413.
 
@@ -435,5 +459,6 @@ Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một 
 - Bộ nhớ và thời gian của viewer trên điện thoại.
 - Bản đồ biểu đồ tròn ở 35 nghìn tip (dataset tổng hợp không có cột địa danh; đã đo trên DENV1), và "Tập trung vào mẫu đang hiện" ở 35 nghìn tip: khi bật, thứ tự dọc và lưới tìm tip được tính lại ở mỗi lần đổi bộ lọc.
 - Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao cây 100 nghìn tip mở chậm hơn lần đo trước (và dao động khoảng 300 ms giữa hai lượt đo của Phase 42): đã ghi số, chưa tìm nguyên nhân. Vì sao lọc và đổi màu chậm đi sau Phase 32 thì đã tìm ra và sửa ở Phase 33 (raster canvas trên main thread).
-- Chất lượng khoa học của cách chọn mẫu: workflow của Nextstrain tính phần khoa học (đối chứng K9 ở `SPEC-parity.md`), còn việc chọn mẫu đưa vào workflow vẫn là quy tắc của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm), chưa so với cách chọn theo độ gần di truyền.
-- Cây sởi và SARS-CoV-2 mới chạy thật một lần mỗi cây (P29); chưa đối chứng như K9.
+- Cách chọn mẫu của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm) mới được so với cách chọn của upstream một lần, cho DENV1 genome (K10, Phase 62a): không thấy lệch ở phần gần của cây, với 5 lần chạy mỗi bên; các serotype khác, cây gen E và cây sởi chưa so. Cây SARS-CoV-2 chọn bối cảnh theo độ gần di truyền từ Phase 63.
+- Cây sởi và SARS-CoV-2 đã dựng lại nhiều lần (R1, R2, R3) nhưng chưa đối chứng với workflow chạy nguyên bản như K9.
+- Vì sao hai mẫu bối cảnh lệch hàng xóm ở 1b gen E của R3 (18/20, trần cũng 18/20).

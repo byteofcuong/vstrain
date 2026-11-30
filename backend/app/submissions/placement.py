@@ -1,8 +1,8 @@
 """Đặt một mẫu vào cây của một build đã có bằng Nextclade, thay vì dựng lại cây.
 
-Với Nextstrain, thêm một mẫu là dựng lại toàn bộ (771 giây ở 2.000 chuỗi). Nextclade so mẫu với các node của
-cây có sẵn và gắn nó vào chỗ gần nhất trong chưa tới một giây. Kết quả là một "tip tạm": nó cho biết mẫu nằm
-gần những mẫu nào, còn vị trí chính thức chỉ có sau lần build kế tiếp.
+Người dùng Nextstrain muốn biết một mẫu mới rơi vào đâu thì chạy `nextclade run --input-tree` trên cây đang
+phát (0,36 giây ở cây DENV1); module này chạy đúng lệnh đó khi mẫu được nộp. Kết quả là một "tip tạm": nó cho
+biết mẫu nằm gần những mẫu nào, còn vị trí chính thức chỉ có khi mẫu vào cây ở một lần build sau.
 """
 
 import json

@@ -9,7 +9,7 @@ Accepted
 ## Context
 Tới mốc M5, một lần build chỉ chạy khi có người gõ `python -m app.cli enqueue build_dataset ...` trong container. Mẫu nộp qua giao diện được gắn tạm lên cây (ADR-009) nhưng chỉ thành tip chính thức ở lần build kế tiếp, nên hệ thống cần một thứ tự gọi lần build đó.
 
-Nextstrain đặt lịch ngoài ứng dụng: GitHub Actions chạy lại cả workflow theo giờ, dù dữ liệu có đổi hay không. Một lần dựng DENV1 ở đây mất 682 giây và giữ worker chung trong suốt thời gian đó; dựng lại mỗi đêm một cây không đổi là tốn máy mà không cho ai thứ gì mới.
+Nextstrain đặt lịch ngoài ứng dụng: GitHub Actions nạp dữ liệu hằng ngày, rồi job `check-new-data` so sha256 của cả tập dữ liệu và bỏ bước dựng cây khi nó không đổi. (Bản đầu của ADR này ghi sai là "dù dữ liệu có đổi hay không"; sửa ngày 2026-11-29.) Ở đây cần độ mịn hơn: một lần dựng DENV1 mất 682 giây và giữ worker chung trong suốt thời gian đó, mà cả tập dữ liệu đổi gần như mỗi ngày dù tập mẫu của một cây không đổi.
 
 Hai điều có sẵn làm cho một cách khác khả thi. Việc chọn mẫu là tất định (`selection.py`: cùng dữ liệu cho cùng tập mẫu), nên biết trước được lần build tới có ra cây khác không. Và hàng đợi job nằm trong PostgreSQL (ADR-001, ADR-004), nên "xếp một lần build" chỉ là thêm một dòng.
 

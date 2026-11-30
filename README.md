@@ -9,7 +9,7 @@
 ## Ứng dụng làm được gì
 
 - **Xem:** danh sách bộ dữ liệu theo mầm bệnh (dengue là một bảng serotype × gen); mỗi cây có đường dẫn riêng như nextstrain.org, khai trong `pathogen.toml` (ví dụ `/dengue/denv1/genome?c=country`, `/measles/n450`), `/dengue` mở cây đầu tiên của dengue, và link cũ của cây đã đổi đường dẫn vẫn mở được; cây vẽ bằng Canvas trong Web Worker (bố cục chữ nhật, toả tròn và clock với đường hồi quy qua gốc, trục thời gian hoặc độ phân kỳ); cây, bản đồ và hai biểu đồ xếp chung một màn hình; animation theo thời gian với thanh trượt ngày; rê chuột vào nhánh để thấy đột biến và ngày suy luận kèm khoảng tin cậy; tô màu và lọc theo mọi thuộc tính của workflow; tần suất theo thời gian; đa dạng theo vị trí tính lại trên các mẫu đang hiện, tô theo kiểu gen ở một hay nhiều vị trí; bản đồ theo miền, vùng, tỉnh (bộ 63 tỉnh cũ và bộ 34 đơn vị từ 1/7/2025), mỗi địa bàn một biểu đồ tròn theo màu đang tô như Auspice; tập trung vào mẫu đang hiện và tách cây theo một thuộc tính suy luận (Focus on selected, Explode tree by của Auspice); thêm cột metadata của mình bằng cách kéo thả một file CSV hoặc TSV (chỉ đọc trong trình duyệt); chia sẻ góc nhìn bằng link; xuất ảnh; tải cây, metadata và FASTA của phần đang lọc; tiếng Việt và tiếng Anh.
-- **Nộp mẫu (dengue):** người nộp đăng nhập, gửi một file FASTA kèm ngày và nơi lấy mẫu. Hệ thống tự tìm serotype, kiểm tra chất lượng, rồi gắn tạm mẫu vào cây đang phát. Mẫu thành tip chính thức ở lần dựng cây kế tiếp. Người nộp sửa được tên, ngày, tỉnh và vật chủ của mẫu mình đã nộp.
+- **Nộp mẫu (dengue):** người nộp đăng nhập, gửi một file FASTA kèm ngày và nơi lấy mẫu. Hệ thống tự tìm serotype, kiểm tra chất lượng, rồi gắn tạm mẫu vào cây đang phát. Mẫu đã công bố vào cây chính thức ở lần dựng sau; không vào được thì "Mẫu của tôi" ghi lý do. Thành viên của phòng sửa được tên, ngày, tỉnh và vật chủ của mẫu phòng đã nộp.
 - **Vận hành:** dữ liệu GenBank tự nạp theo lịch; cây được dựng lại theo lịch và chỉ khi đầu vào đã đổi; sao lưu mỗi ngày; admin theo dõi các việc nền (kể cả từng rule của workflow), chạy lại việc hỏng, và gán các cách viết địa danh chưa khớp ngay trên giao diện.
 
 | Mẫu vừa nộp, gắn tạm lên cây | Trang việc nền của admin |
@@ -18,14 +18,14 @@
 
 ## Vì sao không dùng thẳng Nextstrain
 
-Giai đoạn đầu của đồ án đo Nextstrain trên cùng máy và tìm ra năm vấn đề khi dùng nó cho giám sát thường xuyên. Mỗi vấn đề được trả lời bằng một quyết định thiết kế, rồi đo trên ứng dụng này. Số dưới đây là lần đo lại ngày 2026-10-26, sau khi phần khoa học chuyển sang workflow của Nextstrain; bảng đầy đủ (cả mốc trước đó), cách đo và giới hạn ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
+Giai đoạn đầu của đồ án đo Nextstrain trên cùng máy và tìm ra năm vấn đề khi dùng nó cho giám sát thường xuyên. Mỗi vấn đề được trả lời bằng một quyết định thiết kế, rồi đo trên ứng dụng này. Mỗi số dưới đây là lần đo mới nhất của tiêu chí đó, kèm ngày đo (các tiêu chí không được đo lại cùng một ngày); bảng đầy đủ (cả các mốc trước), cách đo và giới hạn ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
 
 | Vấn đề đo được ở Nextstrain | Cách làm ở đây | Kết quả |
 |---|---|---|
-| Thêm một mẫu là dựng lại cả cây: 771 giây ở 2.000 chuỗi | Mẫu mới được Nextclade gắn tạm vào cây có sẵn; cây được dựng lại theo lịch | 2,1 giây từ lúc nộp tới lúc tip tạm hiện (cho phòng đã nộp và admin, tới khi mẫu được công bố). Nextclade chạy tay trên cùng cây mất 0,36 giây: ứng dụng chạy đúng lệnh đó, phần thêm là vòng đời của mẫu |
-| Một cách viết địa danh lạ phải sửa file rồi chạy lại cả pipeline | Địa danh gốc lưu nguyên văn trong database; sửa là thêm một dòng rồi publish lại các cột, cây giữ nguyên | 1,51 giây, so với 739 giây của một lần dựng cây |
-| Auspice mất 4,4 giây để mở cây 35 nghìn tip và không mở được cây 100 nghìn tip | Cây nằm trong mảng phẳng, parse trong Web Worker, vẽ bằng Canvas có gộp chi tiết trong một Web Worker khác | 0,78 giây tới khung hình đầu ở 35 nghìn tip; lọc và đổi màu bận main thread nhiều nhất 93 ms; cây 100 nghìn tip mở trong 1,67 giây |
-| 2% bản ghi dengue Việt Nam ra được tỉnh | Bảng đơn vị hành chính có mã và hiệu lực theo thời gian, bảng tên thay thế, cấp vùng riêng | 782 trên 4.331 ra tỉnh, 2.306 ra tỉnh hoặc vùng (phần còn lại không có địa danh dưới cấp nước ngay từ GenBank). Phần lớn của 782 làm được bằng vài luật của Augur; phần hơn thật là cấp vùng và hiệu lực theo thời gian |
+| Muốn biết một mẫu mới rơi vào đâu thì chạy Nextclade tay trên cây đang phát (0,36 giây, đo 2026-11-22); muốn mẫu thành tip thật thì dựng lại cả cây (771 giây ở 2.000 chuỗi) | Ứng dụng chạy đúng lệnh Nextclade đó khi mẫu được nộp (tip tạm), rồi đưa mẫu đã công bố vào cây ở lần dựng theo lịch | 2,53 giây từ lúc nộp tới lúc tip tạm hiện (2026-11-19, cây DENV1 1.727 tip), cho phòng đã nộp và admin tới khi mẫu được công bố. Chậm hơn lệnh tay khoảng 2 giây; phần thêm là vòng đời của mẫu: lưu, riêng tư, gắn lại sau mỗi lần dựng, vào cây hoặc được báo lý do |
+| Một cách viết địa danh lạ phải sửa file rồi chạy lại cả pipeline | Địa danh gốc lưu nguyên văn trong database; sửa là thêm một dòng rồi publish lại các cột, cây giữ nguyên | 1,51 giây (2026-10-26), so với 739 giây của một lần dựng cây |
+| Auspice mất 4,4 giây để mở cây 35 nghìn tip và không mở được cây 100 nghìn tip | Cây nằm trong mảng phẳng, parse trong Web Worker, vẽ bằng Canvas có gộp chi tiết trong một Web Worker khác | 0,80 giây tới khung hình đầu ở 35 nghìn tip; lọc và đổi màu bận main thread nhiều nhất 71 ms; cây 100 nghìn tip mở trong 1,72 giây (2026-10-27). Trên cây DENV1 thật (1.733 tip) cây hiện sau 0,31 giây, Auspice 1,29 giây (2026-11-22) |
+| 2% bản ghi dengue Việt Nam ra được tỉnh | Bảng đơn vị hành chính có mã và hiệu lực theo thời gian, bảng tên thay thế, cấp vùng riêng | 782 trên 4.331 ra tỉnh, 2.306 ra tỉnh hoặc vùng (2026-10-26; phần còn lại không có địa danh dưới cấp nước ngay từ GenBank). Phần lớn của 782 làm được bằng vài luật của Augur; phần hơn thật là cấp vùng và hiệu lực theo thời gian |
 | Tên mẫu có dấu làm hỏng `augur tree`; tham số chèn được lệnh | Công cụ chỉ thấy mã nội bộ; gọi bằng danh sách đối số, không qua shell | Tên `Hà_Nội/01/2024; touch pwned` đi trọn luồng nộp và dựng cây, kể cả qua Snakemake, không file nào được tạo |
 
 Cây dựng qua ứng dụng được so với cây của workflow chạy nguyên bản, mỗi bên 10 lần trên cùng 2.000 mẫu DENV1: ở cả năm chỉ số (khoảng cách giữa hai cây, ngày gốc, tốc độ đồng hồ, genotype, mẫu bị loại), độ lệch giữa hai bên không lớn hơn độ lệch giữa hai lần chạy nguyên bản ([`specs/SPEC-parity.md`](specs/SPEC-parity.md), dòng K9).
@@ -35,8 +35,8 @@ Cây dựng qua ứng dụng được so với cây của workflow chạy nguyê
 Những điều ứng dụng **không** làm tốt hơn, nói rõ để khỏi hiểu nhầm:
 
 - **Dựng cây không nhanh hơn.** Cây được dựng bằng chính workflow của Nextstrain, nên mất đúng thời gian đó (DENV1, 2.000 mẫu: 739 giây). Thứ giữ thời gian dựng cây trong tầm kiểm soát là trần số mẫu của mỗi bộ dữ liệu và việc chỉ dựng lại khi đầu vào đổi.
-- **Mẫu gắn tạm chỉ là tạm.** Giấu 100 mẫu khỏi cây DENV1 rồi gắn tạm lại từng mẫu: 96 mẫu rơi cạnh đúng hàng xóm gần nhất mà chúng có trong cây dựng lại đầy đủ, 4 mẫu thì không. Mẫu đã công bố vào cây chính thức ở lần dựng sau; không vào được (hết chỗ, bị bộ lọc của workflow loại) thì "Mẫu của tôi" ghi lý do. Giao diện đánh dấu mẫu tạm khác hẳn tip thường, và ghi "vị trí không chắc" khi QC hay cành gắn cho thấy vậy.
-- **Chậm hơn chính nó trước đây.** Sau khi thêm các chức năng xem cây, viewer mở cây 35 nghìn tip chậm hơn (0,78 so với 0,47 giây) và nộp mẫu chậm hơn (2,1 so với 1,1 giây); vẫn trong ngưỡng.
+- **Mẫu gắn tạm chỉ là tạm.** Giấu 100 mẫu bốc ngẫu nhiên khỏi cây DENV1 rồi gắn tạm lại từng mẫu: 96 mẫu rơi cạnh đúng hàng xóm gần nhất mà chúng có trong cây dựng lại đầy đủ, 4 mẫu thì không (2026-11-19). Mẫu xa cây thì sai nhiều hơn: ở một lượt đo chọn riêng mẫu có cành cuối dài, mẫu có cành gắn từ 60 thay thế chỉ gắn đúng 38/49 (78%), dưới 60 là 47/51 (92%); 11 trong 15 mẫu sai thuộc nhóm cành dài, tức kiểu mẫu của một lần du nhập mới. Mẫu đã công bố vào cây chính thức ở lần dựng sau; không vào được (hết chỗ, bị bộ lọc của workflow loại) thì "Mẫu của tôi" ghi lý do. Giao diện đánh dấu mẫu tạm khác hẳn tip thường, và ghi "vị trí không chắc" khi QC hay cành gắn cho thấy vậy.
+- **Chậm hơn chính nó trước đây.** Sau khi thêm các chức năng xem cây, viewer mở cây 35 nghìn tip chậm hơn (0,80 so với 0,47 giây) và nộp mẫu chậm hơn (2,53 so với 1,1 giây); vẫn trong ngưỡng.
 
 ## Kiến trúc
 
@@ -54,7 +54,7 @@ trình duyệt ── nginx (web, cổng 8080) ─┬─ frontend đã build (Re
 - **Worker** chạy trong image dẫn xuất từ `nextstrain/base`. Một job dựng cây chọn mẫu từ database, chép workflow của Nextstrain từ [`vendor/`](vendor/) vào thư mục của job, kiểm từng file với danh sách SHA-256, ghi đầu vào và một config overlay, rồi chạy một lệnh `snakemake`. Thời gian và bộ nhớ của từng rule được ghi vào database để giao diện thấy tiến độ.
 - **Viewer** đọc định dạng cột (một file cho cây, mỗi thuộc tính một file, đột biến, tần suất và entropy tải khi cần) thay cho Auspice JSON; bản publish vẫn kèm file Auspice v2 nguyên bản của workflow.
 
-Lý do của từng quyết định lớn nằm trong mười bốn ADR ở [`docs/decisions/`](docs/decisions/); ADR-011 là quyết định chạy phần khoa học bằng workflow của Nextstrain. Đặc tả tổng ở [`SPEC.md`](SPEC.md), đặc tả từng module ở [`specs/`](specs/), kết quả nghiệm thu ở từng đặc tả và ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
+Lý do của từng quyết định lớn nằm trong mười lăm ADR ở [`docs/decisions/`](docs/decisions/); ADR-011 là quyết định chạy phần khoa học bằng workflow của Nextstrain. Đặc tả tổng ở [`SPEC.md`](SPEC.md), đặc tả từng module ở [`specs/`](specs/), kết quả nghiệm thu ở từng đặc tả và ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
 
 ## Chạy trên máy
 
@@ -95,7 +95,7 @@ MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec api \
 
 `MSYS_NO_PATHCONV=1` chỉ cần trong Git Bash trên Windows.
 
-Sởi và SARS-CoV-2 nạp cùng cách (`--params '{"pathogen": "measles"}'`, `'{"pathogen": "sars-cov-2"}'`). Sởi tải khoảng 20 giây mỗi ngày. SARS-CoV-2 tải tập mở đầy đủ của Nextstrain mỗi tuần (khoảng 2,3 GB, 15 phút) và chỉ giữ mẫu Việt Nam cùng mẫu bối cảnh châu Á; job dựng cây SARS-CoV-2 còn tải bộ dữ liệu Nextclade mỗi lần dựng, nên cần mạng.
+Sởi và SARS-CoV-2 nạp cùng cách (`--params '{"pathogen": "measles"}'`, `'{"pathogen": "sars-cov-2"}'`). Sởi tải khoảng 20 giây mỗi ngày. SARS-CoV-2 tải tập mở đầy đủ của Nextstrain mỗi tuần (khoảng 2,3 GB, 15 phút) và chỉ giữ mẫu Việt Nam cùng một kho 25.000 mẫu bối cảnh lấy đều theo nước và tháng; job dựng cây SARS-CoV-2 còn tải bộ dữ liệu Nextclade mỗi lần dựng, nên cần mạng.
 
 **4. Dựng cây.** Cây được dựng bằng workflow của Nextstrain, chép nguyên vào `vendor/` (`nextstrain-dengue/`, `nextstrain-measles/`, `nextstrain-ncov/`; xem `VENDORED.md` ở từng thư mục); webapp chọn mẫu rồi chạy workflow với một config overlay. Trong vòng một phút sau khi nạp dữ liệu, lịch của worker tự xếp một việc dựng cây cho mỗi bộ dữ liệu, và worker chạy lần lượt từng việc. Muốn dựng lại ngay một bộ, xếp tay (lệnh in ra mã của việc):
 
@@ -214,7 +214,6 @@ frontend/map-data/  hai file đường biên tỉnh và nguồn của chúng
 deploy/             docker-compose.yml, hai Dockerfile, nginx.conf, script sao lưu (backup/)
 docs/               ADR, kết quả đo, ảnh
 specs/, SPEC.md     đặc tả
-tasks/              kế hoạch và danh sách việc, kèm kết quả nghiệm thu từng mốc
 data/               dữ liệu nạp vào và file build sinh ra; không nằm trong git
 backups/            bản sao lưu; không nằm trong git
 ```
@@ -223,10 +222,10 @@ backups/            bản sao lưu; không nằm trong git
 
 - Chạy trên một máy bằng Docker Compose; chưa triển khai lên server, chưa đo dưới tải. HTTPS mới được thử với chứng chỉ tự ký.
 - Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản mới làm cho DENV1; cây sởi và SARS-CoV-2 mới qua `augur validate`.
-- Mẫu nộp mặc định chưa công bố: chỉ thành viên của phòng xét nghiệm đã nộp nó và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Quyền theo phòng là bản tối thiểu: một tài khoản thuộc đúng một phòng, không có vai trò riêng trong phòng, không xoá phòng ([`specs/SPEC-quyen-lab.md`](specs/SPEC-quyen-lab.md)). Chỉ dengue nhận mẫu nộp.
+- Mẫu nộp mặc định chưa công bố: chỉ thành viên của phòng xét nghiệm đã nộp nó và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Quyền theo phòng là bản tối thiểu: một tài khoản thuộc đúng một phòng, không có vai trò riêng trong phòng, chỉ xoá được phòng trống ([`specs/SPEC-quyen-lab.md`](specs/SPEC-quyen-lab.md)). Chỉ dengue nhận mẫu nộp.
 - Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh.
 - Chưa có đường lây trên bản đồ như Auspice: workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam. Chưa có bố cục unrooted và scatter. Kéo thả file chỉ nhận CSV và TSV, không nhận Excel hay node-data JSON như Auspice (danh sách đủ ở `specs/SPEC-parity.md`).
-- Không có lịch sử bản dựng: viewer chỉ mở bản publish hiện hành của mỗi dataset, không mở được cây của một ngày trước như đường dẫn `<dataset>@YYYY-MM-DD` của nextstrain.org. Giữ mọi bản tốn dung lượng, và mẫu đã ẩn hay bị rút vẫn còn trong các bản cũ.
+- Không có lịch sử bản dựng: viewer chỉ mở bản publish hiện hành của mỗi dataset, không mở được cây của một ngày trước như đường dẫn `<dataset>@YYYY-MM-DD` của nextstrain.org. Ứng dụng chỉ giữ 5 bản gần nhất của mỗi dataset; ẩn hay rút một mẫu gỡ nó khỏi cả các bản đó.
 - Giới hạn đăng nhập theo địa chỉ IP nằm ở nginx (30 lần liền nhau, sau đó một lần mỗi 2 giây). Trên Docker Desktop mọi người dùng tới nginx với cùng một địa chỉ, nên ở máy phát triển giới hạn này là chung.
 - Không có tự đăng ký và không có "quên mật khẩu" qua email (hệ thống không gửi thư): tài khoản do admin tạo, người quên mật khẩu nhờ admin đặt lại. Mật khẩu admin đặt không bị ép đổi ở lần đăng nhập đầu.
 - Mỗi lần nộp tới 20 chuỗi; chuỗi của mẫu đã nộp không sửa được (chuỗi khác là mẫu khác).

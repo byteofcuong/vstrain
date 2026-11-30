@@ -210,7 +210,7 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 
 ## Open Questions
 
-1. Tên chính thức của dự án.
+1. ~~Tên chính thức của dự án.~~ *Đã quyết (2026-10-28, ADR-014): VStrain.*
 2. Các ngưỡng ở Success Criteria có đúng với kỳ vọng của bạn và của giảng viên hướng dẫn không.
 3. (`accounts`) Ai được tạo tài khoản: chỉ admin, hay cho tự đăng ký?
 4. ~~(`submission`) Mẫu nộp qua web hiện công khai ngay khi đạt QC, hay cần admin duyệt?~~ *Đã quyết (2026-10-27, ADR-012): mẫu nộp chưa công bố cho tới khi người nộp hoặc admin công bố nó.*
@@ -222,4 +222,4 @@ Trần của tiêu chí 4 và 4b do chính dữ liệu quyết định: 1.999 b�
 - Build frontend bằng Node 24 portable trên máy; chạy được offline hoàn toàn (không font, không CDN ngoài).
 - Định dạng cột giữ JSON. Số đo ở T6.11 không cho lý do để đổi: `tree.json` 3,48 MB ở 35 nghìn tip và 10,05 MB ở 100 nghìn tip, khung hình đầu 313 ms và 464 ms (máy cục bộ, chưa nén). Xét lại nếu phép đo trên mạng chậm cho kết quả khác.
 - Tài khoản do admin tạo (CLI); có bảng `audit_log` đơn giản.
-- Mẫu nộp hiện ngay với nhãn "tạm" sau khi qua kiểm tra chất lượng; admin có nút ẩn. Mỗi lần nộp một chuỗi.
+- Mẫu nộp hiện ngay với nhãn "tạm" sau khi qua kiểm tra chất lượng; admin có nút ẩn. Mỗi lần nộp một chuỗi. *Đã đổi: từ Phase 36 nộp tới 20 chuỗi một lần; từ Phase 38 (ADR-012) mẫu nộp chưa công bố cho tới khi được công bố.*

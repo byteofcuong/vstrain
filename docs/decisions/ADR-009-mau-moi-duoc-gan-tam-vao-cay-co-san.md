@@ -46,7 +46,7 @@ Build của hệ thống này đã xuất cây ở dạng Nextclade dùng đư�
 - Loại: tên là thứ Nextclade trả về và là thứ bền; chỉ số được tra từ đúng file đang phát, lúc trả lời.
 
 ## Consequences
-- Từ lúc gửi form tới lúc mẫu là tip tạm công khai: trung vị 1,07 giây trên build DENV1 thật (1.964 tip, 20 lần, qua nginx), so với 771 giây nếu dựng lại. Số đo ở `do-dac/results/W7-nop-mau/`.
+- Từ lúc gửi form tới lúc mẫu là tip tạm công khai: trung vị 1,07 giây trên build DENV1 thật (1.964 tip, 20 lần, qua nginx), so với 771 giây nếu dựng lại. Số đo ở `do-dac/results/W7-nop-mau/`. *Ghi thêm (2026-11-29): baseline đúng là Nextclade chạy tay trên cây đang phát, 0,36 giây; dựng lại cả cây là việc để mẫu thành tip thật, không phải để biết mẫu rơi vào đâu ([`docs/KET-QUA.md`](../KET-QUA.md), mục "Đọc lại sau review"). Từ Phase 38 tip tạm không công khai cho tới khi mẫu được công bố, và từ Phase 34 tip tạm lọc được và lên bản đồ.*
 - Vị trí của tip tạm là ước lượng: theo prototype A, khoảng một phần mười số mẫu sẽ có hàng xóm gần nhất khác đi sau khi cây được dựng lại. Giao diện gọi nó là "tạm" ở mọi nơi nó xuất hiện. Độ chính xác trên chính ứng dụng chưa được đo (mốc M7).
 - Có một khoảng thời gian mẫu ở hai trạng thái nối tiếp nhau trong cùng một job: đã được nhận, rồi mới được gắn. API coi mẫu là "đang xử lý" cho tới khi job thử gắn xong.
 - Tip tạm không có mặt trong các cột thuộc tính của build, nên chưa lọc được theo thuộc tính và chưa lên bản đồ.
