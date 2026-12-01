@@ -47,6 +47,25 @@ def test_every_vendored_workflow_is_exactly_the_one_listed_in_its_checksums(path
     assert len(names) == len(listed) == files
 
 
+def test_the_vendored_genotype_datasets_are_exactly_the_ones_listed_and_a_changed_byte_is_caught(tmp_path):
+    # Phase 72, G5: dataset genotype Nextclade của dengue, một thư mục mỗi serotype.
+    root = DENGUE.genotype.root
+    assert verify_vendored(root) == []
+    names = {line.split("  ", 1)[1] for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines()}
+    for key in ("denv1", "denv2", "denv3", "denv4"):
+        assert {f"{key}/pathogen.json", f"{key}/tree.json", f"{key}/reference.fasta"} <= names
+    assert len(names) == 28
+
+    target = tmp_path / "nextclade-dengue"
+    shutil.copytree(root, target)
+    tree = target / "denv2" / "tree.json"
+    data = bytearray(tree.read_bytes())
+    data[len(data) // 2] ^= 0x01
+    tree.write_bytes(bytes(data))
+
+    assert verify_vendored(target) == ["changed: denv2/tree.json"]
+
+
 def test_a_changed_file_is_caught(copy):
     snakefile = copy / "phylogenetic" / "Snakefile"
     snakefile.write_bytes(snakefile.read_bytes() + b"\nshell('touch pwned')\n")

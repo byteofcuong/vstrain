@@ -173,6 +173,28 @@ class _GeneAlignment(_Strict):
     uncertain_branch_substitutions: int | None = Field(default=None, gt=0)
 
 
+class _Genotype(_Strict):
+    # Dataset genotype Nextclade đã chép vào `vendor/` (có `SHA256SUMS`), tính từ gốc repo; dataset của lineage K ở
+    # thư mục con K (Phase 72).
+    datasets: str
+    # Cột ghi vào `meta` của mẫu nộp: tên cột → regex trên clade Nextclade, nhóm 1 là giá trị; không khớp thì ô trống.
+    columns: dict[Name, str]
+
+    @field_validator("columns")
+    @classmethod
+    def _patterns(cls, columns: dict[str, str]) -> dict[str, str]:
+        if not columns:
+            raise ValueError("must list at least one column")
+        for name, pattern in columns.items():
+            try:
+                compiled = re.compile(pattern)
+            except re.error as error:
+                raise ValueError(f"{name}: {error}") from None
+            if compiled.groups != 1:
+                raise ValueError(f"{name}: the pattern needs exactly one group")
+        return columns
+
+
 class _Alignment(_Strict):
     nextclade_args: list[NextcladeArg]
     # Cành gắn từ mức này (số thay thế, cây genome) thì tip tạm là "vị trí không chắc" (Phase 55).
@@ -181,6 +203,8 @@ class _Alignment(_Strict):
     qc: dict[QcRuleName, _QcRule] | None = None
     # Mỗi gen khác genome của workflow; reference của gen nằm ở `<lineage>/<gen>/` (Phase 54).
     genes: dict[Name, _GeneAlignment] = {}
+    # Genotype của mẫu nộp, như ingest của Nextstrain gán cho bản ghi GenBank (Phase 72).
+    genotype: _Genotype | None = None
 
 
 class _Lineage(_Strict):
@@ -300,6 +324,25 @@ class Prefilter:
 
 
 @dataclass(frozen=True)
+class Genotype:
+    """Dataset genotype Nextclade cho mẫu nộp (Phase 72): thư mục đã chép, và cách đọc các cột từ clade."""
+
+    root: Path  # thư mục đã chép, có `SHA256SUMS`; dataset của lineage K ở `root / K`
+    columns: tuple[tuple[str, str], ...]  # (tên cột, regex trên clade; nhóm 1 là giá trị)
+
+    def dataset(self, lineage: str) -> Path:
+        return self.root / lineage
+
+    def values(self, clade: str) -> dict[str, str]:
+        """Các cột của một clade Nextclade; clade trống hay không khớp thì ô trống, như `csvtk mutate` của ingest."""
+        values = {}
+        for name, pattern in self.columns:
+            match = re.match(pattern, clade)
+            values[name] = (match.group(1) or "") if match else ""
+        return values
+
+
+@dataclass(frozen=True)
 class Source:
     metadata_url: str
     sequences_url: str
@@ -372,6 +415,8 @@ class Pathogen:
     context_candidates: int | None = None  # workflow chọn bối cảnh trong tới chừng này ứng viên (ncov)
     # Accession luôn vào cây, ngoài trần (danh sách luôn giữ của workflow, `workflow.include`).
     included_accessions: frozenset[str] = frozenset()
+    # Dataset genotype cho mẫu nộp (Phase 72); rỗng: mẫu nộp không được gán genotype.
+    genotype: Genotype | None = None
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -476,6 +521,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         else None
     )
     genome_threshold = raw.alignment.uncertain_branch_substitutions if raw.alignment else None
+    genotype = _genotype(raw, repo_root, vendor)
 
     def gene_references(key: str) -> dict[str, GeneReference]:
         # Quy ước: reference của gen G cho lineage K ở `K/G/` (sinh bằng `scripts/gene_reference.py`).
@@ -567,7 +613,24 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         context_candidates=raw.selection.context_candidates,
         global_tree_url=raw.global_tree_url,
         included_accessions=frozenset(included),
+        genotype=genotype,
     )
+
+
+def _genotype(raw: _Pathogen, repo_root: Path, vendor: Path) -> Genotype | None:
+    """Dataset genotype đã khai: thư mục dưới `vendor/` có `SHA256SUMS`, và một dataset cho mỗi lineage."""
+    item = raw.alignment.genotype if raw.alignment else None
+    if item is None:
+        return None
+    field = "alignment.genotype.datasets"
+    root = _inside(repo_root, item.datasets, field)
+    if root.resolve() == vendor or not root.resolve().is_relative_to(vendor) or not (root / "SHA256SUMS").is_file():
+        raise PathogenConfigError(
+            f"{field}: {item.datasets!r} must be a vendored folder (with SHA256SUMS) under vendor/"
+        )
+    for lineage in raw.lineages:
+        _file(root, f"{lineage.key}/pathogen.json", field)
+    return Genotype(root=root, columns=tuple(item.columns.items()))
 
 
 def _describe(error: ValidationError) -> str:

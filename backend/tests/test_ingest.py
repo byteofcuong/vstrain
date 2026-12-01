@@ -51,6 +51,8 @@ with (FIXTURES / "dengue_e_gene.tsv").open(encoding="utf-8", newline="") as _han
     E_GENE = list(csv.DictReader(_handle, delimiter="\t"))
 with (FIXTURES / "dengue_e_gene.fasta").open() as _handle:
     E_GENE_SEQUENCES = dict(read_fasta(_handle))
+# `genotype_nextclade` mà ingest của Nextstrain gán cho các bản ghi gen E ở trên (đọc từ dữ liệu đã nạp, 2026-12-12).
+E_GENE_GENOTYPES = {"OP090342": "1I_E.1", "PP434971": "2II_F.1.1", "MH594462": "3I_A.1.2", "OP503410": "4I_A.1.1"}
 
 
 @pytest.fixture
@@ -125,15 +127,18 @@ def test_the_serotype_is_found_without_the_lab_naming_it(session, lab, tmp_path)
         "lineage": "denv2",
         "kind": "genome",
         "reject_code": None,
+        "genotype_error": None,
         "status": "accepted",
         "placed_on": [],  # chưa có dataset DENV2 nào để đặt lên
         "full": [],
     }
     assert (sample.status, alignment.lineage, alignment.status) == ("accepted", "denv2", "aligned")
     assert float(sample.meta["E_coverage"]) >= 0.9
-    # Mỗi reference được thử một lần, mỗi lần là một bước có số đo.
+    # Genotype như ingest của Nextstrain đã gán cho chính bản ghi GenBank này (Phase 72).
+    assert (sample.meta["genotype_nextclade"], sample.meta["major_lineage"]) == ("2II_A.2.2", "2II_A")
+    # Mỗi reference được thử một lần, mỗi lần là một bước có số đo; genotype chạy một lần, theo lineage đã tìm.
     steps = session.scalars(select(JobStep.name).order_by(JobStep.position)).all()
-    assert steps == ["nextclade-version", "align-denv1", "align-denv2", "align-denv3", "align-denv4"]
+    assert steps == ["nextclade-version", "align-denv1", "align-denv2", "align-denv3", "align-denv4", "genotype-denv2"]
     assert service.describe(session, [sample.id])[0]["stage"] == "accepted"
 
 
@@ -152,6 +157,9 @@ def test_a_sequence_that_is_not_dengue_is_rejected_with_the_reason(session, lab,
     )
     assert (sample.status, submission.reject_code) == ("rejected", "NOT_THIS_PATHOGEN")
     assert submission.reject_message
+    # Mẫu bị từ chối không chạy genotype (Phase 72).
+    assert "genotype_error" not in result
+    assert not [step for step in session.scalars(select(JobStep.name)) if step.startswith("genotype")]
     assert session.get(SampleAlignment, sample.id).status == "failed"
     described = service.describe(session, [sample.id])[0]
     assert (described["stage"], described["lineage"]) == ("rejected", None)
@@ -203,6 +211,22 @@ def test_a_sequence_of_only_the_e_gene_is_taken_for_its_serotype_with_the_covera
     )
     # Cùng số với cột `E_coverage` mà ingest của Nextstrain tính cho đúng bản ghi GenBank ấy.
     assert float(sample.meta["E_coverage"]) == float(row["E_coverage"]) == 1.0
+    # Phase 72, G1: chuỗi chỉ có gen E cũng được gán genotype, như ingest gán cho bản ghi ấy.
+    assert sample.meta["genotype_nextclade"] == E_GENE_GENOTYPES[row["accession"]]
+    assert result["genotype_error"] is None
+
+
+@pytest.mark.tools
+def test_a_changed_genotype_dataset_does_not_stop_the_sample_from_being_accepted(session, lab, tmp_path, monkeypatch):
+    # Phase 72, G3: dataset genotype bị sửa thì không chạy Nextclade với nó; mẫu vẫn được nhận và gắn tạm.
+    from app.submissions import genotype
+
+    monkeypatch.setattr(genotype, "verify_vendored", lambda root: ["changed: denv2/tree.json"])
+    sample, result = check(session, lab, tmp_path, genome(DENV2), collection_date="2023")
+
+    assert (result["status"], result["kind"]) == ("accepted", "genome")
+    assert result["genotype_error"].startswith("GenotypeDatasetChanged")
+    assert "genotype_nextclade" not in sample.meta
 
 
 @pytest.mark.tools
@@ -270,6 +294,7 @@ def test_a_submitted_genome_becomes_a_provisional_tip_and_then_a_tip_of_the_next
         "lineage": "denv1",
         "kind": "genome",
         "reject_code": None,
+        "genotype_error": None,
         "status": "accepted",
         "placed_on": ["dengue-denv1"],
         "full": [],
@@ -463,6 +488,9 @@ def test_a_sequence_of_only_the_e_gene_becomes_a_provisional_tip_of_the_e_tree_o
         assert 0 <= placed.private_mutations < 60, placed.private_mutations
     tips = client.get("/api/datasets/dengue-denv1-e/placements").json()["items"]
     assert sorted(tip["internalId"] for tip in tips) == sorted([e_only.internal_id, whole_sample.internal_id])
+    # Phase 72, G2: tip tạm trên cây gen E mang genotype ở cột clade của cây (`major_lineage`), như tip GenBank.
+    genotypes = {tip["internalId"]: tip["attributes"]["major_lineage"] for tip in tips}
+    assert genotypes == {e_only.internal_id: "1I_E", whole_sample.internal_id: "1I_E"}
 
     # Phase 55, C1: gắn với QC của dataset Nextclade; chuỗi thật không lệch khung là "good".
     for sample in (e_only, whole_sample):

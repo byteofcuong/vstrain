@@ -27,6 +27,7 @@ from app.samples.importer import import_genbank
 from app.samples.report import geo_report
 from app.scheduling import schedule
 from app.scheduling.schedule import BUILD_JOB, BuildAlreadyWaiting, request_build
+from app.submissions.genotype import queue_genotype
 from app.submissions.ingest import queue_gene_coverage
 
 
@@ -49,6 +50,9 @@ def init_db(args: argparse.Namespace) -> None:
         # Mẫu nộp đã nhận trước Phase 54 chưa có độ phủ gen: tính bù bằng một job (cần Nextclade, chạy ở worker).
         if queue_gene_coverage(session):
             print("Đã xếp job tính độ phủ gen cho mẫu nộp cũ.")
+        # Mẫu nộp chưa được gán genotype (nhận trước Phase 72, hay lần gán trước hỏng).
+        if queue_genotype(session):
+            print("Đã xếp job gán genotype cho mẫu nộp.")
 
 
 def run_import_genbank(args: argparse.Namespace) -> None:

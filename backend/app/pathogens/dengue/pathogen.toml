@@ -65,6 +65,14 @@ uncertain_branch_substitutions = 60
 frameShifts = { enabled = true }
 stopCodons = { enabled = true }
 
+[alignment.genotype]
+# Genotype của mẫu nộp (Phase 72), như ingest của nextstrain/dengue gán cho bản ghi GenBank: Nextclade với dataset
+# genotype community/v-gen-lab/dengue/<serotype> (rule `run_nextclade`), chép ở bản ghim vào vendor/ (VENDORED.md).
+datasets = "vendor/nextclade-dengue"
+# Cột lấy từ clade của Nextclade theo rule `concat_genotype_nextclade_results` và `infer_major_lineage` của ingest:
+# `major_lineage` là cột clade của cây gen E (`prepare_auspice_config` của workflow).
+columns = { genotype_nextclade = "^(.+)$", genotype = "^([0-9][A-Z]+)", major_lineage = "^([0-9][A-Z]+(?:_[A-Z])?)", minor_lineage = "^(.+)$" }
+
 [alignment.genes.E]
 # Gắn mẫu lên cây gen E: tham số của rule `align_and_extract_E` (rules/prepare_sequences_E.smk của workflow). Reference
 # của gen ở `denvN/E/`, sinh bằng `scripts/gene_reference.py` (NGUON.md).

@@ -48,6 +48,9 @@ _FROM_META = (
     "host_type",
     "host_genus",
 )
+# Cột genotype mà hệ thống gán cho mẫu nộp bằng Nextclade, như ingest gán cho bản ghi GenBank (Phase 72,
+# `app/submissions/genotype.py`). `major_lineage` là cột clade của cây gen E.
+_SUBMISSION_GENOTYPE = ("major_lineage", "minor_lineage")
 _CONTROL = re.compile(r"[\t\r\n]")
 
 
@@ -104,8 +107,9 @@ def metadata_row(row: Any, lineage_column: str) -> list[str]:
     )
     if row.source == "submission":
         # Chỉ thứ hệ thống tự xác định; mọi thứ người nộp gõ (tên, nơi lấy mẫu, vật chủ) ở lại database.
-        # Mọi mẫu nộp là mẫu trong nước: vùng của nước nhà.
+        # Mọi mẫu nộp là mẫu trong nước: vùng của nước nhà. Genotype do Nextclade gán (Phase 72); chưa gán thì trống.
         values.update(region=settings.home_region, serotype_genbank=row.lineage)
+        values.update({column: (row.meta or {}).get(column) for column in _SUBMISSION_GENOTYPE})
     else:
         values.update({column: row.meta.get(column) for column in _FROM_META}, accession=row.accession)
         values["host"] = row.host

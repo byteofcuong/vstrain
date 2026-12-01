@@ -1243,6 +1243,7 @@ const MESSAGES = {
   jobKind_align_pending: { vi: "Gióng mẫu đã nhập", en: "Align imported samples" },
   jobKind_build_dataset: { vi: "Dựng cây", en: "Build tree" },
   jobKind_gene_coverage: { vi: "Tính bù độ phủ gen E", en: "Fill in E gene coverage" },
+  jobKind_genotype: { vi: "Gán genotype cho mẫu nộp", en: "Assign genotypes to submitted samples" },
   jobKind_ingest_genbank: { vi: "Nạp GenBank hằng ngày", en: "Daily GenBank update" },
   jobKind_ingest_sample: { vi: "Kiểm tra mẫu nộp", en: "Check submitted sample" },
   jobKind_place_pending: { vi: "Gắn lại mẫu tạm", en: "Re-place provisional samples" },

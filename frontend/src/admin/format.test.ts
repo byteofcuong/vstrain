@@ -53,6 +53,7 @@ describe("jobs", () => {
       "align_pending",
       "build_dataset",
       "gene_coverage",
+      "genotype",
       "ingest_genbank",
       "ingest_sample",
       "place_pending",

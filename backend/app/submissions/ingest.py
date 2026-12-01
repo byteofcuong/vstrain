@@ -16,6 +16,7 @@ from app.models import Job, JobStatus, Sample, SampleAlignment, SampleSequence, 
 from app.pathogens import Lineage, Pathogen, get_lineage, get_pathogen
 from app.pathogens.registry import PATHOGENS
 from app.submissions.align import align_sequences, nextclade_version, raw_sequences, read_translations, store_alignments
+from app.submissions.genotype import record_genotype
 from app.submissions.kinds import (
     coverage_key,
     gene_coverage,
@@ -105,7 +106,11 @@ def check_sample(context: JobContext, sample: Sample, submission: Submission) ->
     sample.status = (SampleStatus.ACCEPTED if code is None else SampleStatus.REJECTED).value
     submission.reject_code, submission.reject_message = code, message
     session.commit()
-    return {"lineage": best["lineage"] if best["status"] == "aligned" else None, "kind": kind, "reject_code": code}
+    result = {"lineage": best["lineage"] if best["status"] == "aligned" else None, "kind": kind, "reject_code": code}
+    if code is None and pathogen.genotype is not None:
+        # Sau khi kết luận đã commit: genotype không quyết định nhận hay từ chối (Phase 72).
+        result["genotype_error"] = record_genotype(context, pathogen, best["lineage"], sample, raw)
+    return result
 
 
 def ingest_sample(context: JobContext) -> dict[str, Any]:

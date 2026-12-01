@@ -33,10 +33,10 @@ Loại trước khi chọn là để không phí ngân sách: ở Phase 20, 145/
 ### Đầu vào cho workflow (`app/build/inputs.py`, dòng metadata ở `app/build/metadata.py`)
 
 Trong `phylogenetic/data/` của bản chép:
-- `metadata_<serotype>.tsv`, cột theo schema ingest Nextstrain: `vs_id` (= mã nội bộ, `strain_id_field`), `strain` (= mã nội bộ), `accession`, `date`, `region`, `country`, `host`, `is_lab_host`, `serotype_genbank`, `genotype_nextclade`, `major_lineage`, `minor_lineage`, `authors`, `institution`, `url`, `host_type`, `host_genus`.
+- `metadata_<serotype>.tsv`, cột theo schema ingest Nextstrain, đúng `METADATA_COLUMNS` của `app/build/metadata.py`: `vs_id` (= mã nội bộ, `strain_id_field`), `strain` (= mã nội bộ), `accession`, `date`, `region`, `country`, `host`, `is_lab_host`, `serotype_genbank`, `major_lineage`, `minor_lineage`, `authors`, `url`, `host_type`, `host_genus`. (Bản trước của đoạn này còn ghi `genotype_nextclade` và `institution`, hai cột đã bỏ ở Phase 52 vì workflow không đọc; review lần ba, A10.)
   - **Tên hiển thị, địa danh gốc và ngày nguyên văn không bao giờ vào file** (giữ ADR-003; plan đề xuất `strain` = tên hiển thị, không theo vì workflow không cần, và bản publish lấy chúng từ database). Cột nào không có giá trị thì để trống.
   - `date` viết từ `date_min`/`date_max`: một ngày; `YYYY-MM-XX` khi đúng trọn một tháng; `YYYY-XX-XX` khi đúng trọn một năm; khoảng khác viết `YYYY-MM-DD/YYYY-MM-DD` (Augur 34 hiểu dạng này). Bản cũ viết khoảng vắt hai năm thành `XXXX-XX-XX`, tức "không biết ngày".
-  - Mẫu nộp: `region = Asia`, `serotype_genbank` = lineage đã xác định lúc nộp, `is_lab_host` trống.
+  - Mẫu nộp: `region = Asia`, `serotype_genbank` = lineage đã xác định lúc nộp, `is_lab_host` trống; `major_lineage`, `minor_lineage` là genotype mà hệ thống gán bằng Nextclade lúc nhận mẫu (Phase 72, `SPEC-gen-e.md`), trống khi chưa gán.
 - `sequences_<serotype>.fasta`: chuỗi gốc, header là mã nội bộ.
 - `exclude.txt`, `include.txt`: rỗng (mẫu đã được loại lúc chọn; danh sách của workflow khoá theo accession nên không khớp tên mẫu).
 

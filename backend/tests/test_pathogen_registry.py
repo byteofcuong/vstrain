@@ -25,6 +25,12 @@ def config(tmp_path) -> Path:
     defaults = tmp_path / "vendor" / "nextstrain-dengue" / "phylogenetic" / "defaults"
     defaults.mkdir()
     (defaults / "exclude.txt").write_text("# Format: <accession>\nJF260983 # sylvatic\n", encoding="utf-8")
+    # Dataset genotype đã chép (Phase 72): một thư mục có `SHA256SUMS`, mỗi lineage một dataset.
+    genotype = tmp_path / "vendor" / "nextclade-dengue"
+    for key in ("denv1", "denv2", "denv3", "denv4"):
+        (genotype / key).mkdir(parents=True)
+        (genotype / key / "pathogen.json").write_text("{}", encoding="utf-8")
+    (genotype / "SHA256SUMS").write_text("", encoding="utf-8")
     return tmp_path / "pathogens" / "dengue" / "pathogen.toml"
 
 
@@ -328,6 +334,8 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         (GLOBAL_URL, 'global_tree_url = "https://nextstrain.org/dengue/denv1"'),
         # Phase 70 (#15): ngưỡng độ phủ gen chỉ còn ở cửa nộp, cây không đọc nó.
         ("min_gene_coverage = 0.9", "min_gene_coverage = 0.8"),
+        # Phase 72: genotype của mẫu nộp; cây đọc ô của mẫu (hash đầu vào), không đọc cấu hình này.
+        ("columns = { genotype_nextclade", 'columns = { x = "^(.)", genotype_nextclade'),
     ],
     ids=[
         "name_vi",
@@ -347,6 +355,7 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "date_caveat removed",
         "global_tree_url",
         "min_gene_coverage",
+        "genotype columns",
     ],
 )
 def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_config_hash(config, old, new):
@@ -428,6 +437,7 @@ def test_a_dataset_without_a_schedule_is_allowed(config):
 DENV1_FASTA = 'reference_fasta = "denv1/reference.fasta"'
 FIRST_DATASET_SLUG = 'slug = "dengue-all"\n'
 ALL_PATH = 'url_path = "/dengue/all/genome"'
+GENOTYPE_DIR = 'datasets = "vendor/nextclade-dengue"'
 
 BROKEN = [
     # (chuỗi cũ, chuỗi mới, trường phải được nêu trong lỗi)
@@ -544,6 +554,15 @@ BROKEN = [
     (GLOBAL_URL, 'global_tree_url = "javascript:alert(1)"', "global_tree_url"),
     (GLOBAL_URL, 'global_tree_url = "https://"', "global_tree_url"),
     (GLOBAL_URL, 'global_tree_url = "https://nextstrain.org/a b"', "global_tree_url"),
+    # Genotype của mẫu nộp (Phase 72).
+    (GENOTYPE_DIR, 'datasets = "vendor/nextstrain-dengue/phylogenetic"', "alignment.genotype.datasets"),
+    (GENOTYPE_DIR, 'datasets = "vendor"', "alignment.genotype.datasets"),
+    (GENOTYPE_DIR, 'datasets = "../elsewhere"', "alignment.genotype.datasets"),
+    (GENOTYPE_DIR, 'datasets = "vendor/none"', "alignment.genotype.datasets"),
+    ('genotype = "^([0-9][A-Z]+)"', 'genotype = "^([0-9][A-Z]+"', "columns"),
+    ('genotype = "^([0-9][A-Z]+)"', 'genotype = "^([0-9])([A-Z]+)"', "columns"),
+    ('genotype = "^([0-9][A-Z]+)"', 'genotype = "^[0-9][A-Z]+"', "columns"),
+    ('genotype = "^([0-9][A-Z]+)"', '"bad name" = "^(.+)"', "columns"),
 ]
 
 
@@ -559,6 +578,41 @@ def test_a_broken_config_is_refused_with_the_file_and_the_field_in_the_message(c
     message = str(refused.value)
     assert str(config) in message
     assert field in message
+
+
+def test_a_lineage_without_a_genotype_dataset_is_refused(config):
+    (config.parents[2] / "vendor" / "nextclade-dengue" / "denv3" / "pathogen.json").unlink()
+
+    with pytest.raises(PathogenConfigError, match=r"alignment\.genotype\.datasets"):
+        load(config)
+
+
+def test_a_genotype_folder_without_checksums_is_refused(config):
+    # Dataset chép mà không có `SHA256SUMS` thì không kiểm được trước khi chạy (G5).
+    (config.parents[2] / "vendor" / "nextclade-dengue" / "SHA256SUMS").unlink()
+
+    with pytest.raises(PathogenConfigError, match=r"alignment\.genotype\.datasets: .*SHA256SUMS"):
+        load(config)
+
+
+def test_the_dengue_genotype_columns_are_those_of_the_ingest_of_nextstrain():
+    # Rule `infer_major_lineage` của ingest nextstrain/dengue, với chính ví dụ trong docstring của nó.
+    genotype = get_pathogen("dengue").genotype
+
+    assert genotype.root == PATHOGENS_DIR.parents[2] / "vendor" / "nextclade-dengue"
+    assert genotype.dataset("denv2") == genotype.root / "denv2"
+    assert genotype.values("1I_A.2.3") == {
+        "genotype_nextclade": "1I_A.2.3",
+        "genotype": "1I",
+        "major_lineage": "1I_A",
+        "minor_lineage": "1I_A.2.3",
+    }
+    assert genotype.values("2II_B")["major_lineage"] == "2II_B"
+    assert genotype.values("4III")["major_lineage"] == "4III"
+    columns = ("genotype_nextclade", "genotype", "major_lineage", "minor_lineage")
+    assert genotype.values("") == dict.fromkeys(columns, "")
+    for other in ("measles", "sars-cov-2"):
+        assert get_pathogen(other).genotype is None
 
 
 @pytest.mark.parametrize("name", ["reference.fasta", "reference.gb", "annotation.gff3"])

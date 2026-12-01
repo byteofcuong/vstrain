@@ -180,3 +180,96 @@ Năm phát hiện mức thấp. Mỗi phát hiện đã kiểm lại trong mã v
 - Nghiệm thu ở R1 (2026-11-19, `docs/KET-QUA.md`, mục "Dựng lại 12 cây sau Phase 52–54"): đạt. Một chuỗi gen E
   thật nộp qua giao diện thành tip chính thức của `dengue-denv1-e`, hàng xóm gần nhất trùng với lúc gắn tạm (4/4);
   tiêu chí 1b cho cây gen E DENV1 20/20 (trần 20/20); tiêu chí 1 cho chuỗi gen E trung vị 1,93 giây.
+
+## Phase 72: genotype của mẫu nộp (review lần ba, #1)
+
+### Objective
+
+Cây gen E tô clade theo cột metadata `major_lineage` (`prepare_auspice_config` của workflow dengue: `clade_membership`
+ở cây genome, `major_lineage` ở cây gen E). Bản ghi GenBank có cột đó từ ingest của Nextstrain; mẫu nộp thì không, nên
+trên năm cây gen E mẫu nộp luôn có clade trống, cả khi là tip tạm lẫn khi đã thành tip chính thức. Phase này gán cho mẫu
+nộp đúng các cột mà ingest gán cho bản ghi GenBank, bằng đúng cách của ingest.
+
+### Thiết kế
+
+- **Dataset:** `community/v-gen-lab/dengue/denv1..4` của Nextclade, dataset mà ingest dùng (`ingest/rules/nextclade.smk`,
+  rule `get_nextclade_dataset`), tag `2026-10-06--17-37-18Z`, chép vào `vendor/nextclade-dengue/` có `SHA256SUMS`
+  (`VENDORED.md`). Không tải gì lúc chạy.
+- **Cấu hình:** `[alignment.genotype]` của `pathogen.toml`: `datasets` (thư mục dưới `vendor/`, có `SHA256SUMS`, một
+  dataset mỗi lineage) và `columns` (tên cột → regex trên clade, nhóm 1 là giá trị). Dengue khai bốn cột theo rule
+  `concat_genotype_nextclade_results` và `infer_major_lineage` của ingest: `genotype_nextclade` (cả clade), `genotype`
+  (`^([0-9][A-Z]+)`), `major_lineage` (`^([0-9][A-Z]+(?:_[A-Z])?)`), `minor_lineage` (cả clade). Khối nằm dưới
+  `[alignment]`, vốn ngoài hash cấu hình: cây đọc ô của mẫu, không đọc khối này.
+- **Lúc nhận mẫu** (`check_sample`, sau khi kết luận đã commit): kiểm dataset với `SHA256SUMS`, chạy `nextclade run
+  --input-dataset=<datasets>/<lineage>` một lần theo lineage đã tìm, ghi bốn cột vào `sample.meta`. Clade trống hay không
+  khớp thì ô trống (mẫu đã được xét). Nextclade hỏng hay dataset bị sửa: mẫu vẫn được nhận, `genotype_error` của job nói
+  lý do, chưa có cột nào (`app/submissions/genotype.py`).
+- **File metadata:** nhánh mẫu nộp của `metadata_row` ghi `major_lineage`, `minor_lineage` từ `meta` (hai cột trong
+  `METADATA_COLUMNS`). Tip tạm có cùng giá trị qua `provisional_attributes` (cùng hàm).
+- **Tính bù:** job `genotype` (`init-db` xếp, ưu tiên `INTERACTIVE`) cho mẫu nộp đã nhận hay bị ẩn, gióng được, chưa có
+  khoá `genotype_nextclade`. Không ghi đè mẫu đã được xét (kể cả khi lần nhận mẫu ghi trong lúc job chạy); mẫu bị xoá giữa
+  chừng thì bỏ qua.
+- **Hash đầu vào:** đổi với dataset có mẫu nộp đã gán genotype được chọn (ô mới); database phát triển có 0 mẫu nộp nên
+  12 hash y hệt.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Kiểm bằng |
+|---|---|---|
+| G1 | Mẫu nộp có `genotype_nextclade`, `major_lineage`, `minor_lineage` trong `meta` ngay sau khi nhận, khớp giá trị ingest gán cho cùng chuỗi | `test_genotype.py`, `test_ingest.py` (Nextclade thật) |
+| G2 | Ô `major_lineage` của mẫu nộp trong file metadata không trống; tip tạm trên cây gen E mang genotype | `test_genotype.py`, `test_ingest.py` (cây gen E thật) |
+| G3 | Nextclade hỏng, đầu ra thiếu cột `clade` hay dataset bị sửa: mẫu vẫn được nhận, không có genotype, job ghi lý do | `test_genotype.py`, `test_ingest.py` |
+| G4 | 12 `inputs_hash` y hệt trước và sau phase | `hash_dau_vao.py` trên cùng dữ liệu |
+| G5 | `verify_vendored` bắt một byte đổi trong dataset đã chép | `test_vendor.py` |
+| G6 | Job tính bù chạy lại được, không ghi đè genotype đã có; mẫu bị xoá giữa lúc chạy không làm job hỏng | `test_genotype.py` |
+
+### Quyết định khi làm
+
+- **Không dùng `nextclade/datasets/denvN` của repo `nextstrain/dengue`.** Plan định chép thư mục đó (đã có trong
+  `repos/`), nhưng nó là bản cũ với tên clade kiểu `DENV1/I`. Chạy thử trên 400 bản ghi GenBank Việt Nam (100 mỗi
+  serotype): bản cũ khớp 0/400 với `genotype_nextclade` của ingest, dataset cộng đồng tag `2026-10-06--17-37-18Z` khớp
+  400/400 (`do-dac/scripts/p72-genotype/thu_genotype.py`). Người dùng duyệt tải bốn dataset này.
+- **Genotype không là điều kiện nhận mẫu.** Nó chỉ là một cột của cây; một chuỗi Nextclade không gán được clade vẫn là
+  một genome hay gen E hợp lệ.
+- **Đầu ra thiếu cột `clade` hay `seqName` là lỗi** (`GenotypeOutputUnreadable`), không phải "không có clade": coi
+  nó là ô trống thì mẫu bị đánh dấu đã xét và không bao giờ được tính bù.
+- **Job tính bù gộp bằng `meta || {...}` ở tầng SQL**, điều kiện "chưa có `genotype_nextclade`" nằm trong `WHERE`. Đọc
+  `meta` lên Python rồi ghi lại cả cột thì mất khoá mà job khác (độ phủ gen) ghi vào cùng mẫu trong lúc đó.
+
+### Kết quả
+
+| # | Kết quả |
+|---|---|
+| G1 | Đạt. Nextclade thật trên hai genome của bộ thử cho đúng `genotype_nextclade` của ingest (1I_E.4, 2II_A.2.2); qua cửa nộp mẫu, bốn cột có trong `meta`. Cổng: 400/400 bản ghi Việt Nam khớp |
+| G2 | Đạt. Ô `major_lineage`, `minor_lineage` của mẫu nộp trong file metadata; tip tạm trên cây gen E thật mang `major_lineage` |
+| G3 | Đạt. Nextclade mã thoát khác 0, đầu ra thiếu cột, dataset lệch checksum: mẫu `accepted`, `genotype_error` nói lý do, job tính bù được xếp; mẫu bị từ chối không chạy genotype |
+| G4 | Đạt. 12 `inputs_hash` y hệt giữa `main` và nhánh trên cùng dữ liệu; test riêng: mẫu nộp có genotype đổi hash, ô trống thì không |
+| G5 | Đạt. Đổi một byte của `denv2/tree.json` bị `verify_vendored` bắt |
+| G6 | Đạt. Chạy lại không làm gì; mẫu đã xét không bị ghi đè; mẫu bị xoá giữa chừng bị bỏ qua; khoá do job khác ghi trong lúc chạy còn nguyên |
+
+Kiểm chứng: pytest api 1.813 passed / 26 skipped (trước khi thêm test đua của review), worker 1.840 (có test đua và các test chạy Nextclade thật); ruff sạch;
+vitest 857, typecheck, lint sạch; `npm run e2e` 165/1, `npm run e2e:web` 174/1; mutation 19/19 (mutant cũ "bỏ `populate_existing`" là tương đương: truy vấn trước nó
+chỉ đọc cột nên mẫu chưa nằm trong identity map; đã thay bằng mutant "thay cả `meta`").
+
+### Review
+
+Hai pha. Pha 1 (chỉ yêu cầu) viết danh sách kiểm chín nhóm: gán lúc nhận, file metadata, đường hỏng, job tính bù, cấu
+hình, hash, riêng tư, vendor, test. Từ danh sách đó thêm ba test: hash đổi hay không đổi theo genotype, đầu ra thiếu cột
+`clade` (tìm ra lỗi: trước đó thành ô trống), mẫu bị từ chối không chạy genotype. Pha 2 (patch và bằng chứng) chấp nhận,
+bốn phát hiện thấp:
+
+1. Job tính bù có thể xoá khoá mà job khác ghi vào `meta` giữa lúc đọc và commit. **Đã sửa** (gộp ở tầng SQL), có test
+   hai kết nối thấy hỏng trước.
+2. Nextclade hỏng ở một lineage làm cả job hỏng, lineage sau chờ lần chạy sau. Ghi lại (Nextclade bỏ qua từng chuỗi
+   lỗi, không dừng cả lô).
+3. Mẫu mà Nextclade không trả dòng nào không bao giờ có genotype; mỗi lần `init-db` xếp lại job cho nó. Ghi lại.
+4. Mỗi lần nhận mẫu băm lại cả bốn dataset (khoảng 4,6 MB). Ghi lại.
+
+### Điều cần biết
+
+- Nâng dataset genotype: tải tag mới bằng `nextclade dataset get --name community/v-gen-lab/dengue/denvN --tag <tag>`,
+  chép đè `vendor/nextclade-dengue/` bằng script (không sửa tay), sinh lại `SHA256SUMS`, sửa `VENDORED.md`. Genotype của
+  mẫu đã xét không tự tính lại: xoá khoá `genotype_nextclade` của chúng rồi xếp job `genotype`.
+- Hash đầu vào của cây có mẫu nộp đổi khi mẫu đó được gán genotype: lần gán đầu (lúc nhận hay ở job tính bù) có thể
+  làm lịch dựng lại cây đó một lần.
+- Mầm bệnh khác muốn có genotype của mẫu nộp: khai `[alignment.genotype]` với dataset theo lineage dưới `vendor/`.
