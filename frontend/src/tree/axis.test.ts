@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { computeGuides } from "./axis";
+import { computeGuides, labelAnchor } from "./axis";
 import { smallTree } from "./fixtures";
 import { computePositions } from "./layout";
 import { parseTree } from "./parse";
@@ -138,5 +138,15 @@ describe("computeGuides, clock layout (Phase 41)", () => {
     }
     expect(guides.rowLabels).toContain("0.020");
     expect(guides.rowLabels).not.toContain("0.040");
+  });
+});
+
+describe("labelAnchor (Phase 73: nhãn trục của panel đa dạng không bị cắt ở mép)", () => {
+  it("nhãn giữa trục căn giữa; nhãn mà nửa bề rộng vượt mép thì neo về phía trong", () => {
+    // Chữ 11 px: mỗi ký tự khoảng 6,5 px, "10.000" rộng khoảng 39 px.
+    expect(labelAnchor(200, "10.000", 400)).toBe("middle");
+    expect(labelAnchor(388, "10.000", 400)).toBe("end");
+    expect(labelAnchor(10, "1", 400)).toBe("middle");
+    expect(labelAnchor(10, "1.000", 400)).toBe("start");
   });
 });

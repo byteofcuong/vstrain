@@ -65,8 +65,9 @@ export interface TipInfo {
 }
 
 export const SUPPORTED_FORMAT = 2;
-/** Cột mà viewer vẽ được lúc này; cột số (`continuous`, `temporal`) có ở Phase 28. */
-const DICTIONARY_TYPES = new Set(["categorical", "ordinal", "boolean"]);
+/** Cột mà viewer vẽ được: mã hoá từ điển, và cột số `continuous` (Phase 73). Workflow hiện chưa publish cột `temporal`
+ * nào ngoài ngày của node (`num_date`, có sẵn trong cây), nên viewer chưa đọc kiểu đó. */
+const DRAWN_TYPES = new Set(["categorical", "ordinal", "boolean", "continuous"]);
 const TIP_FIELDS = ["displayName", "accession", "collectionDate", "authors", "institution", "url"] as const;
 
 export class DatasetLoadError extends Error {}
@@ -92,7 +93,7 @@ export async function loadManifest(get: FetchJson, manifestUrl: string): Promise
   if (manifest?.format !== SUPPORTED_FORMAT) {
     throw new DatasetLoadError(`Unsupported dataset format: ${String(manifest?.format)}`);
   }
-  return { ...manifest, columns: manifest.columns.filter((column) => DICTIONARY_TYPES.has(column.type)) };
+  return { ...manifest, columns: manifest.columns.filter((column) => DRAWN_TYPES.has(column.type)) };
 }
 
 /** Dựng cây từ nội dung `tree.json` và đối chiếu với số node, số tip ghi trong manifest. */
@@ -256,6 +257,9 @@ export function columnBuffers(column: Column): ArrayBuffer[] {
     column.counts,
     ...(column.nodeCodes ? [column.nodeCodes] : []),
     ...(column.confidence ? [column.confidence] : []),
+    // Cột số theo tip: `tipNumbers` là chính `numbers`.
+    ...(column.numeric ? [column.numeric.numbers] : []),
+    ...(column.numeric && column.numeric.tipNumbers !== column.numeric.numbers ? [column.numeric.tipNumbers] : []),
   ];
   return arrays.map((array) => array.buffer as ArrayBuffer);
 }

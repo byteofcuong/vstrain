@@ -136,6 +136,17 @@ describe("bảng khi rê chuột vào tip", () => {
       value: "T",
     });
   });
+
+  it("tô theo cột số thì dòng màu ghi số thật của node, không ghi khoảng của legend (P73)", () => {
+    const score = parseColumn(
+      { key: "S1_mutations", scope: "node", type: "continuous", numbers: [0, 2, 3, 7, 1, 4, 5, null] } as never,
+      tree,
+    );
+    const hover = context({ colorKey: "S1_mutations", colorColumn: score, colorTitle: "S1 mutations" });
+    expect(tipInfo(hover, 1).lines).toContainEqual({ name: "S1 mutations:", value: "7" });
+    expect(branchInfo(hover, 1, false).lines).toContainEqual({ name: "S1 mutations:", value: "2" });
+    expect(tipInfo(hover, 4).lines.map((line) => line.name)).not.toContain("S1 mutations:");
+  });
 });
 
 describe("bảng khi rê chuột vào nhánh", () => {

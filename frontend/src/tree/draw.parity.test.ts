@@ -411,6 +411,38 @@ describe("nhãn tip", () => {
     expect(fontWith(80)).toBeNull();
   });
 
+  it("nhãn tràn mép phải thì sang bên trái tip, không ra ngoài canvas (P73, #12)", () => {
+    const { recorder, stats } = draw(scene(tree, "rect", 100, { tipLabels: names }));
+
+    // a2 (2020) ở mép phải x = 100, canvas rộng 101.
+    const a2 = recorder.texts.find((text) => text.text === "a2")!;
+    expect(a2.x).toBeCloseTo(100 - 8 - textWidth("a2", a2.font));
+    for (const text of recorder.texts) expect(text.x + textWidth(text.text, text.font)).toBeLessThanOrEqual(101);
+    expect(stats.tipLabelsDrawn).toBe(4);
+  });
+
+  it("nhãn đè lên nhãn đã vẽ thì bỏ (P73, #12)", () => {
+    // Cây nén theo chiều dọc: tip cách nhau vài pixel, chữ 12 px.
+    const squeezed = { view: { scaleX: 100, scaleY: 12, offsetX: 0, offsetY: 0 } };
+    const { recorder, stats } = draw(scene(tree, "rect", 100, { tipLabels: names, ...squeezed }));
+
+    expect(stats.tipLabelsDrawn).toBe(recorder.texts.length);
+    expect(recorder.texts.length).toBeLessThan(4);
+    const boxes = recorder.texts.map((text) => ({
+      left: text.x,
+      right: text.x + textWidth(text.text, text.font),
+      top: text.y - 6,
+      bottom: text.y + 6,
+    }));
+    boxes.forEach((box, i) =>
+      boxes.slice(i + 1).forEach((other) => {
+        const apart =
+          box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top;
+        expect(apart).toBe(true);
+      }),
+    );
+  });
+
   it("chỉ tip đang hiện và nằm trong khung nhìn", () => {
     const { recorder } = draw(
       scene(tree, "rect", 100, { tipLabels: names, tipVisible: Uint8Array.from([1, 0, 1, 1, 1]) }),

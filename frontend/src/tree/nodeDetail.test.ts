@@ -97,6 +97,16 @@ describe("bảng thông tin của bảng chi tiết", () => {
     });
   });
 
+  it("cột số ghi số thật của node, không ghi khoảng của legend (P73)", () => {
+    const score = parseColumn(
+      { key: "QC_overall_score", scope: "tip", type: "continuous", numbers: [12.5, 3, null, 40, 0] } as never,
+      tree,
+    );
+    const withScore = { ...context, traits: [{ key: "QC_overall_score", title: "QC score", column: score }] };
+    expect(detailRows(withScore, 2, true).rows).toContainEqual({ name: "QC score", value: "12.5" });
+    expect(detailRows(withScore, 5, true).rows.map((row) => row.name)).not.toContain("QC score");
+  });
+
   it("nhánh dẫn tới một tip: tiêu đề ghi tên tip, không có accession", () => {
     const branch = detailRows(context, 2, false);
     expect(branch.heading).toBe("Branch leading to a1");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { keepBranchLabels, type LabelBox } from "./draw";
+import { keepBranchLabels, type LabelBox } from "./labels";
 
 const box = (left: number, top: number): LabelBox => ({ left, top, right: left + 40, bottom: top + 14 });
 

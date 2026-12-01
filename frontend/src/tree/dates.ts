@@ -99,3 +99,32 @@ export function sliderExtent(numDate: Float64Array, tipNode: Int32Array): [numbe
   const root = numDate[0];
   return Number.isNaN(root) || root - 0.01 >= tips[0] ? tips : [root - 0.01, tips[1]];
 }
+
+const DAY_FIRST = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/;
+const YEAR_FIRST = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Ô ngày của viewer (Phase 73): `dd/mm/yyyy` (cả `d/m/yyyy`, `dd-mm-yyyy`) như người Việt viết, và `yyyy-mm-dd` như
+ * trên URL; trả về YYYY-MM-DD, hay `null` khi chưa ra một ngày có thật (đang gõ dở, 31/02…).
+ */
+export function readDayInput(text: string): string | null {
+  const typed = text.trim();
+  const dayFirst = DAY_FIRST.exec(typed);
+  const yearFirst = YEAR_FIRST.exec(typed);
+  const parts = dayFirst ? [dayFirst[3], dayFirst[2], dayFirst[1]] : yearFirst ? yearFirst.slice(1, 4) : null;
+  if (!parts) return null;
+  const [year, month, day] = parts.map(Number);
+  if (month < 1 || month > 12) return null;
+  // Ngày 0 của tháng kế tiếp là ngày cuối của tháng này.
+  if (day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${parts[0]}-${pad(month)}-${pad(day)}`;
+}
+
+/** Ngày (YYYY-MM-DD) như ô ngày hiện: dd/mm/yyyy ở giao diện tiếng Việt, YYYY-MM-DD ở tiếng Anh. */
+export function dayInputText(lang: "vi" | "en", day: string | null): string {
+  if (!day) return "";
+  if (lang === "en") return day;
+  const [year, month, date] = day.split("-");
+  return `${date}/${month}/${year}`;
+}

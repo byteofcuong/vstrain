@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { dateExtent, dayRange, decimalYear, isoDate, niceTicks, sliderExtent } from "./dates";
+import {
+  dateExtent,
+  dayInputText,
+  dayRange,
+  decimalYear,
+  isoDate,
+  niceTicks,
+  readDayInput,
+  sliderExtent,
+} from "./dates";
 
 const DAY = 86_400_000;
 
@@ -143,5 +152,27 @@ describe("sliderExtent (Phase 48, N5)", () => {
 
   it("falls back to the tips when the root has no date", () => {
     expect(sliderExtent(Float64Array.from([NaN, 2001.5, 2019.25]), Int32Array.from([1, 2]))).toEqual([2001.5, 2019.25]);
+  });
+});
+
+describe("ô ngày của viewer (Phase 73, C5)", () => {
+  it("đọc dd/mm/yyyy, d/m/yyyy, dd-mm-yyyy và yyyy-mm-dd thành YYYY-MM-DD", () => {
+    expect(readDayInput("05/03/2019")).toBe("2019-03-05");
+    expect(readDayInput(" 5/3/2019 ")).toBe("2019-03-05");
+    expect(readDayInput("05-03-2019")).toBe("2019-03-05");
+    expect(readDayInput("2019-03-05")).toBe("2019-03-05");
+  });
+
+  it("không ra ngày có thật hay chưa gõ xong thì là null", () => {
+    for (const text of ["", "31/02/2019", "05/13/2019", "2019-3", "05/03/19", "hôm qua", "00/01/2019"]) {
+      expect(readDayInput(text)).toBeNull();
+    }
+    expect(readDayInput("29/02/2020")).toBe("2020-02-29");
+  });
+
+  it("hiện dd/mm/yyyy ở giao diện tiếng Việt, YYYY-MM-DD ở tiếng Anh; không có ngày thì rỗng", () => {
+    expect(dayInputText("vi", "2019-03-05")).toBe("05/03/2019");
+    expect(dayInputText("en", "2019-03-05")).toBe("2019-03-05");
+    expect(dayInputText("vi", null)).toBe("");
   });
 });

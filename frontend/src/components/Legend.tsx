@@ -4,6 +4,7 @@ import { formatNumber, translate, type Lang } from "../i18n";
 import { useT, useUi } from "../state/store";
 import { UNKNOWN_COLOR, type Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
+import { valueLabel } from "../tree/continuous";
 import { isoDate } from "../tree/dates";
 import { MISSING, visibleCounts } from "../tree/filter";
 import type { LegendRange } from "../tree/temporal";
@@ -31,7 +32,7 @@ export function Legend({ column, coloring, tipVisible }: Props) {
   const rows = [
     ...coloring.order.map((code) => ({
       code,
-      label: column.labels[code],
+      label: valueLabel(lang, column, code),
       color: coloring.colors[coloring.slotOfValue[code]],
       total: column.counts[code],
       visible: shown.counts[code],

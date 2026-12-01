@@ -113,7 +113,7 @@ test("dragging the date slider pauses the run and sets the range (A4)", async ({
   await expect(page).toHaveURL(/dmin=\d{4}-\d{2}-\d{2}/);
   // Thanh trượt và ô ngày nói cùng một ngày.
   const dmin = /dmin=(\d{4}-\d{2}-\d{2})/.exec(page.url())![1];
-  await expect(page.getByLabel("Từ ngày", { exact: true })).toHaveValue(dmin);
+  await expect(page.getByLabel("Từ ngày", { exact: true })).toHaveValue(dmin.split("-").reverse().join("/"));
   await expect(from).toHaveAttribute("aria-valuetext", dmin);
 });
 

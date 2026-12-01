@@ -1,4 +1,5 @@
 import type { Column } from "./columns";
+import { continuousColoring } from "./continuous";
 import { AUSPICE_COLORS } from "./palette";
 
 /**
@@ -86,6 +87,7 @@ function legendOrder(column: Column): number[] {
 }
 
 export function colorize(column: Column): Coloring {
+  if (column.numeric) return continuousColoring(column);
   const valueCount = column.values.length;
   const order = legendOrder(column);
   const colors = new Array<string>(valueCount);

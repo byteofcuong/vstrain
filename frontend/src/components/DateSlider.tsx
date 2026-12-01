@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { SPEEDS, type AnimationSpeed } from "../state/animation";
 import { useT, useUi } from "../state/store";
 import { sidebarSlice } from "../state/viewSync";
-import { isoDate } from "../tree/dates";
+import { dayInputText, isoDate } from "../tree/dates";
 import { Choice } from "./Choice";
 
 const DAY = 86_400_000;
@@ -29,6 +29,7 @@ export function DateSlider({ extent }: { extent: [number, number] }) {
   const ui = useUi(useShallow(sidebarSlice));
   const { dateFrom, dateTo } = ui.filters;
   const { playing, loop, cumulative, duration } = ui.animation;
+  const lang = useUi((state) => state.lang);
 
   const first = dayOf(isoDate(extent[0]));
   const last = dayOf(isoDate(extent[1]));
@@ -47,8 +48,9 @@ export function DateSlider({ extent }: { extent: [number, number] }) {
   return (
     <div className="date-slider">
       <p className="date-slider__dates" aria-hidden="true">
-        <span>{isoOf(from)}</span>
-        <span>{isoOf(to)}</span>
+        {/* Ngày hiện như ô ngày (P73, C5): dd/mm/yyyy ở giao diện tiếng Việt. */}
+        <span>{dayInputText(lang, isoOf(from))}</span>
+        <span>{dayInputText(lang, isoOf(to))}</span>
       </p>
       <div className="date-slider__track" style={{ "--from": share(from), "--to": share(to) } as CSSProperties}>
         <input

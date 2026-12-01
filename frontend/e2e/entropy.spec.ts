@@ -246,3 +246,31 @@ test("a click on a bar colours by the genotype there and shift + click adds a se
   await page.goto(`${TREE}?d=tree,entropy&c=${both.replace(",", "%2C")}`);
   await expect(page.getByLabel("Tô màu theo")).toHaveValue(both);
 });
+
+test("every number on the axis of the diversity panel is inside the panel, at 1280 and 390 px (P73)", async ({
+  page,
+}) => {
+  // Cả genome, và một khoảng phóng có mốc "10.000" nằm đúng mép phải (nửa chữ rộng hơn lề phải 12 px).
+  for (const [width, zoom] of [
+    [1280, ""],
+    [390, ""],
+    [1280, "&gene=nuc&gmin=9000&gmax=10000"],
+    [390, "&gene=nuc&gmin=9000&gmax=10000"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("about:blank");
+    await page.goto(`${TREE}?d=tree,entropy${zoom}`);
+    await page.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
+    const chart = page.getByRole("region", { name: "Đa dạng theo vị trí" }).locator(".entropy__chart");
+    await expect(chart.locator(".entropy__axis-label").first()).toBeVisible();
+    if (zoom) await expect(chart.locator(".entropy__axis-label").last()).toHaveText("10.000");
+    const outside = await chart.evaluate((svg) => {
+      const frame = svg.getBoundingClientRect();
+      return [...svg.querySelectorAll(".entropy__axis-label")]
+        .map((label) => ({ text: label.textContent, box: label.getBoundingClientRect() }))
+        .filter(({ box }) => box.left < frame.left - 0.5 || box.right > frame.right + 0.5)
+        .map(({ text }) => text);
+    });
+    expect(outside, `at ${width} px${zoom}`).toEqual([]);
+  }
+});

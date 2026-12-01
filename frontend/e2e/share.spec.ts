@@ -88,7 +88,7 @@ test("a copied link opens the same view in another page", async ({ page, context
   await other.waitForFunction(() => (window.__vstrain?.frames ?? 0) > 0 && window.__vstrain!.stats !== null);
   await expect(other.getByLabel("Tô màu theo")).toHaveValue("country");
   await expect.poll(() => shown(other)).toBe(before);
-  await expect(other.getByLabel("Từ ngày")).toHaveValue("2005-01-01");
+  await expect(other.getByLabel("Từ ngày")).toHaveValue("01/01/2005");
   await expect(other.getByRole("group", { name: "Bố cục" }).getByLabel("Toả tròn")).toBeChecked();
   await expect(other.getByRole("region", { name: "Tần suất theo thời gian" })).toBeVisible();
   await expect(other.getByRole("region", { name: "Mẫu theo địa bàn" })).toHaveCount(0);

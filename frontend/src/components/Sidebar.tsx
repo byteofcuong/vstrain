@@ -7,6 +7,7 @@ import { useT, useUi } from "../state/store";
 import { sidebarSlice } from "../state/viewSync";
 import type { Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
+import { valueLabel } from "../tree/continuous";
 import { dateNote, rootYear, type DateNoteInput } from "../tree/dateNote";
 import { isoDate, sliderExtent } from "../tree/dates";
 import { hasFilters, MISSING } from "../tree/filter";
@@ -15,6 +16,7 @@ import type { BranchLabel } from "../state/store";
 import type { PanelLayout } from "../state/view";
 import type { Tree } from "../tree/parse";
 import { Choice } from "./Choice";
+import { DateField } from "./DateField";
 import { DateSlider } from "./DateSlider";
 import { Byline, Credits, DatasetPicker, Summary, WarningBanner } from "./DatasetFrame";
 import { AUTHORS_KEY, FilterPanel } from "./FilterPanel";
@@ -118,7 +120,7 @@ export function Sidebar({
   const fromId = useId();
   const toId = useId();
 
-  // Khoảng ngày của các tip, làm giới hạn cho hai ô chọn ngày.
+  // Khoảng ngày của các tip: ngày gợi ý trong hai ô ngày khi chưa lọc.
   const [firstDay, lastDay] = useMemo(() => {
     let low = Infinity;
     let high = -Infinity;
@@ -204,7 +206,7 @@ export function Sidebar({
               const column = columns.get(key);
               const title = info?.title[lang] ?? (key === AUTHORS_KEY ? t("authors") : key);
               const names = codes.map((code) =>
-                code === MISSING ? t("missingValue") : (column?.labels[code] ?? String(code)),
+                code === MISSING ? t("missingValue") : column ? valueLabel(lang, column, code) : String(code),
               );
               return (
                 <li key={key}>
@@ -300,24 +302,22 @@ export function Sidebar({
           {extent && <DateSlider extent={extent} />}
           <div>
             <label htmlFor={fromId}>{t("dateFrom")}</label>
-            <input
+            <DateField
               id={fromId}
-              type="date"
-              min={firstDay}
-              max={lastDay}
-              value={dateFrom ?? ""}
-              onChange={(event) => typeDates(event.target.value || null, dateTo)}
+              value={dateFrom}
+              hint={firstDay}
+              lang={lang}
+              onChange={(day) => typeDates(day, dateTo)}
             />
           </div>
           <div>
             <label htmlFor={toId}>{t("dateTo")}</label>
-            <input
+            <DateField
               id={toId}
-              type="date"
-              min={firstDay}
-              max={lastDay}
-              value={dateTo ?? ""}
-              onChange={(event) => typeDates(dateFrom, event.target.value || null)}
+              value={dateTo}
+              hint={lastDay}
+              lang={lang}
+              onChange={(day) => typeDates(dateFrom, day)}
             />
           </div>
         </fieldset>

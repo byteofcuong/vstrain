@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import type { Lang } from "../i18n";
 import { UNKNOWN_COLOR, type Coloring } from "../tree/colors";
 import type { Column } from "../tree/columns";
+import { codeOfValue, legendIndex, valueLabel } from "../tree/continuous";
 import type { Tree } from "../tree/parse";
 import type { Provisional } from "../tree/provisional";
 import { legendCodes, NUM_DATE, type TemporalColoring } from "../tree/temporal";
@@ -57,7 +58,7 @@ export function useColorings({
     return {
       tipCodes: colorColumn.tipCodes,
       order: coloring.order,
-      label: (code) => colorColumn.labels[code],
+      label: (code) => valueLabel(lang, colorColumn, code),
       color: (code) => coloring.colors[coloring.slotOfValue[code]],
     };
   }, [tree, coloring, colorKey, colorColumn, lang]);
@@ -71,17 +72,19 @@ export function useColorings({
       .map((code) => ({ label: frequencyCategories.label(code), color: frequencyCategories.color(code) }));
   }, [frequencyCategories, tipVisible]);
   // Cách tô của biểu đồ tròn trên bản đồ (Phase 47): như panel tần suất, cộng mã của từng tip tạm, và màu của từng
-  // tip khi tô theo ngày (hình tròn màu trung bình).
+  // tip khi tô theo thang liên tục (ngày, hay cột số từ Phase 73: hình tròn màu trung bình).
   const mapColoring = useMemo((): MapColoring | null => {
     if (!frequencyCategories || !coloring) return null;
-    const legend = colorKey === NUM_DATE ? (coloring as TemporalColoring).legend : null;
+    const byDate = colorKey === NUM_DATE;
+    const legend = byDate ? (coloring as TemporalColoring).legend : (colorColumn?.numeric?.legend ?? null);
     const provisionalCodes = provisional
       ? Int32Array.from(provisional.tips, (tip, index) => {
           // Ngày không có (NaN) không nằm trong khoảng nào: -1.
-          if (legend) return legend.findIndex((range) => provisional.date[index] <= range.to);
+          if (byDate && legend) return legendIndex(legend, provisional.date[index]);
           const value =
             colorKey && colorColumn && Object.hasOwn(tip.attributes, colorKey) ? tip.attributes[colorKey] : null;
-          return value === null || value === undefined || !colorColumn ? -1 : colorColumn.values.indexOf(value);
+          // Cột số: thuộc tính của tip tạm là số dạng chữ, vào dòng legend chứa nó.
+          return value === null || value === undefined || !colorColumn ? -1 : codeOfValue(colorColumn, value);
         })
       : null;
     const continuous = legend

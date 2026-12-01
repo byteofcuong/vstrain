@@ -1,14 +1,17 @@
+import { numericColumn, type NumericScale } from "./continuous";
 import type { Tree } from "./parse";
 
 /** `col.<key>.json` như backend publish: cột mã hoá từ điển. */
 export interface ColumnFile {
   key: string;
   scope: "tip" | "node";
-  /** `categorical`, `ordinal`, `boolean`; thiếu thì coi là `categorical`. */
+  /** `categorical`, `ordinal`, `boolean`; thiếu thì coi là `categorical`; `continuous` là cột số. */
   type?: string;
   values: string[];
   labels?: string[];
   codes: number[];
+  /** Cột số (`continuous`): một số cho mỗi node (hay tip), `null` khi thiếu; khi đó không có `values`, `codes`. */
+  numbers?: (number | null)[];
   /** Màu của workflow theo giá trị (thứ tự khoá là thứ tự của scale). */
   colors?: Record<string, string>;
   /** Trait suy luận (cột theo node): xác suất của giá trị được gán ở mỗi node, `null` khi không có. */
@@ -44,6 +47,8 @@ export interface Column {
   entropy: Float32Array | null;
   /** Các giá trị có xác suất cao nhất theo node (như `hover.js` của Auspice); `null` với cột không có. */
   alternatives: (readonly Likelihood[] | null)[] | null;
+  /** Cột số (Phase 73): số thật và thang; giá trị của cột là các dòng legend (`tree/continuous.ts`). */
+  numeric?: NumericScale;
 }
 
 /** Số giá trị Auspice liệt kê khi rê chuột vào node có trait suy luận. */
@@ -73,6 +78,7 @@ function readColors(file: ColumnFile): Record<string, string> | null {
 }
 
 export function parseColumn(file: ColumnFile, tree: TreeShape): Column {
+  if (file.numbers !== undefined) return numericColumn(file, tree);
   const expected = file.scope === "node" ? tree.nodeCount : tree.tipCount;
   if (!Array.isArray(file.codes) || file.codes.length !== expected) {
     throw new ColumnFormatError(`Column ${file.key} must have ${expected} codes`);

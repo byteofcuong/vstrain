@@ -113,3 +113,17 @@ export function computeGuides(
     labels: ticks.map((tick) => label(tick, step, axis)),
   };
 }
+
+/** Bề rộng ước lượng của một ký tự ở cỡ chữ 11 px của nhãn trục. */
+const AXIS_CHAR_WIDTH = 6.5;
+
+/**
+ * Cách neo nhãn của một mốc trục ngang trong khung rộng `width` (Phase 73): căn giữa như thường; nhãn mà nửa bề rộng
+ * vượt mép trái hay mép phải thì neo về phía trong (`start`, `end`), để chữ không bị cắt.
+ */
+export function labelAnchor(x: number, text: string, width: number): "start" | "middle" | "end" {
+  const half = (text.length * AXIS_CHAR_WIDTH) / 2;
+  if (x + half > width) return "end";
+  if (x - half < 0) return "start";
+  return "middle";
+}

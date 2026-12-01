@@ -1,4 +1,5 @@
 import type { Column } from "./columns";
+import { codeOfValue } from "./continuous";
 import { dayRange, decimalYear } from "./dates";
 import { MISSING, type Filters } from "./filter";
 import type { Axis, Layout, Positions } from "./layout";
@@ -161,8 +162,8 @@ export function provisionalMask(
       if (!Object.hasOwn(attributes, key)) return false;
       const value = attributes[key];
       if (value === null) return allowed.has(MISSING);
-      // `indexOf` trả -1 khi không thấy, trùng mã "thiếu": giá trị lạ phải thành mã không khớp gì.
-      const code = column.values.indexOf(value);
+      // -1 là không thấy (hay số ngoài mọi dòng của cột số), trùng mã "thiếu": giá trị lạ phải thành mã không khớp gì.
+      const code = codeOfValue(column, value);
       return allowed.has(code < 0 ? NO_MATCH : code);
     });
     mask[i] = passes ? 1 : 0;

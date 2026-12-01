@@ -3,6 +3,7 @@ import { useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } 
 import type { GeneSpan } from "../data/load";
 import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
+import { labelAnchor } from "../tree/axis";
 import { brushMove, brushStart, type BrushDrag } from "../tree/brush";
 import { niceTicks } from "../tree/dates";
 import { entropyBars, type GeneEntropy } from "../tree/entropy";
@@ -321,11 +322,21 @@ export function EntropyPanel(props: Props) {
         </g>
         {niceTicks(from, to, 6)
           .filter((value) => Number.isInteger(value) && value >= from && value <= to)
-          .map((value) => (
-            <text key={value} className="entropy__axis-label" x={x(value)} y={barsBottom + 13} textAnchor="middle">
-              {formatNumber(lang, value)}
-            </text>
-          ))}
+          .map((value) => {
+            // Mốc sát mép neo về phía trong, để chữ không bị cắt (Phase 73).
+            const label = formatNumber(lang, value);
+            return (
+              <text
+                key={value}
+                className="entropy__axis-label"
+                x={x(value)}
+                y={barsBottom + 13}
+                textAnchor={labelAnchor(x(value), label, width)}
+              >
+                {label}
+              </text>
+            );
+          })}
         {geneTrack()}
         <g className="entropy__navigation">
           <rect className="entropy__nav-line" x={LEFT} y={navTop + NAV_TRACK / 2 - 1} width={plotWidth} height={2} />

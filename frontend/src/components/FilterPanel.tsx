@@ -4,6 +4,7 @@ import type { Manifest } from "../data/load";
 import { formatNumber } from "../i18n";
 import { useT, useUi } from "../state/store";
 import type { Column } from "../tree/columns";
+import { valueLabel } from "../tree/continuous";
 import { visibleCounts } from "../tree/filter";
 
 /** Khoá của cột "Tác giả", dựng ở trình duyệt từ `tips.json` (không phải một cột của bản publish). */
@@ -53,13 +54,13 @@ export function FilterPanel({ manifest, columns, tipVisible, onNeedColumn }: Pro
     if (!column) return [];
     const needle = query.trim().toLocaleLowerCase();
     const codes = column.labels
-      .map((label, code) => ({ label, code }))
+      .map((_, code) => ({ label: valueLabel(lang, column, code), code }))
       .filter(({ label }) => label.toLocaleLowerCase().includes(needle))
       .map(({ code }) => code);
     // Giá trị đang được chọn trước, rồi theo số mẫu.
     const chosen = new Set(selected.get(key) ?? []);
     return codes.sort((a, b) => Number(chosen.has(b)) - Number(chosen.has(a)) || column.counts[b] - column.counts[a]);
-  }, [column, query, selected, key]);
+  }, [column, query, selected, key, lang]);
 
   return (
     <section className="filter-panel" aria-label={t("filterByTrait")}>
@@ -102,7 +103,7 @@ export function FilterPanel({ manifest, columns, tipVisible, onNeedColumn }: Pro
                 aria-pressed={selected.get(key)?.includes(code) ?? false}
                 onClick={() => toggleValue(key, code)}
               >
-                <span className="filter-panel__label">{column.labels[code]}</span>
+                <span className="filter-panel__label">{valueLabel(lang, column, code)}</span>
                 <span className="filter-panel__count">
                   {formatNumber(lang, shown.counts[code])} / {formatNumber(lang, column.counts[code])}
                 </span>

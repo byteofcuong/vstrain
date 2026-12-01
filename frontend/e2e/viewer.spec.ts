@@ -154,10 +154,10 @@ test("the date range is the one of the tips in the published tree (criterion V2)
   expect(last).toMatch(declaredDate(data.tips.collectionDate[latest]!));
   await openTree(page);
 
-  for (const label of ["Từ ngày", "Đến ngày"]) {
-    await expect(page.getByLabel(label)).toHaveAttribute("min", first);
-    await expect(page.getByLabel(label)).toHaveAttribute("max", last);
-  }
+  // Ô ngày trống gợi ý ngày đầu và ngày cuối, viết dd/mm/yyyy (Phase 73, C5).
+  const typed = (day: string) => day.split("-").reverse().join("/");
+  await expect(page.getByLabel("Từ ngày")).toHaveAttribute("placeholder", typed(first));
+  await expect(page.getByLabel("Đến ngày")).toHaveAttribute("placeholder", typed(last));
 });
 
 test("the colour columns and the legend counts agree with the manifest and the column file (criterion V2)", async ({
@@ -287,6 +287,44 @@ test("the date range filter keeps the tips whose date is inside it", async ({ pa
 
   await expect(page.getByText(`Đang hiện ${vi(expected)} trong ${vi(data.manifest.counts.tips)} mẫu`)).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(expected);
+  // Thôi gõ thì ô hiện ngày theo kiểu Việt Nam.
+  await page.getByLabel("Đến ngày").blur();
+  await expect(page.getByLabel("Từ ngày")).toHaveValue("01/01/2015");
+  await expect(page.getByLabel("Đến ngày")).toHaveValue("31/12/2017");
+});
+
+test("the date boxes read dd/mm/yyyy as written in Vietnam, not the browser's mm/dd/yyyy (P73, C5)", async ({
+  page,
+  request,
+}) => {
+  const data = await published(request);
+  const dates = data.tree.tipNode.map((node) => data.tree.numDate[node]);
+  // 5 tháng 3, không phải 3 tháng 5.
+  const expected = dates.filter((date) => date !== null && dayOf(date) >= "2015-03-05").length;
+  await openTree(page);
+
+  await page.getByLabel("Từ ngày").fill("05/03/2015");
+
+  await expect(page).toHaveURL(/dmin=2015-03-05/);
+  await expect.poll(() => page.evaluate(() => window.__vstrain!.stats!.tipsVisible)).toBe(expected);
+  // Ngày không có thật không đổi bộ lọc.
+  await page.getByLabel("Từ ngày").fill("31/02/2015");
+  await page.getByLabel("Từ ngày").blur();
+  await expect(page.getByLabel("Từ ngày")).toHaveValue("05/03/2015");
+  // Nhãn của thanh trượt cũng là dd/mm/yyyy; hai ô chữ không đẩy thanh trượt ra ngoài thanh bên, và có viền như ô khác.
+  await expect(page.locator(".date-slider__dates span").first()).toHaveText("05/03/2015");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator("fieldset.dates").evaluate((box) => {
+      const inside = box.getBoundingClientRect();
+      const parts = [...box.querySelectorAll(".date-slider, input[type=text]")].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      return parts.every((part) => part.right <= inside.right + 0.5 && part.left >= inside.left - 0.5);
+    });
+    expect(fits, `at ${width} px`).toBe(true);
+  }
+  await expect(page.getByLabel("Từ ngày")).toHaveCSS("border-top-width", "1px");
 });
 
 test("both days of the date range are included, up to the last moment of the closing day", async ({

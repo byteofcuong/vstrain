@@ -1,4 +1,5 @@
 import type { Guides } from "./axis";
+import { keepBranchLabels, LABEL_GAP, placeTipLabels, type LabelBox } from "./labels";
 import type { Positions } from "./layout";
 import { emphasized, type Paint } from "./paint";
 import type { Tree } from "./parse";
@@ -90,6 +91,8 @@ export interface DrawStats {
   tipsEmphasized: number;
   /** Số nhãn nhánh được vẽ. */
   branchLabelsDrawn: number;
+  /** Số nhãn tip được vẽ (Phase 73: nhãn đè nhau thì bỏ). */
+  tipLabelsDrawn: number;
 }
 
 /** Phần của Canvas 2D mà việc vẽ cây dùng tới; test thay nó bằng một bản ghi lại các lệnh vẽ. */
@@ -222,8 +225,6 @@ const WIDTH_BUCKETS = 10 * WIDTH_STEPS + 1;
 const CONFIDENCE_ALPHA = 0.5;
 /** Nhãn nhánh hiện khi nhánh có hơn tỉ lệ này của số tip đang hiện trong khung nhìn (Auspice: 0,03). */
 const BRANCH_LABEL_SHARE = 0.03;
-/** Khoảng cách nhỏ nhất giữa hai nhãn nhánh, và giữa nhãn với mép trái của canvas. */
-const BRANCH_LABEL_GAP = 2;
 /** Nhãn tip hiện khi số tip đang hiện trong khung nhìn ít hơn mức này (Auspice: `tipLabelBreakL1`). */
 const TIP_LABEL_LIMIT = 75;
 
@@ -1017,7 +1018,7 @@ function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, 
   shown.sort((a, b) => visibleBelow[b.node] - visibleBelow[a.node] || a.node - b.node);
   const boxes = shown.map(({ label, px, py }): LabelBox => {
     const textWidth = ctx.measureText(label).width;
-    const right = Math.max(px, textWidth + BRANCH_LABEL_GAP);
+    const right = Math.max(px, textWidth + LABEL_GAP);
     return { left: right - textWidth, top: py - size, right, bottom: py };
   });
   const kept = keepBranchLabels(boxes, showAllBranchLabels);
@@ -1030,50 +1031,19 @@ function drawBranchLabels(ctx: Surface, scene: Scene, visibleBelow: Int32Array, 
   return drawn;
 }
 
-/** Hộp chữ của một nhãn nhánh, tính bằng pixel của canvas. */
-export interface LabelBox {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
 /**
- * Nhãn nào được vẽ, theo thứ tự đã xếp: nhãn đè lên một nhãn đã giữ thì bỏ. "Hiện mọi nhãn" giữ hết và không so lần
- * nào (C7: trước Phase 61 vòng so O(L²) vẫn chạy rồi bị bỏ qua). `counter` chỉ để test đếm số phép so.
+ * Nhãn tip như `updateTipLabels` của Auspice: chỉ khi khung nhìn có ít tip đang hiện. Khác Auspice (Phase 73): nhãn
+ * đè lên nhãn đã vẽ thì bỏ, nhãn tràn mép phải thì sang bên trái tip (`tree/labels.ts`). Trả về số nhãn đã vẽ.
  */
-export function keepBranchLabels(
-  boxes: readonly LabelBox[],
-  showAll: boolean,
-  counter?: { comparisons: number },
-): boolean[] {
-  if (showAll) return boxes.map(() => true);
-  const kept: LabelBox[] = [];
-  return boxes.map((box) => {
-    for (const other of kept) {
-      if (counter) counter.comparisons += 1;
-      if (
-        box.left < other.right + BRANCH_LABEL_GAP &&
-        other.left < box.right + BRANCH_LABEL_GAP &&
-        box.top < other.bottom + BRANCH_LABEL_GAP &&
-        other.top < box.bottom + BRANCH_LABEL_GAP
-      )
-        return false;
-    }
-    kept.push(box);
-    return true;
-  });
-}
-
-/** Nhãn tip như `updateTipLabels` của Auspice: chỉ khi khung nhìn có ít tip đang hiện. */
-function drawTipLabels(ctx: Surface, scene: Scene, counts: TipCounts): void {
+function drawTipLabels(ctx: Surface, scene: Scene, counts: TipCounts): number {
   const { tipLabels, tree, positions, view, tipVisible, width, height, theme } = scene;
-  if (tipLabels === null || counts.visibleInView >= TIP_LABEL_LIMIT) return;
+  if (tipLabels === null || counts.visibleInView >= TIP_LABEL_LIMIT) return 0;
   const size = counts.inView < 25 ? 12 : counts.inView < 50 ? 10 : 8;
   ctx.font = `${size}px ${fontFamily(theme)}`;
   ctx.fillStyle = theme.highlight;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
+  const shown: { label: string; px: number; py: number; width: number }[] = [];
   for (let k = 0; k < tree.tipCount; k++) {
     const label = tipLabels[k];
     if (!tipVisible[k] || !label) continue;
@@ -1081,8 +1051,18 @@ function drawTipLabels(ctx: Surface, scene: Scene, counts: TipCounts): void {
     const px = view.offsetX + positions.x[node] * view.scaleX;
     const py = view.offsetY + positions.y[node] * view.scaleY;
     if (px < 0 || py < 0 || px >= width || py >= height) continue;
-    ctx.fillText(label, px + 8, py);
+    shown.push({ label, px, py, width: ctx.measureText(label).width });
   }
+  // Thứ tự trên màn hình từ trên xuống, để nhãn nào được giữ không phụ thuộc thứ tự tip trong file.
+  shown.sort((a, b) => a.py - b.py || a.px - b.px);
+  const { boxes, kept } = placeTipLabels(shown, size, width);
+  let drawn = 0;
+  shown.forEach(({ label, py }, k) => {
+    if (!kept[k]) return;
+    ctx.fillText(label, boxes[k].left, py);
+    drawn += 1;
+  });
+  return drawn;
 }
 
 /** Lưới của trục: đường dày 2 px (`majorGridWidth`); mốc phụ của bố cục clock dày 1 px (`minorGridWidth`). */
@@ -1241,7 +1221,7 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
     redrawTip(ctx, scene, scene.hoverTip, TIP_RADIUS_HOVER);
   }
   const branchLabelsDrawn = drawBranchLabels(ctx, scene, scratch.visibleBelow, tips.visibleInView);
-  drawTipLabels(ctx, scene, tips);
+  const tipLabelsDrawn = drawTipLabels(ctx, scene, tips);
   drawConfidence(ctx, scene, scratch, groups);
   drawRegression(ctx, scene);
   drawAxisBand(ctx, scene);
@@ -1253,5 +1233,6 @@ export function drawTree(ctx: Surface, scene: Scene, scratch: Scratch): DrawStat
     tipMilliseconds: tipsDone - branchesDone,
     tipsEmphasized,
     branchLabelsDrawn,
+    tipLabelsDrawn,
   };
 }

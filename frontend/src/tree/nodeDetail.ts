@@ -1,6 +1,7 @@
 import type { SampleDetail } from "../api";
 import type { TipInfo } from "../data/load";
 import type { Column } from "./columns";
+import { columnText } from "./continuous";
 import { isoDate } from "./dates";
 import type { Translate } from "./hoverInfo";
 import { branchMutations, changesFromRoot, type Mutations } from "./mutations";
@@ -78,9 +79,10 @@ function traitRows(context: DetailContext, node: number): DetailRow[] {
   const rows: DetailRow[] = [];
   for (const { key, title, column } of context.traits) {
     if (!column || NOT_TRAITS.has(key)) continue;
-    const code = column.nodeCodes ? column.nodeCodes[node] : tip >= 0 ? column.tipCodes[tip] : -1;
-    if (code < 0) continue;
-    let value = column.labels[code];
+    // Cột số: số thật của node, không phải khoảng của legend (Phase 73).
+    const text = columnText(column, node, tip);
+    if (text === null) continue;
+    let value = text;
     const confidence = column.confidence?.[node] ?? NaN;
     if (!Number.isNaN(confidence) && (tip < 0 || confidence < 0.99)) {
       value = `${value} (${(100 * confidence).toFixed(0)}%)`;

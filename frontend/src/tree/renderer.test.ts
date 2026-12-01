@@ -15,6 +15,7 @@ const STATS = {
   tipMilliseconds: 1,
   tipsEmphasized: 0,
   branchLabelsDrawn: 0,
+  tipLabelsDrawn: 0,
 };
 
 function setup() {

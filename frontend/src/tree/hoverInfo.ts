@@ -1,6 +1,7 @@
 import type { TipInfo } from "../data/load";
 import type { MessageKey } from "../i18n";
 import { confidenceList, type Column } from "./columns";
+import { columnText } from "./continuous";
 import { isoDate } from "./dates";
 import { parseGenotypeKey } from "./genotype";
 import { branchMutations, changesFromRoot, summarizeBranch, summarizeChanges, type Mutations } from "./mutations";
@@ -86,8 +87,8 @@ function colorBy(context: HoverContext, node: number, tip: number): InfoLine[] {
   const { colorKey, colorColumn, colorTitle, t } = context;
   // Tô theo ngày: ngày đã có ở `BranchLength`.
   if (!colorKey || colorKey === "num_date" || !colorColumn) return [];
-  const code = colorColumn.nodeCodes ? colorColumn.nodeCodes[node] : tip >= 0 ? colorColumn.tipCodes[tip] : -1;
-  const label = code >= 0 ? colorColumn.labels[code] : null;
+  // Cột số: số thật của node, không phải khoảng của legend (Phase 73).
+  const label = columnText(colorColumn, node, tip);
   const genotype = parseGenotypeKey(colorKey);
   if (genotype) {
     const name =

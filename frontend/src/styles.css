@@ -122,7 +122,9 @@ button.quiet {
 
 select,
 input[type="search"],
-input[type="date"] {
+input[type="date"],
+.dates input[type="text"] {
+  /* Ô ngày dạng chữ (P73): không có bề rộng 100% thì bề rộng tự nhiên khoảng 20 ký tự đẩy thanh trượt ra ngoài thanh bên. */
   width: 100%;
   padding: 0.35rem 0.5rem;
   border: 1px solid var(--line);

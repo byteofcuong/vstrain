@@ -110,14 +110,15 @@ describe("loading a published dataset", () => {
     }
   });
 
-  it("offers only the columns the viewer can draw yet: dictionary encoded ones", async () => {
+  it("offers dictionary encoded columns and continuous ones (P73), not temporal ones", async () => {
     const withNumbers = manifest();
     withNumbers.columns.push({ ...withNumbers.columns[1], key: "coverage", type: "continuous", valueCount: null });
+    withNumbers.columns.push({ ...withNumbers.columns[1], key: "sampled", type: "temporal", valueCount: null });
     const { get } = server({ [MANIFEST_URL]: withNumbers });
 
     const loaded = await loadManifest(get, MANIFEST_URL);
 
-    expect(loaded.columns.map((column) => column.key)).toEqual(["clade", "country"]);
+    expect(loaded.columns.map((column) => column.key)).toEqual(["clade", "country", "coverage"]);
   });
 
   it("rejects something that is not a manifest at all", async () => {
@@ -237,6 +238,36 @@ describe("transfer lists", () => {
     expect(byTip).toHaveLength(2);
     expect(new Set(byNode).size).toBe(byNode.length);
     expect(byNode).toHaveLength(4); // mã theo tip, số đếm, mã theo node, độ tin cậy
+  });
+
+  it("lists the numbers of a continuous column once, whether by tip or by node (P73)", async () => {
+    const tree = parseTree(smallTree());
+    const withNumbers = manifest();
+    for (const [key, scope] of [
+      ["score", "tip"],
+      ["s1", "node"],
+    ] as const) {
+      withNumbers.columns.push({
+        ...withNumbers.columns[1],
+        key,
+        scope,
+        type: "continuous",
+        valueCount: null,
+        file: { ...withNumbers.columns[1].file, path: `col.${key}.json` },
+      });
+    }
+    const { get } = server({
+      [`${BASE}col.score.json`]: { key: "score", scope: "tip", type: "continuous", numbers: [1, 2, null, 4, 5] },
+      [`${BASE}col.s1.json`]: { key: "s1", scope: "node", type: "continuous", numbers: [0, 1, 2, 3, 4, 5, 6, 7] },
+    });
+
+    const byTip = columnBuffers(await loadColumn(get, MANIFEST_URL, withNumbers, tree, "score"));
+    const byNode = columnBuffers(await loadColumn(get, MANIFEST_URL, withNumbers, tree, "s1"));
+
+    expect(new Set(byTip).size).toBe(byTip.length);
+    expect(byTip).toHaveLength(3); // mã theo tip, số đếm, số
+    expect(new Set(byNode).size).toBe(byNode.length);
+    expect(byNode).toHaveLength(5); // mã theo tip, số đếm, mã theo node, số theo node, số theo tip
   });
 });
 

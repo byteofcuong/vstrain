@@ -148,8 +148,9 @@ test("the date slider starts at the date of the root, and pulled to the start it
 
   // Mốc đầu là năm của ngày gốc trừ 0,01 năm, sớm hơn tip sớm nhất.
   const start = await page.locator(".date-slider__dates span").first().textContent();
-  expect(Number(start!.slice(0, 4))).toBe(Math.floor(tree.numDate[0] - 0.01));
-  expect(Number(start!.slice(0, 4))).toBeLessThan(Math.floor(firstTip));
+  // Nhãn ghi dd/mm/yyyy (P73): năm là bốn chữ số cuối.
+  expect(Number(start!.slice(-4))).toBe(Math.floor(tree.numDate[0] - 0.01));
+  expect(Number(start!.slice(-4))).toBeLessThan(Math.floor(firstTip));
 
   // Kéo đầu "từ" về đầu thanh: không tip nào bị lọc.
   await page.getByLabel("Từ ngày", { exact: true }).fill("2015-01-01");
