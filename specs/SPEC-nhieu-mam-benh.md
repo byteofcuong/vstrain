@@ -109,3 +109,17 @@ Mutation sau review: thêm L02, U04 (bị bắt); G05 vẫn bắt việc giữ f
 
 - **Mẫu bối cảnh SARS-CoV-2 không bị rút:** mẫu rời tập bối cảnh (từ Phase 63: kho ứng viên) ở tuần sau vẫn ở lại database và có thể vào cây; chỉ mẫu Việt Nam được xét rút. Đây là chủ ý: tập bối cảnh do Nextstrain chọn lại mỗi lần, không phải danh sách bản ghi còn sống.
 - **Cây sởi không có trait suy luận (review lần ba, A12):** workflow `nextstrain/measles` không chạy `augur traits` cho cây N450 (upstream tắt), nên cây sởi không có cột theo node có `confidence`. Hệ quả ở viewer: không có dòng "độ tin cậy" của nước hay vùng khi rê chuột, và không có cảnh báo thiên lệch dưới legend (`SPEC-viewer-du-nhap-dot-bien.md`); hai thứ đó chỉ hiện khi cột có `alternatives`, nên giao diện không mời dùng chúng ở cây này. Câu hỏi "du nhập" trên cây sởi chỉ trả lời được bằng nước của các tip trong một cụm, không bằng nơi chốn suy luận của nút trong. Bật `traits` là đổi config khoa học của upstream, nằm ngoài ADR-011.
+
+## Phase 74: cúm gia cầm H5N1 — cổng không qua (review lần ba, #27)
+
+Plan của review lần ba định thêm một cây H5N1 đoạn HA bằng workflow `nextstrain/avian-flu` (nhánh `genome-focused`, nguồn
+công khai), có cổng chạy trước khi viết mã: dựng được cây và có mẫu Việt Nam thật trong nguồn.
+
+- **Kết quả cổng (2026-12-12):** `data.nextstrain.org/files/workflows/avian-flu/h5n1/metadata.tsv.zst` có 24.065 bản
+  ghi, tất cả ở Bắc Mỹ (USA 23.895, Canada 167, Mexico 3), **không có bản ghi Việt Nam nào**; chuỗi HA cùng số bản ghi.
+- **Lý do:** ingest NCBI của upstream lọc `Region_s:("North America")` (`ingest/build-configs/ncbi/defaults/config.yaml`
+  của `nextstrain/avian-flu`, commit `f12b587`). Nguồn công khai đó phục vụ đợt dịch ở bò sữa Bắc Mỹ; các cây toàn cầu
+  (`segment-focused`) dùng dữ liệu GISAID, không công khai. NCBI có mẫu H5N1 Việt Nam, nhưng muốn dùng thì phải tự viết
+  bước nạp NCBI cho châu Á, tức là config khoa học và nguồn dữ liệu mới, ngoài ADR-011.
+- **Quyết định:** không thêm H5N1. Không chép `avian-flu` vào `vendor/`, kiểu workflow vẫn là ba kiểu hiện có. Ghi là
+  hạn chế ở README.
