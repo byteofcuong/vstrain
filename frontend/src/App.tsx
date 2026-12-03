@@ -7,6 +7,7 @@ import { AccountPage } from "./components/AccountPage";
 import { EditSamplePage } from "./components/EditSamplePage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MySamplesPage } from "./components/MySamplesPage";
+import { ReportPage } from "./components/ReportPage";
 import { SubmitPage } from "./components/SubmitPage";
 import { Link } from "./components/Link";
 import type { Lang } from "./i18n";
@@ -96,6 +97,10 @@ export function App() {
         <Link className="masthead__back" to="/" aria-current={route.page === "list" ? "page" : undefined}>
           {t("datasets")}
         </Link>
+        {/* Báo cáo theo tỉnh và theo tuần (Phase 76): dữ liệu công khai, nên ai cũng mở được. */}
+        <Link className="masthead__back" to="/report" aria-current={route.page === "report" ? "page" : undefined}>
+          {t("report")}
+        </Link>
         <div className="masthead__end">
           {/* Chưa biết ai đang dùng (đang hỏi server) thì chưa hiện gì, để nút không nhấp nháy lúc mở trang. */}
           {user === null && route.page !== "login" && (
@@ -164,6 +169,7 @@ function Page({ route }: { route: Route }) {
       {route.page === "login" && <LoginPage />}
       {route.page === "submit" && <SubmitPage />}
       {route.page === "mine" && <MySamplesPage />}
+      {route.page === "report" && <ReportPage query={route.query} />}
       {route.page === "editSample" && <EditSamplePage internalId={route.internalId} />}
       {route.page === "account" && <AccountPage />}
       {route.page === "admin" && (

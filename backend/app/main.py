@@ -18,6 +18,7 @@ from app.errors import error_response, install_error_handlers, internal_error
 from app.geo.api import router as units_router
 from app.jobs import presence
 from app.operations.api import router as operations_router
+from app.reports.api import router as reports_router
 from app.samples.api import router as samples_router
 from app.signals.api import router as signals_router
 from app.submissions.api import admin_router as sample_admin_router
@@ -51,6 +52,7 @@ app.include_router(samples_router)
 app.include_router(datasets_router)
 app.include_router(placements_router)
 app.include_router(signals_router)
+app.include_router(reports_router)
 app.include_router(units_router)
 app.include_router(files_router)
 

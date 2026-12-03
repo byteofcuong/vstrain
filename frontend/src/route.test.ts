@@ -46,6 +46,17 @@ describe("parseRoute", () => {
     }
   });
 
+  it("reads the report page with the dataset and the window on the address (Phase 76, B4)", () => {
+    expect(parseRoute("/report")).toEqual({ page: "report", query: "" });
+    expect(parseRoute("/report", "?d=dengue-denv1&weeks=26")).toEqual({
+      page: "report",
+      query: "d=dengue-denv1&weeks=26",
+    });
+    // `report` là đoạn dành riêng: không mầm bệnh nào chiếm được nó (cùng `RESERVED_SEGMENTS` của backend).
+    expect(parseRoute("/report/extra")).toEqual({ page: "notFound" });
+    expect(parseRoute("/report/denv1/genome")).toEqual({ page: "notFound" });
+  });
+
   it("reads a tree from up to three segments, its provisional tip and its view state (D1, D4)", () => {
     expect(parseRoute("/dengue/denv1/genome")).toEqual(tree(["dengue", "denv1", "genome"]));
     expect(parseRoute("/dengue/denv1/genome/")).toEqual(tree(["dengue", "denv1", "genome"]));

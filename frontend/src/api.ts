@@ -454,6 +454,51 @@ export async function getSignals(
   return { items: page.items, total: page.total };
 }
 
+/** Số mẫu từng tuần của cửa sổ, theo thứ tự `WeeklyReport.weeks`, và tổng của chúng. */
+export interface ReportCells {
+  counts: number[];
+  total: number;
+}
+
+export interface ReportUnit extends ReportCells {
+  /** Mã đơn vị hành chính; tên tra theo danh mục (`data/provinces.ts`). */
+  unitCode: string;
+}
+
+export interface ReportLineage {
+  lineage: string;
+  total: number;
+  /** Nhãn tuần ISO gần nhất của cửa sổ có mẫu mang dòng này. */
+  lastWeek: string;
+}
+
+/** Báo cáo theo tỉnh và theo tuần ISO của một dataset (Phase 76, `specs/SPEC-bao-cao-tinh-tuan.md`). */
+export interface WeeklyReport {
+  /** Nhãn tuần ISO (`2024-W18`), cũ trước; mọi tuần của cửa sổ đều có, kể cả tuần không mẫu. */
+  weeks: string[];
+  rows: ReportUnit[];
+  lineages: ReportLineage[];
+  /** Mẫu đặt được vào một tuần của cửa sổ: Σ ô của `rows` + `noUnit`. */
+  total: number;
+  noUnit: ReportCells;
+  noLineage: number;
+  /** Mẫu chỉ biết tháng hay năm, khoảng ngày giao với cửa sổ: không đặt được vào tuần nào. */
+  undated: number;
+}
+
+/** Số tuần của cửa sổ báo cáo: mặc định, và các lựa chọn trên trang. */
+export const REPORT_WEEKS = 12;
+export const REPORT_WEEK_CHOICES = [4, 12, 26, 52] as const;
+
+/**
+ * Báo cáo của một dataset. `mine`: người đang đăng nhập đếm thêm mẫu chưa công bố mà mình được thấy (`scope=mine`);
+ * khách không bao giờ hỏi như vậy.
+ */
+export function getReport(slug: string, mine: boolean, weeks: number, signal?: AbortSignal): Promise<WeeklyReport> {
+  const scope = mine ? "&scope=mine" : "";
+  return get<WeeklyReport>(`/api/datasets/${encodeURIComponent(slug)}/report?weeks=${weeks}${scope}`, signal);
+}
+
 /** Ẩn hoặc hiện lại một mẫu (chỉ admin). */
 export function setSampleHidden(internalId: string, hidden: boolean, reason?: string): Promise<void> {
   const path = `/api/admin/samples/${encodeURIComponent(internalId)}/${hidden ? "hide" : "unhide"}`;

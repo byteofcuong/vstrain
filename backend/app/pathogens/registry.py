@@ -48,7 +48,7 @@ Axis = Literal["time", "div"]
 # `shared_clock`: nhiều serotype dùng chung một tốc độ đồng hồ; `short_segment`: đồng hồ ước lượng trên một đoạn ngắn.
 DateCaveat = Literal["shared_clock", "short_segment"]
 # Đoạn đầu của các trang khác và của các đường dẫn nginx phát (`route.ts`, `RESERVED`).
-RESERVED_SEGMENTS = frozenset({"login", "submit", "mine", "account", "admin", "api", "builds", "assets"})
+RESERVED_SEGMENTS = frozenset({"login", "submit", "mine", "account", "admin", "api", "builds", "assets", "report"})
 
 
 class _Strict(BaseModel):

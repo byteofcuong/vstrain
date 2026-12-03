@@ -15,6 +15,8 @@ export type Route =
   | { page: "login" }
   | { page: "submit" }
   | { page: "mine" }
+  /** Trang báo cáo theo tỉnh và theo tuần (Phase 76); `query` là `?d=<slug>&weeks=<n>`, trang tự đọc và kiểm. */
+  | { page: "report"; query: string }
   /** Form sửa một mẫu mình đã nộp. */
   | { page: "editSample"; internalId: string }
   /** Tài khoản của người đang đăng nhập: đổi mật khẩu. */
@@ -45,7 +47,7 @@ const PAGES: Record<string, Route> = {
 
 /** Đoạn đầu của các trang khác và của các đường dẫn nginx phát: không bao giờ là tên một mầm bệnh (cùng danh sách
  * với `RESERVED_SEGMENTS` của `app/pathogens/registry.py`). */
-const RESERVED = new Set(["login", "submit", "mine", "account", "admin", "api", "builds", "assets"]);
+const RESERVED = new Set(["login", "submit", "mine", "account", "admin", "api", "builds", "assets", "report"]);
 
 const EDIT = /^\/mine\/(S[0-9]{7,18})\/edit$/;
 // Một đến ba đoạn chữ thường, số, `-`, `.` (đoạn đầu không có `.`), có thể kèm `/t/<mã mẫu>`. Cùng dạng với regex
@@ -60,6 +62,7 @@ const LEGACY_EDIT = /^#\/mine\/(S[0-9]{7,18})\/edit$/;
 /** Đọc trang từ `location.pathname`, `location.search` và `location.hash`. */
 export function parseRoute(pathname: string, search = "", hash = ""): Route {
   if (hash.startsWith("#/")) return parseLegacy(hash);
+  if (pathname === "/report") return { page: "report", query: search.replace(/^\?/, "") };
   if (Object.hasOwn(PAGES, pathname)) return PAGES[pathname];
   const edit = EDIT.exec(pathname);
   if (edit) return { page: "editSample", internalId: edit[1] };

@@ -3089,3 +3089,183 @@ a.signals__item:hover {
 .dropped > button {
   margin-top: 0.4rem;
 }
+
+/* --- Trang báo cáo theo tỉnh và theo tuần (Phase 76, specs/SPEC-bao-cao-tinh-tuan.md) --- */
+
+.report__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: flex-end;
+  margin-top: 1.5rem;
+}
+
+.report__controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.report__buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.report__tree {
+  padding-bottom: 0.35rem;
+}
+
+.report__scope {
+  margin-top: 1rem;
+  color: var(--accent);
+}
+
+.report__caption {
+  margin-top: 2rem;
+  font-size: var(--step-1);
+  font-weight: 650;
+}
+
+/* Màn hình hẹp cuộn ngang bảng thay vì co chữ tới mức không đọc được; bản in không cuộn (xem @media print). */
+.report__frame {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+}
+
+.report__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.report__table :is(th, td) {
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.report__table th[scope="row"],
+.report__table thead th:first-child {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.report__table thead th {
+  vertical-align: bottom;
+  font-weight: 600;
+}
+
+.report__weekNumber {
+  display: block;
+}
+
+.report__weekYear {
+  display: block;
+  font-size: var(--step--2);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.report__rowTotal {
+  font-weight: 650;
+}
+
+.report__table tfoot :is(th, td) {
+  border-top: 2px solid var(--line);
+  border-bottom: 0;
+  font-weight: 650;
+}
+
+.report__undated {
+  margin-top: 0.75rem;
+}
+
+.report__lineages {
+  margin-top: 2.5rem;
+}
+
+.report__lineages table {
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.report__lineages :is(th, td) {
+  padding: 0.3rem 0.75rem 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.report__lineages tfoot :is(th, td) {
+  border-bottom: 0;
+  color: var(--ink-soft);
+}
+
+.report .signals {
+  margin-top: 2.5rem;
+}
+
+/* Bản in A4 của trang báo cáo (B1): chỉ nội dung lên giấy, bảng không bị cắt giữa một dòng, đầu bảng lặp ở trang
+   sau. Không có thư viện sinh PDF: "In báo cáo" gọi lệnh in của trình duyệt, người dùng chọn "Lưu thành PDF". */
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .masthead,
+  .report__controls,
+  .report__tree,
+  .info-tip,
+  .info-tip__box {
+    display: none !important;
+  }
+
+  .app {
+    min-height: 0;
+  }
+
+  .page {
+    width: auto;
+    margin: 0;
+  }
+
+  .report__frame {
+    overflow: visible;
+  }
+
+  .report__table,
+  .report__lineages table {
+    width: 100%;
+    font-size: 9pt;
+  }
+
+  .report__table thead {
+    display: table-header-group;
+  }
+
+  .report__table :is(tbody, tfoot) tr,
+  .report__lineages tr,
+  .report__lineages,
+  .report .signals li {
+    break-inside: avoid;
+  }
+
+  .report .signals {
+    break-before: auto;
+  }
+
+  /* Link trong bản in chỉ là chữ: địa chỉ của chúng không nói gì thêm trên giấy. */
+  .report a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
