@@ -545,3 +545,58 @@ class ScheduleCheck(Base):
     computed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[str] = mapped_column(String(20))
     inputs_hash: Mapped[str | None] = mapped_column(String(64))
+
+
+class SignalKind(StrEnum):
+    """Loại tín hiệu giám sát (Phase 75, `specs/SPEC-tin-hieu-giam-sat.md`)."""
+
+    NEW_LINEAGE = "new_lineage"  # một cặp (tỉnh, dòng) lần đầu có trong dataset
+    LONG_BRANCH = "long_branch"  # mẫu nộp gắn tạm với cành từ ngưỡng của cây
+
+
+class LineageSeen(Base):
+    """Một cặp (tỉnh, dòng) đã có trong bản hiện hành của dataset (Phase 75): mốc để biết cặp nào là lần đầu."""
+
+    __tablename__ = "lineage_seen"
+
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("dataset_def.id", ondelete="CASCADE"), primary_key=True)
+    unit_code: Mapped[str] = mapped_column(ForeignKey("admin_unit.code"), primary_key=True)
+    lineage: Mapped[str] = mapped_column(String(60), primary_key=True)
+    # Build đầu tiên có cặp này; build bị dọn thì rỗng, cặp vẫn là đã thấy.
+    first_build_id: Mapped[int | None] = mapped_column(ForeignKey("build.id", ondelete="SET NULL"), index=True)
+    first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SurveillanceSignal(Base):
+    """Một tín hiệu giám sát (Phase 75): ai thấy nó là ai thấy mẫu của nó, tính lúc đọc."""
+
+    __tablename__ = "surveillance_signal"
+    __table_args__ = (
+        CheckConstraint("kind IN (" + ", ".join(f"'{kind.value}'" for kind in SignalKind) + ")", name="kind_known"),
+        Index(
+            "uq_surveillance_signal_long_branch",
+            "dataset_id",
+            "sample_id",
+            unique=True,
+            postgresql_where=text("kind = 'long_branch'"),
+        ),
+        Index(
+            "uq_surveillance_signal_new_lineage",
+            "dataset_id",
+            "unit_code",
+            "lineage",
+            "sample_id",
+            unique=True,
+            postgresql_where=text("kind = 'new_lineage'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("dataset_def.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    sample_id: Mapped[int] = mapped_column(ForeignKey("sample.id", ondelete="CASCADE"), index=True)
+    build_id: Mapped[int | None] = mapped_column(ForeignKey("build.id", ondelete="SET NULL"), index=True)
+    unit_code: Mapped[str | None] = mapped_column(ForeignKey("admin_unit.code"))
+    lineage: Mapped[str | None] = mapped_column(String(60))
+    branch_substitutions: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

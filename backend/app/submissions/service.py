@@ -47,6 +47,7 @@ from app.ownership import of_lab
 from app.pathogens import Pathogen
 from app.pathogens.registry import PATHOGENS
 from app.samples.queries import lock_for_visibility_change, public_or
+from app.signals.service import drop_shadowed_new_lineage
 from app.submissions.confidence import confidence
 from app.submissions.kinds import fits, kind_of, submission_min_length
 from app.submissions.placement import provisional_count
@@ -699,6 +700,8 @@ def publish(session: Session, user: AppUser, internal_id: str) -> int:
     by = "lab" if mine else "admin"
     record(session, user.id, "sample_published", f"sample:{sample.internal_id}", by=by)
     session.flush()
+    # Phase 75: mẫu giờ công khai, nên tín hiệu "dòng lần đầu" của nó phải nhường cặp đã biết trước.
+    drop_shadowed_new_lineage(session, sample.id)
     return sample.id
 
 

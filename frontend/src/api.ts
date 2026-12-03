@@ -413,6 +413,47 @@ export async function getPlacements(slug: string, mine: boolean, signal?: AbortS
   throw new ApiError(0, "TOO_MANY_PAGES", "The provisional tips did not settle on one build");
 }
 
+/** Một tín hiệu giám sát (Phase 75, `specs/SPEC-tin-hieu-giam-sat.md`). Tên tỉnh tra theo `unitCode`. */
+export interface SurveillanceSignal {
+  kind: string;
+  createdAt: string;
+  unitCode: string | null;
+  lineage: string | null;
+  branchSubstitutions: number | null;
+  internalId: string;
+  displayName: string;
+  collectionDate: string | null;
+  published: boolean;
+  inTree: boolean;
+}
+
+interface SignalPage {
+  items: SurveillanceSignal[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** Số tín hiệu thanh bên đọc: mới nhất trước, một trang là đủ cho một mục của thanh bên. */
+export const SIGNAL_PAGE = 50;
+
+/**
+ * Các tín hiệu mới nhất của một dataset. `mine`: người đang đăng nhập hỏi thêm tín hiệu của mẫu chưa công bố mà mình
+ * được thấy (`scope=mine`); khách không bao giờ hỏi như vậy.
+ */
+export async function getSignals(
+  slug: string,
+  mine: boolean,
+  signal?: AbortSignal,
+): Promise<{ items: SurveillanceSignal[]; total: number }> {
+  const scope = mine ? "&scope=mine" : "";
+  const page = await get<SignalPage>(
+    `/api/datasets/${encodeURIComponent(slug)}/signals?limit=${SIGNAL_PAGE}${scope}`,
+    signal,
+  );
+  return { items: page.items, total: page.total };
+}
+
 /** Ẩn hoặc hiện lại một mẫu (chỉ admin). */
 export function setSampleHidden(internalId: string, hidden: boolean, reason?: string): Promise<void> {
   const path = `/api/admin/samples/${encodeURIComponent(internalId)}/${hidden ? "hide" : "unhide"}`;

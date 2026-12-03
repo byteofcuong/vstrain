@@ -82,3 +82,7 @@ min_length = 27000
 max_samples = 3000
 min_context_share = 0.25
 interval_hours = 168
+
+# Tín hiệu giám sát (Phase 75, specs/SPEC-tin-hieu-giam-sat.md): "dòng" là cột này của bản publish: clade Nextstrain.
+[signals]
+lineage_column = "clade"

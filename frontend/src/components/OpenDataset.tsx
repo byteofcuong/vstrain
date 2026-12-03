@@ -4,6 +4,7 @@ import type { DatasetInfo } from "../api";
 import type { DatasetSession } from "../data/session";
 import { useMapData } from "../map/load";
 import { homeMask, selectionMask } from "../map/placement";
+import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import type { ViewRequest } from "../state/view";
 import { explodeTree } from "../tree/arrange";
@@ -32,6 +33,8 @@ import { useColorings } from "./useColorings";
 import { useDatasetColumns } from "./useDatasetColumns";
 import { useDebounced } from "./useDebounced";
 import { useDroppedFiles } from "./useDroppedFiles";
+import { SignalsPanel } from "./SignalsPanel";
+import { useSignals } from "./useSignals";
 import { useProvisionalView, type PlacementsState } from "./useProvisionalView";
 import { useRestoreView } from "./useRestoreView";
 
@@ -246,6 +249,10 @@ export function OpenDataset({
     defaultColor,
     setDropped,
   });
+  // Tín hiệu giám sát của dataset (Phase 75). Hỏi lại khi các tip tạm được tải lại: công bố hay ẩn một mẫu đổi tập
+  // tín hiệu người xem được thấy.
+  const signedIn = Boolean(useAuth((state) => state.user));
+  const signals = useSignals({ slug, mine: signedIn, reload: placements });
   const traits = useMemo(
     () =>
       (viewManifest?.columns ?? []).map((column) => ({
@@ -436,6 +443,7 @@ export function OpenDataset({
           genotypeGenes={genotypeGenes}
           explodeKeys={explodableKeys(manifest)}
           explodeFailed={explodeColumn !== null && explosion === null}
+          signalsPanel={<SignalsPanel signals={signals} path={path} />}
           droppedPanel={
             <DroppedMetadataPanel
               reports={droppedHere?.reports ?? []}

@@ -969,6 +969,24 @@ const MESSAGES = {
   hideSample: { vi: "Ẩn mẫu này", en: "Hide this sample" },
   unhideSample: { vi: "Hiện lại", en: "Show again" },
   actionFailed: { vi: "Không làm được việc này. Thử lại.", en: "That did not work. Try again." },
+  signals: { vi: "Tín hiệu giám sát", en: "Surveillance signals" },
+  signalNewLineage: {
+    vi: "{lineage} lần đầu ở {place}",
+    en: "{lineage} seen in {place} for the first time",
+  },
+  signalNewLineageDated: {
+    vi: "{lineage} lần đầu ở {place} (mẫu {day})",
+    en: "{lineage} seen in {place} for the first time (sample {day})",
+  },
+  signalLongBranch: {
+    vi: "{name} nằm trên cành dài (khoảng {count} thay thế)",
+    en: "{name} sits on a long branch (about {count} substitutions)",
+  },
+  signalsNote: {
+    vi: "Tín hiệu được ghi khi một dòng lần đầu có mẫu ở một tỉnh, hay khi một mẫu vừa nộp gắn vào cây ở một cành dài. Lần đầu ở một tỉnh có thể chỉ là lần đầu có người giải trình tự ở đó, và cành dài có thể là chuỗi lỗi: tín hiệu là chỗ để xem lại, không phải kết luận.",
+    en: "A signal is recorded when a lineage first has a sample in a province, or when a newly submitted sample attaches to the tree on a long branch. A first time in a province may only be the first time someone sequenced there, and a long branch may be a faulty sequence: a signal is something to look at, not a conclusion.",
+  },
+  signalsMore: { vi: "Còn {count} tín hiệu cũ hơn.", en: "{count} older signals." },
   provisional: { vi: "Mẫu tạm", en: "Provisional samples" },
   provisionalSummary: {
     vi: "{count} mẫu vừa nộp, chưa qua lần dựng cây nào.",

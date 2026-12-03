@@ -249,3 +249,7 @@ min_length = 1000
 max_samples = 2000
 min_context_share = 0.25
 interval_hours = 24
+
+# Tín hiệu giám sát (Phase 75, specs/SPEC-tin-hieu-giam-sat.md): "dòng" là cột này của bản publish: genotype (có ở cây genome và cây gen E; mẫu nộp có nó từ Phase 72).
+[signals]
+lineage_column = "major_lineage"

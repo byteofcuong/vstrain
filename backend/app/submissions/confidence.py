@@ -28,8 +28,18 @@ def confidence(pathogen: str, serotype: str, gene: str, placement: SamplePlaceme
     thay thế. Cây có `div` là số đột biến (ncov, `divergence_unit: mutations`) sẽ cho số sai gấp độ dài reference; mầm
     bệnh như vậy không được nhận mẫu nộp (`submission_pathogen`, `WorkflowAdapter.divergence_per_site`; Phase 70, F7).
     """
-    reference = get_lineage(pathogen, serotype).reference(gene)
-    branch = round(max(0.0, placement.div - placement.attach_div) * reference.reference_length)
-    threshold = reference.uncertain_branch_substitutions
-    uncertain = (threshold is not None and branch >= threshold) or placement.qc_status in ("mediocre", "bad")
+    branch, long = long_branch(pathogen, serotype, gene, div=placement.div, attach_div=placement.attach_div)
+    uncertain = long or placement.qc_status in ("mediocre", "bad")
     return Confidence(placement.qc_status, branch, uncertain)
+
+
+def long_branch(pathogen: str, serotype: str, gene: str, *, div: float, attach_div: float) -> tuple[int, bool]:
+    """Số thay thế ước lượng của cành gắn, và cành đó có từ ngưỡng của cây không.
+
+    Ngưỡng là `uncertain_branch_substitutions` của reference gen (đo phân tầng ở Phase 55); không khai thì không cành
+    nào là dài. Nhãn "vị trí không chắc" và tín hiệu giám sát "cành dài" (Phase 75) dùng chung phép tính này.
+    """
+    reference = get_lineage(pathogen, serotype).reference(gene)
+    branch = round(max(0.0, div - attach_div) * reference.reference_length)
+    threshold = reference.uncertain_branch_substitutions
+    return branch, threshold is not None and branch >= threshold

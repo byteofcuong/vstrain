@@ -60,3 +60,7 @@ interval_hours = 24
 # cách di truyền (specs/SPEC-canh-bao-khoa-hoc.md).
 default_axis = "div"
 date_caveat = "short_segment"
+
+# Tín hiệu giám sát (Phase 75, specs/SPEC-tin-hieu-giam-sat.md): "dòng" là cột này của bản publish: genotype N450.
+[signals]
+lineage_column = "clade"

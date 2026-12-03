@@ -266,6 +266,11 @@ def _starts(path: str, prefix: str) -> bool:
     return whole[: len(head)] == head
 
 
+class _Signals(_Strict):
+    # Cột của bản publish cho "dòng" của tín hiệu giám sát (Phase 75): genotype hay clade.
+    lineage_column: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_]*$", max_length=60)]
+
+
 class _Pathogen(_Strict):
     id: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]*$", max_length=40)]
     name_vi: Title
@@ -279,6 +284,8 @@ class _Pathogen(_Strict):
     datasets: list[_Dataset] = Field(min_length=1)
     # Cây toàn cầu của Nextstrain, cho câu hỏi về nguồn gốc xa mà cây dồn mẫu vào Việt Nam không trả lời (Phase 62b).
     global_tree_url: HttpsUrl | None = None
+    # Tín hiệu giám sát (Phase 75); không khai thì không có tín hiệu "dòng lần đầu ở tỉnh".
+    signals: _Signals | None = None
 
     @model_validator(mode="after")
     def _references(self) -> "_Pathogen":
@@ -417,6 +424,8 @@ class Pathogen:
     included_accessions: frozenset[str] = frozenset()
     # Dataset genotype cho mẫu nộp (Phase 72); rỗng: mẫu nộp không được gán genotype.
     genotype: Genotype | None = None
+    # Cột "dòng" của tín hiệu giám sát (Phase 75); rỗng: không có tín hiệu "dòng lần đầu ở tỉnh".
+    lineage_column: str | None = None
 
     def lineage_of(self, spec: DatasetSpec) -> str | None:
         """Cột `lineage` của dataset: serotype của cây genome một lineage, `None` với cây khác (gen E, "all")."""
@@ -463,6 +472,7 @@ _TREE_IRRELEVANT = (
     ("datasets", "[]", "default_axis"),
     ("datasets", "[]", "date_caveat"),
     ("global_tree_url",),
+    ("signals",),  # tín hiệu giám sát đọc bản publish, không đổi cây (Phase 75)
     # Ứng viên bối cảnh của workflow tự chọn (Phase 63): ảnh hưởng của nó lên cây đã nằm trong `inputs_hash` (mẫu được
     # chọn), và trường mới không được làm đổi hash của mầm bệnh không khai nó.
     ("selection", "context_candidates"),
@@ -614,6 +624,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         global_tree_url=raw.global_tree_url,
         included_accessions=frozenset(included),
         genotype=genotype,
+        lineage_column=raw.signals.lineage_column if raw.signals else None,
     )
 
 

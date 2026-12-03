@@ -336,6 +336,7 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         ("min_gene_coverage = 0.9", "min_gene_coverage = 0.8"),
         # Phase 72: genotype của mẫu nộp; cây đọc ô của mẫu (hash đầu vào), không đọc cấu hình này.
         ("columns = { genotype_nextclade", 'columns = { x = "^(.)", genotype_nextclade'),
+        ('lineage_column = "major_lineage"', 'lineage_column = "minor_lineage"'),
     ],
     ids=[
         "name_vi",
@@ -356,6 +357,7 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "global_tree_url",
         "min_gene_coverage",
         "genotype columns",
+        "signals lineage_column",
     ],
 )
 def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_config_hash(config, old, new):

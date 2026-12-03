@@ -66,6 +66,8 @@ interface Props {
   explodeFailed: boolean;
   /** Mục "Metadata thêm" (kéo thả hay chọn file CSV, TSV; Phase 49). */
   droppedPanel: React.ReactNode;
+  /** Mục "Tín hiệu giám sát" (Phase 75); không có tín hiệu nào thì mục này không hiện gì. */
+  signalsPanel: React.ReactNode;
 }
 
 export interface GenotypeGene {
@@ -103,6 +105,7 @@ export function Sidebar({
   explodeKeys,
   explodeFailed,
   droppedPanel,
+  signalsPanel,
 }: Props) {
   const t = useT();
   const lang = useUi((state) => state.lang);
@@ -366,6 +369,8 @@ export function Sidebar({
           )}
         </section>
       )}
+
+      {signalsPanel}
 
       <section className="sidebar__view">
         <Choice<Layout>

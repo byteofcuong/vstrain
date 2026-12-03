@@ -34,7 +34,9 @@ from app.ownership import samples_of
 from app.pathogens import Lineage, get_lineage
 from app.pathogens.lineage import GENOME, GeneReference
 from app.pathogens.registry import PATHOGENS
+from app.signals.service import record_placement
 from app.submissions.align import RawSequence, is_nucleotide_text, raw_sequences
+from app.submissions.confidence import long_branch
 from app.submissions.kinds import fits
 
 _TIMEOUT_SECONDS = 600
@@ -278,6 +280,13 @@ def place_on_build(
         )
     )
     context.session.flush()
+    # Tín hiệu giám sát (Phase 75): cành dài theo cùng ngưỡng với nhãn "vị trí không chắc", và dòng lần đầu ở tỉnh.
+    branch, long = long_branch(
+        dataset.pathogen, dataset.serotype, dataset.gene, div=placed.div, attach_div=placed.attach_div
+    )
+    record_placement(
+        context.session, dataset, build, sample.id, clade=values["clade"], branch_substitutions=branch, long_branch=long
+    )
     return placed
 
 

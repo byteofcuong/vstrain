@@ -36,6 +36,7 @@ from app.models import AdminUnit, Build, BuildSample, DatasetDef, Lab, Sample, S
 from app.pathogens.registry import PATHOGENS
 from app.samples.importer import ACKNOWLEDGEMENTS
 from app.samples.queries import is_public, lock_for_publish
+from app.signals.service import lineage_column, record_publish, tip_lineages
 
 FORMAT_VERSION = 2
 # Thư mục tạm cũ hơn mức này chắc chắn không còn job nào đang ghi: một lần publish mất chưa tới một giây.
@@ -185,8 +186,10 @@ def _withheld_tips(session: Session, build: Build) -> set[str]:
     )
 
 
-def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) -> tuple[dict[str, bytes], list[str]]:
-    """Mọi file của bản publish, và mã các mẫu đã bị cắt khỏi cây vì không còn công khai."""
+def _files(
+    session: Session, dataset: DatasetDef, build: Build, folder: Path
+) -> tuple[dict[str, bytes], list[str], dict[str, Any]]:
+    """Mọi file của bản publish, mã các mẫu đã bị cắt khỏi cây vì không còn công khai, và các mảng của `tree.json`."""
     auspice_bytes = (folder / "auspice.json").read_bytes()
     auspice = load_json(auspice_bytes)  # cây có thể sâu hơn giới hạn của `json.loads`
     # Mẫu bị ẩn hay chưa công bố ra khỏi cây trước mọi file khác (Phase 53); cây gốc của build giữ nguyên. Không cắt
@@ -285,7 +288,7 @@ def _files(session: Session, dataset: DatasetDef, build: Build, folder: Path) ->
     # Hash tính trên manifest chưa có hash; manifest liệt kê hash của mọi file khác, nên nó đại diện cho tất cả.
     manifest["contentHash"] = hashlib.sha256(_dump(manifest)).hexdigest()
     files["manifest.json"] = _dump(manifest)
-    return files, withheld
+    return files, withheld, arrays
 
 
 def _purge_withheld(root: Path, dataset: DatasetDef, keep: set[str | None], withheld: list[str]) -> list[str]:
@@ -380,7 +383,7 @@ def publish_build(session: Session, build: Build, root: Path | None = None, *, q
     lock_for_publish(session)
     dataset = session.get(DatasetDef, build.dataset_id)
     folder = build_folder(dataset, build)
-    files, withheld = _files(session, dataset, build, root / folder)
+    files, withheld, arrays = _files(session, dataset, build, root / folder)
     manifest = json.loads(files["manifest.json"])
     content_hash = manifest["contentHash"]
     path = f"{folder}/p-{content_hash[:12]}"
@@ -399,6 +402,10 @@ def publish_build(session: Session, build: Build, root: Path | None = None, *, q
             .values(is_current=False)
         )
         build.is_current = True
+        # Tín hiệu giám sát (Phase 75): cặp (tỉnh, dòng) mới của bản hiện hành, cùng transaction và cùng khoá.
+        column = lineage_column(dataset.pathogen)
+        if column is not None:
+            record_publish(session, dataset, build, tip_lineages(arrays, files, column))
         if queue_placement:
             queue.enqueue(session, "place_pending", {"dataset": dataset.slug}, priority=queue.INTERACTIVE)
     build.path = path
