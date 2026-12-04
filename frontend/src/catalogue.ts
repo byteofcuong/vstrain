@@ -8,8 +8,12 @@ import { byPathogen, type DatasetInfo } from "./api";
 export interface CatalogueBlock {
   pathogen: string;
   name: DatasetInfo["pathogenName"];
+  /** Mô tả của mầm bệnh, hiện trên thẻ (Phase 78, #14). */
+  description: DatasetInfo["pathogenDescription"];
   count: number;
   datasets: DatasetInfo[];
+  /** Cây toàn cầu của Nextstrain cho mầm bệnh này; `null` khi cấu hình không khai. */
+  globalTreeUrl: string | null;
   /** Hàng là serotype, cột là gen, theo thứ tự của API; ô trống khi serotype đó không có cây cho gen đó. */
   grid: { rows: string[]; columns: string[]; cells: (DatasetInfo | null)[][] } | null;
 }
@@ -28,7 +32,15 @@ export function catalogue(datasets: DatasetInfo[]): CatalogueBlock[] {
             ),
           }
         : null;
-    return { pathogen: group[0].pathogen, name: group[0].pathogenName, count: group.length, datasets: group, grid };
+    return {
+      pathogen: group[0].pathogen,
+      name: group[0].pathogenName,
+      description: group[0].pathogenDescription,
+      count: group.length,
+      datasets: group,
+      globalTreeUrl: group[0].globalTreeUrl,
+      grid,
+    };
   });
 }
 

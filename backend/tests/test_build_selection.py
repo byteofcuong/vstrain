@@ -253,9 +253,9 @@ def test_default_datasets_are_created_once_from_the_pathogen_config_and_later_ed
 
     session.expire_all()
     datasets = {dataset.slug: dataset for dataset in session.scalars(select(DatasetDef))}
-    # Mười cây dengue, một cây sởi, một cây SARS-CoV-2.
-    assert (created_first, created_again) == (12, 0)
-    assert len(datasets) == 12
+    # Mười cây dengue, một cây sởi, một cây SARS-CoV-2, một cây RSV.
+    assert (created_first, created_again) == (13, 0)
+    assert len(datasets) == 13
     for spec in get_pathogen("dengue").datasets:
         dataset = datasets[spec.slug]
         if spec.slug == "dengue-denv1":
@@ -287,8 +287,9 @@ def test_only_a_default_genome_tree_of_one_serotype_keeps_a_lineage(session):
         "dengue-all-e": None,
         **{f"dengue-denv{n}": f"denv{n}" for n in range(1, 5)},
         **{f"dengue-denv{n}-e": None for n in range(1, 5)},
-        # Sởi và SARS-CoV-2 không nhận mẫu nộp: không có lineage để gắn tạm.
+        # Sởi, SARS-CoV-2 và RSV không nhận mẫu nộp: không có lineage để gắn tạm.
         "measles-n450": None,
+        "rsv-a-g": None,
         "sars-cov-2-vietnam": None,
     }
 

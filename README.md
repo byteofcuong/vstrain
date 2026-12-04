@@ -2,7 +2,7 @@
 
 Ứng dụng web giám sát bộ gen mầm bệnh cho Việt Nam, xây trên [Nextstrain](https://nextstrain.org). Phần khoa học (lọc, gióng, dựng cây theo thời gian, suy luận trait của tổ tiên, genotype, tần suất) chạy bằng chính các workflow của Nextstrain, chép vào repo và ghim theo commit. Phần quanh nó được thiết kế để **vận hành liên tục**: dữ liệu công khai tự nạp mỗi ngày, phòng xét nghiệm nộp một chuỗi và thấy nó trên cây sau vài giây, cây được dựng lại theo lịch khi đầu vào đổi, và địa danh Việt Nam được chuẩn hoá tới cấp tỉnh.
 
-Đây là sản phẩm của một đồ án tốt nghiệp ngành công nghệ thông tin. Mầm bệnh chính là virus dengue (mười cây như trên nextstrain.org, nhận mẫu nộp); có thêm sởi (cây gen N450) và SARS-CoV-2 (một cây tập trung vào Việt Nam, để trình diễn), chỉ với dữ liệu công khai từ GenBank.
+Đây là sản phẩm của một đồ án tốt nghiệp ngành công nghệ thông tin. Mầm bệnh chính là virus dengue (mười cây như trên nextstrain.org, nhận mẫu nộp); có thêm sởi (cây gen N450), RSV-A (cây gen G) và SARS-CoV-2 (một cây tập trung vào Việt Nam, để trình diễn), chỉ với dữ liệu công khai từ GenBank và Pathoplexus.
 
 ![Cây DENV1 và bản đồ theo tỉnh](docs/anh/cay-va-ban-do.png)
 
@@ -97,7 +97,7 @@ MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec api \
 
 Sởi và SARS-CoV-2 nạp cùng cách (`--params '{"pathogen": "measles"}'`, `'{"pathogen": "sars-cov-2"}'`). Sởi tải khoảng 20 giây mỗi ngày. SARS-CoV-2 tải tập mở đầy đủ của Nextstrain mỗi tuần (khoảng 2,3 GB, 15 phút) và chỉ giữ mẫu Việt Nam cùng một kho 25.000 mẫu bối cảnh lấy đều theo nước và tháng; job dựng cây SARS-CoV-2 còn tải bộ dữ liệu Nextclade mỗi lần dựng, nên cần mạng.
 
-**4. Dựng cây.** Cây được dựng bằng workflow của Nextstrain, chép nguyên vào `vendor/` (`nextstrain-dengue/`, `nextstrain-measles/`, `nextstrain-ncov/`; xem `VENDORED.md` ở từng thư mục); webapp chọn mẫu rồi chạy workflow với một config overlay. Trong vòng một phút sau khi nạp dữ liệu, lịch của worker tự xếp một việc dựng cây cho mỗi bộ dữ liệu, và worker chạy lần lượt từng việc. Muốn dựng lại ngay một bộ, xếp tay (lệnh in ra mã của việc):
+**4. Dựng cây.** Cây được dựng bằng workflow của Nextstrain, chép nguyên vào `vendor/` (`nextstrain-dengue/`, `nextstrain-measles/`, `nextstrain-rsv/`, `nextstrain-ncov/`; xem `VENDORED.md` ở từng thư mục); webapp chọn mẫu rồi chạy workflow với một config overlay. Trong vòng một phút sau khi nạp dữ liệu, lịch của worker tự xếp một việc dựng cây cho mỗi bộ dữ liệu, và worker chạy lần lượt từng việc. Muốn dựng lại ngay một bộ, xếp tay (lệnh in ra mã của việc):
 
 ```bash
 docker compose -f deploy/docker-compose.yml exec api python -m app.cli enqueue build_dataset --params '{"dataset": "dengue-denv1"}'
@@ -223,7 +223,7 @@ backups/            bản sao lưu; không nằm trong git
 - Chạy trên một máy bằng Docker Compose; chưa triển khai lên server, chưa đo dưới tải. HTTPS mới được thử với chứng chỉ tự ký.
 - Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản mới làm cho DENV1; cây sởi và SARS-CoV-2 mới qua `augur validate`.
 - Mẫu nộp mặc định chưa công bố: chỉ thành viên của phòng xét nghiệm đã nộp nó và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Quyền theo phòng là bản tối thiểu: một tài khoản thuộc đúng một phòng, không có vai trò riêng trong phòng, chỉ xoá được phòng trống ([`specs/SPEC-quyen-lab.md`](specs/SPEC-quyen-lab.md)). Chỉ dengue nhận mẫu nộp.
-- Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh.
+- Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh. Cây RSV-A là bối cảnh lịch sử, không phải giám sát hiện tại: mẫu Việt Nam công khai gần như dừng ở 2015 (50 mẫu vào cây, 1 trong số đó ghi tỉnh), vì phần lớn chuỗi RSV của Việt Nam ngắn hơn ngưỡng 600 nt mà workflow upstream đặt cho cây gen G ([`specs/SPEC-nhieu-mam-benh.md`](specs/SPEC-nhieu-mam-benh.md), Phase 78).
 - Không có cây cúm gia cầm H5N1: nguồn công khai của Nextstrain (`avian-flu`, NCBI) chỉ có mẫu Bắc Mỹ, không có mẫu Việt Nam nào; cây toàn cầu của họ dùng dữ liệu GISAID ([`specs/SPEC-nhieu-mam-benh.md`](specs/SPEC-nhieu-mam-benh.md), Phase 74).
 - Chưa có đường lây trên bản đồ như Auspice: workflow chỉ suy luận nước và vùng cho tổ tiên, không suy luận tỉnh, và bản đồ chỉ có Việt Nam. Chưa có bố cục unrooted và scatter. Cột số tô theo thang mười mốc như Auspice, nhưng chưa đọc điểm neo màu riêng mà workflow có thể khai cho cột đó. Kéo thả file chỉ nhận CSV và TSV, không nhận Excel hay node-data JSON như Auspice (danh sách đủ ở `specs/SPEC-parity.md`).
 - Không có lịch sử bản dựng: viewer chỉ mở bản publish hiện hành của mỗi dataset, không mở được cây của một ngày trước như đường dẫn `<dataset>@YYYY-MM-DD` của nextstrain.org. Ứng dụng chỉ giữ 5 bản gần nhất của mỗi dataset; ẩn hay rút một mẫu gỡ nó khỏi cả các bản đó.

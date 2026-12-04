@@ -123,3 +123,140 @@ công khai), có cổng chạy trước khi viết mã: dựng được cây và
   bước nạp NCBI cho châu Á, tức là config khoa học và nguồn dữ liệu mới, ngoài ADR-011.
 - **Quyết định:** không thêm H5N1. Không chép `avian-flu` vào `vendor/`, kiểu workflow vẫn là ba kiểu hiện có. Ghi là
   hạn chế ở README.
+
+## Phase 78: RSV-A đoạn gen G, danh mục mầm bệnh và trang Hướng dẫn (review lần ba, #14, #27)
+
+### Objective
+
+Thêm mầm bệnh thứ tư — RSV (virus hợp bào hô hấp) — bằng workflow `nextstrain/rsv` chép nguyên vào repo, và làm
+trang danh sách nói được **mầm bệnh này là gì, cây này là gì, và cây toàn cầu của Nextstrain ở đâu**, cộng một trang
+Hướng dẫn song ngữ cho người mới (#14: "12 dataset mà không có một dòng mô tả nào").
+
+### Cổng (chạy trước khi viết mã)
+
+Như P20, P29 và P74: nguồn phải công khai và cây phải có mẫu Việt Nam thật. **Cổng qua**, số liệu ở
+`do-dac/results/P78-rsv/cong-rsv.md`: nguồn `data.nextstrain.org/files/workflows/rsv/a/{metadata.tsv.gz,sequences.fasta.xz}`
+(ingest Pathoplexus `ppx_open` của Nextstrain, cùng kiểu với sởi); workflow upstream chép nguyên dựng xong cây
+`a/G/all-time` trong 1,5 phút (22/22 job); cây có 348 tip của 56 nước, **50 tip Việt Nam (14,4%) — nước nhiều tip
+nhất**, clade A.3.1 (34), A.D (12), A.2.1 (3), A.D.3.1 (1).
+
+Chọn **RSV-A, build `G`, resolution `all-time`**: build `genome` của upstream không dùng được cho Việt Nam (chỉ
+50/337 bản ghi Việt Nam có `genome_coverage` > 0,3, vì mẫu Việt Nam gần hết là chuỗi gen G chứ không phải bộ gen).
+
+Hai điều phải nói thật với người dùng, vì chúng giới hạn những gì cây này trả lời được:
+
+1. dữ liệu Việt Nam công khai của RSV **gần như dừng ở 2015** (tip Việt Nam: 2009×8, 2010×29, 2013×5, 2014×2,
+   2015×5, và 1 mẫu 2026);
+2. **1 trên 50** mẫu Việt Nam có tỉnh, nên bản đồ của cây này gần như toàn "Không rõ nơi" và báo cáo theo tỉnh
+   (Phase 76) gần như trống cho RSV.
+
+Cả hai nằm trong mô tả của mầm bệnh (hiện ngay trên thẻ của trang danh sách, xem #14 dưới), trong README mục "Giới
+hạn", và trong file kết quả của cổng. Ngày trên cây yếu như cây N450 của sởi (đồng hồ ước lượng trên một đoạn ngắn),
+nên cây mở ở trục khoảng cách di truyền và mang `date_caveat = "short_segment"`.
+
+### Kiểu workflow không còn là danh sách đóng (#27a)
+
+Plan của review lần ba định mở khung workflow ở P74; P74 bị cắt vì cổng không qua, nên việc đó làm ở đây. Trước:
+`WorkflowKind = Literal["dengue", "measles", "ncov"]` trong `registry.py`, tức thêm một kiểu phải sửa hai chỗ và
+`Literal` có thể lệch khỏi `ADAPTERS` của `app/build/workflow.py` mà không ai biết. Sau:
+
+- `kind` là một tên thường (`ColumnName`-style `Name`), registry không biết danh sách kiểu;
+- `ADAPTERS` của `app/build/workflow.py` là nguồn sự thật duy nhất; `adapter_for` vẫn ném `UnknownWorkflow`;
+- `check_workflows()` (cùng module) duyệt mọi mầm bệnh trong registry và gọi `adapter_for`, nên **mầm bệnh khai kiểu
+  lạ bị bắt lúc khởi động**, không phải lúc job dựng cây chạy. Gọi trong `lifespan` của API và ở đầu worker.
+
+Không gọi được lúc `load_all()` chạy (nó chạy khi `app.pathogens.registry` được import, mà `app.build.workflow`
+import `app.pathogens`): vòng import. Vì vậy phép kiểm là một bước khởi động, không phải một validator của pydantic.
+
+### Tên cột của nguồn được phép có dấu chấm
+
+Metadata RSV có `qc.overallScore`, `qc.overallStatus`, mà `Name` của registry chỉ cho `[A-Za-z0-9_]`. Thêm
+`ColumnName` (`[A-Za-z0-9_][A-Za-z0-9_.-]*`) cho `required_columns`, `known_columns` và `[source.columns]`; vẫn không
+có khoảng trắng, tab hay ký tự điều khiển, nên tên cột đi vào tham số lệnh của bước lọc trước và vào dòng tiêu đề
+TSV vẫn an toàn. Giá trị của các mầm bệnh cũ không đổi, nên 12 hash không đổi.
+
+### Adapter `_Rsv`
+
+| Điều | Cách làm |
+|---|---|
+| Đích | `subtypes = [serotype]`, `builds_to_run = [gene]`, `resolutions_to_run = ["all-time"]`; webapp chỉ dựng `all-time` |
+| Đầu vào | `inputs` một mục trỏ `data/metadata.tsv`, `data/sequences.fasta` (như sởi, ncov) |
+| Chọn mẫu | `custom_subsample` khoá `"<serotype>/<gene>/all-time"`, một mẫu `all` với `min_length` của dataset, `include: data/include.txt` và `exclude_where: ["qc.overallStatus=bad"]` (ngưỡng của chính upstream) |
+| Khoá mẫu | `strain_id_field = "strain"`, **và `table()` ghi mã nội bộ vào cả cột `accession`** |
+| `drop_stages` | rỗng: RSV không nhận mẫu nộp (không có `[lineages]`), như sởi |
+
+Chỗ khác thường duy nhất là cột `accession`: `rule frequencies` của `nextstrain/rsv` viết cứng
+`--metadata-id-columns accession` (`workflow/snakemake_rules/core.smk`), còn mọi rule khác đọc `strain_id_field`. Nếu
+hai cột mang hai khoá khác nhau thì `augur frequencies` nhận một bảng không khớp tên tip của cây và file tần suất
+tip ra rỗng — im lặng. Nên adapter viết mã nội bộ vào cả hai cột; accession thật của bản ghi vẫn còn trong
+`PPX_accession` và `INSDC_accession` của cùng file. Danh sách loại của upstream (`config/outliers_ppx.txt`, khoá
+theo accession) vẫn có tác dụng, vì bước chọn mẫu của webapp đọc nó (`workflow.exclude`), không phải workflow.
+
+### #14: danh mục có mô tả, và trang Hướng dẫn
+
+- `pathogen.toml` thêm `description_vi` và `description_en` (bắt buộc, 1–400 ký tự): mầm bệnh là gì, cây dựng trên
+  dữ liệu nào, và điều gì cây này **không** trả lời được. Trường chỉ để hiển thị → nằm trong `_TREE_IRRELEVANT`, 12
+  hash không đổi.
+- `GET /api/datasets` thêm `pathogenDescription: {vi, en}`; `CatalogueBlock` thêm `description` và `globalTreeUrl`.
+  Thẻ của mỗi mầm bệnh trên trang danh sách có tên, mô tả, số cây, bảng serotype × gen như trước, và link "Cây toàn
+  cầu của Nextstrain" (mở tab mới, `rel="noreferrer"`).
+- Trang **Hướng dẫn** ở `/guide` (đoạn dành riêng, thêm vào `RESERVED_SEGMENTS` của registry, `RESERVED` của
+  `route.ts` và hai regex của `deploy/nginx/site.conf`): song ngữ qua `i18n.ts` như mọi trang khác, năm mục — đọc cây,
+  đọc bản đồ và bộ lọc, nộp mẫu, tín hiệu giám sát và báo cáo, giới hạn — mỗi mục có link tới trang tương ứng.
+  Mục "nộp mẫu" có nút tải **file TSV mẫu** (`name`, `collection_date`, `province`, `host`, `district`, `lab_code`,
+  `sent_by`, hai dòng ví dụ), dựng ở trình duyệt bằng `tsv`/`spreadsheetSafe` của `tree/export.ts` như P76 — không
+  thêm đường đọc file ở server, không thêm dependency.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Cách kiểm |
+|---|---|---|
+| R1 | Cây RSV dựng bằng workflow upstream chép nguyên, nguồn công khai, có số mẫu Việt Nam kèm theo | Cổng đã chạy (`cong-rsv.md`); `verify_vendored` sạch; `kiem_blob_vendor.py` sạch |
+| R1b | `WorkflowKind` không còn `Literal`; mầm bệnh khai kiểu lạ bị từ chối lúc khởi động | test `check_workflows` với một mầm bệnh kiểu lạ |
+| R1c | `table()` của RSV ghi mã nội bộ vào cả `strain` và `accession`; overlay đúng đích `a/G/all-time` | test adapter |
+| R2 | Danh mục có thẻ mô tả và link cây toàn cầu cho **mọi** mầm bệnh; trang Hướng dẫn có TSV mẫu tải được | test `catalogue`, vitest cho trang, e2e, ảnh 1280 px và 390 px |
+| R3 | 12 hash cũ y hệt | `hash_dau_vao.py` trước và sau, so trên cùng dữ liệu (cách của P66) |
+| R4 | Mỗi mầm bệnh trong cấu hình có `description_vi`, `description_en`; `check_addresses` qua với `/rsv/a/g` | test registry |
+
+### Kết quả
+
+| # | Tiêu chí | Kết quả |
+|---|---|---|
+| R1 | Cây RSV dựng bằng workflow upstream chép nguyên | **Đạt.** Cổng chạy trước khi viết mã: nguồn công khai `data.nextstrain.org/files/workflows/rsv/a/{metadata.tsv.gz,sequences.fasta.xz}` tải được (HTTP 200, `Last-Modified` 2026-12-08), RSV-A có 39.478 bản ghi trong đó **337 của Việt Nam**; `snakemake` chạy trên bản chép đầy đủ và trên bản vendor đã tỉa đều **22/22 job, exit 0** (~1,5 phút). Cây thử: 348 tip, 56 nước, **Việt Nam 50 tip (14,4%) — nước nhiều tip nhất**. `kiem_blob_vendor.py` trên index: **314/314 file khớp SHA256SUMS** |
+| R1b | Kiểu workflow không còn `Literal`; kiểu lạ bị từ chối lúc khởi động | **Đạt.** `WorkflowKind` bỏ hẳn, `kind` chỉ còn ràng buộc dạng tên; `check_workflows()` gọi ở `lifespan` của API và `main()` của worker, ném `UnknownWorkflow` với tên kiểu trong câu lỗi |
+| R1c | `table()` ghi mã nội bộ vào cả `strain` và `accession`; overlay đúng đích | **Đạt.** Overlay của `rsv-a-g` cho đúng `a/G/all-time` và đích `auspice/rsv_a_G_all-time{,_tip-frequencies}.json`; nhóm và đoạn gen lấy từ dataset (overlay của một `rsv-b-f` giả cho `b/F/all-time`) |
+| R2 | Danh mục có thẻ mô tả và link cây toàn cầu; trang Hướng dẫn có TSV mẫu | **Đạt.** Cả 4 thẻ có mô tả (258–266 ký tự) và link cây toàn cầu (`target="_blank"`, `rel="noreferrer"`); trang Hướng dẫn 5 mục, mục lục 5 link khớp đúng 5 `id`; TSV tải về `mau-metadata.tsv` 3 dòng × 7 cột, không ô nào bắt đầu bằng `=+-@`. Ảnh 1280 px và 390 px, tràn ngang 0, `pageerror` rỗng |
+| R3 | 12 hash cũ y hệt | **Đạt.** `hash_dau_vao.py` chạy trên mã `main` và mã sau phase, cùng dữ liệu (`git archive main backend/app vendor`): 12/12 dòng y hệt |
+| R4 | Mỗi mầm bệnh có mô tả hai thứ tiếng; `check_addresses` qua với `/rsv/a/g` | **Đạt.** Test registry duyệt mọi mầm bệnh; cấu hình thiếu mô tả hay mô tả dưới 40 ký tự bị từ chối kèm tên trường |
+
+Kiểm chứng (Git Bash và PowerShell, Node 24 portable):
+
+- `pytest` trong `api` **1.864 passed / 26 skipped**, trong `worker` **1.890 passed**; `ruff check`, `ruff format --check` sạch.
+- `vitest` **928 passed** (76 file); `tsc --noEmit`, ESLint, Prettier sạch.
+- `npm run e2e` **189 passed / 1 skipped**; `npm run e2e:web` **198 passed / 1 skipped**.
+- Mutation **34/34 bị bắt** (`do-dac/scripts/mutation/mutants_p78.py`, `mutants_p78_list.py`); `git diff` sau đó chỉ còn thay đổi của phase này.
+- Số đo cổng, ảnh và kết quả: `do-dac/results/P78-rsv/` (`cong-rsv.md`, `anh/ket-qua.json`).
+
+### Điều cần biết
+
+- **Cổng chạy trước khi viết một dòng mã webapp.** Nếu nguồn không công khai hay quá ít mẫu Việt Nam thì phase này
+  bị cắt, chỉ giữ phần danh mục và trang Hướng dẫn (đúng thứ tự cắt của plan).
+- **Chỉ 50 trong 337 bản ghi Việt Nam vào được cây**, vì `min_length: 600` mà chính upstream đặt cho cây gen G loại
+  phần lớn chuỗi RSV của Việt Nam (đa số là đoạn ngắn của vùng siêu biến thiên thứ hai). **Không hạ ngưỡng của
+  upstream**: hạ xuống là tự đặt một ngưỡng khoa học khác với cây đối chứng. Mẫu Việt Nam gần như dừng ở 2015
+  (một mẫu 2026) và **1 trên 50 mẫu có tỉnh**, nên mô tả của mầm bệnh, README và đặc tả đều nói thẳng cây này là
+  bối cảnh lịch sử, không phải giám sát hiện tại.
+- **`rule frequencies` của `nextstrain/rsv` viết cứng `--metadata-id-columns accession`.** Hỏng kiểu này im lặng:
+  file tần suất tip ra rỗng, không báo lỗi nào. Adapter ghi mã nội bộ vào cả cột `accession`; thêm một mầm bệnh
+  khác thì phải đọc lại mọi rule của workflow xem có chỗ nào khoá cứng tên cột như vậy không.
+- **Kiểu workflow không kiểm được trong một validator của registry**: `load_all()` chạy ngay khi
+  `app.pathogens.registry` được import, mà `app.build.workflow` lại import `app.pathogens` (vòng import). Nên danh
+  sách kiểu là `ADAPTERS`, và `check_workflows()` chạy lúc khởi động của **cả hai** tiến trình.
+- **Tên cột của nguồn được phép có dấu chấm** từ phase này (`qc.overallStatus`, `qc.overallScore` của ingest
+  Pathoplexus), nhưng vẫn không được có khoảng trắng hay tab: tên cột đi vào tham số lệnh và dòng tiêu đề TSV.
+- **Thêm một mầm bệnh làm lệch mọi test đếm theo danh sách mầm bệnh**: `test_build_selection.py` (số dataset mặc
+  định, bảng `lineage`), `test_schedule.py` (mỗi mầm bệnh một lượt nạp), và e2e `viewer.spec.ts` (thẻ sởi nay có
+  thêm link cây toàn cầu nên `getByRole("link")` đếm ra 2, phải khoanh vào `.catalogue__list`).
+- **Trang Hướng dẫn chỉ vẽ**: nội dung là `GUIDE_SECTIONS`, nên thứ tự mục, các câu và các link kiểm được bằng
+  vitest. Một link trong đó gõ sai (`/bogus`) **không** thành `notFound` — mọi địa chỉ một đoạn không dành riêng đều
+  đọc được thành một cây — nên test phải so với đúng tên trang (`list`, `submit`, `report`).

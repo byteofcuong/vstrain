@@ -91,6 +91,73 @@ const MESSAGES = {
   catalogueGene: { vi: "Gen {gene}", en: "{gene} gene" },
   catalogueGeneLegend: { vi: "Gen", en: "Gene" },
   catalogueTrees: { vi: "{count} cây", en: "{count} trees" },
+  catalogueGlobalTree: {
+    vi: "Cây toàn cầu trên nextstrain.org",
+    en: "The global tree on nextstrain.org",
+  },
+  guide: { vi: "Hướng dẫn", en: "Guide" },
+  guideIntro: {
+    vi: "Trang này nói hệ thống làm được gì, đọc một cây thế nào, và một phòng xét nghiệm nộp mẫu ra sao.",
+    en: "This page says what the system does, how to read a tree, and how a laboratory submits samples.",
+  },
+  guideTreeTitle: { vi: "Đọc một cây", en: "Reading a tree" },
+  guideTreeIntro: {
+    vi: "Mỗi bộ dữ liệu là một cây phát sinh loài: mỗi đầu cành là một mẫu, và hai mẫu càng gần nhau trên cây thì chuỗi gen của chúng càng giống nhau. Cây được dựng lại theo lịch, bằng chính workflow của Nextstrain.",
+    en: "Each dataset is a phylogenetic tree: every tip is one sample, and the closer two samples sit on the tree, the more alike their genomes are. The trees are rebuilt on a schedule, by Nextstrain's own workflow.",
+  },
+  guideTreeAxis: {
+    vi: "Trục ngang là thời gian hay khoảng cách di truyền; đổi bằng ô “Trục ngang” ở thanh bên. Cây mở ở trục khoảng cách khi ngày của nó yếu, và thanh bên nói vì sao.",
+    en: "The horizontal axis is either time or genetic distance; switch it in the sidebar. A tree opens on the distance axis when its dates are weak, and the sidebar says why.",
+  },
+  guideTreeDates: {
+    vi: "Ngày của một nhánh trong là ước lượng, không phải ngày đo được: dựng lại cùng dữ liệu vẫn cho ngày gốc lệch nhau. Câu hỏi về nguồn gốc xa nên hỏi cây toàn cầu trên nextstrain.org, có link ở thẻ của từng mầm bệnh.",
+    en: "The date of an internal branch is an estimate, not a measurement: rebuilding from the same data still moves the root date. For questions about deep origin, use the global tree on nextstrain.org, linked from each pathogen's card.",
+  },
+  guideFiltersTitle: { vi: "Bản đồ và bộ lọc", en: "The map and the filters" },
+  guideFiltersIntro: {
+    vi: "Bấm một giá trị ở phần chú giải, một địa bàn trên bản đồ hay một ô ở bảng bộ lọc để chỉ giữ các mẫu đó; bấm lại để bỏ. Mọi bộ lọc nằm trên địa chỉ của trang, nên gửi link là gửi đúng cảnh người khác đang xem.",
+    en: "Click a value in the legend, an area on the map or a cell in the filter table to keep only those samples; click again to drop the filter. Every filter lives in the page address, so sending the link sends exactly the view you see.",
+  },
+  guideFiltersMap: {
+    vi: "Bảng bên bản đồ đếm mọi mẫu đang hiện: các địa bàn, rồi hai dải “Ngoài Việt Nam” và “Không rõ nơi”. Nhiều mẫu công khai chỉ ghi tới mức quốc gia, nên dải cuối thường lớn.",
+    en: "The table beside the map counts every sample shown: the areas, then the two bands for samples from abroad and for samples with no place. Many public records give only a country, so the last band is often large.",
+  },
+  guideFiltersShare: {
+    vi: "Nút tải về cho FASTA, TSV metadata và ảnh của đúng phần đang hiện, nên số trong báo cáo của bạn khớp số trên màn hình.",
+    en: "The download buttons give the FASTA, the metadata TSV and an image of exactly the part now shown, so the numbers in your report match the numbers on screen.",
+  },
+  guideSubmitTitle: { vi: "Nộp mẫu", en: "Submitting samples" },
+  guideSubmitIntro: {
+    vi: "Phòng xét nghiệm có tài khoản nộp được một chuỗi, hay một lô tới 20 chuỗi: một file FASTA nhiều bản ghi và một file TSV metadata. Mẫu được gióng và gắn tạm lên cây ngay, rồi thành đầu cành thật ở lần dựng cây sau nếu qua được bộ lọc của workflow.",
+    en: "A laboratory with an account can submit one sequence, or a batch of up to 20: one multi-record FASTA file and one metadata TSV file. A sample is aligned and placed on the tree at once, and becomes a real tip at the next rebuild if it passes the workflow's filters.",
+  },
+  guideSubmitColumns: {
+    vi: "File TSV cần ba cột name, collection_date và province, và nhận thêm host, district, lab_code, sent_by. Ba cột cuối chỉ phòng đã nộp và quản trị viên thấy.",
+    en: "The TSV file needs the three columns name, collection_date and province, and also takes host, district, lab_code and sent_by. The last three are seen only by the lab that submitted and by administrators.",
+  },
+  guideSubmitAfter: {
+    vi: "Mẫu mới mặc định chưa công bố: chỉ phòng đã nộp và quản trị viên thấy, tới khi phòng bấm công bố. Trang mẫu của phòng cho biết từng mẫu đã vào cây nào, hay vì sao chưa.",
+    en: "A new sample is unpublished by default: only the lab that submitted and administrators see it, until the lab publishes it. The lab's sample page says which tree each sample reached, or why it has not.",
+  },
+  guideReportTitle: { vi: "Báo cáo và tín hiệu", en: "Reports and signals" },
+  guideReportIntro: {
+    vi: "Trang Báo cáo đếm mẫu theo tỉnh và theo tuần ISO, kèm bảng kiểu gen đang lưu hành; in được trên A4 và tải được ra TSV. Cửa sổ thời gian neo vào mẫu mới nhất có ngày chính xác mà bạn thấy được, không neo vào hôm nay.",
+    en: "The report page counts samples by province and by ISO week, with a table of the genotypes now circulating; it prints on A4 and downloads as TSV. The time window is anchored to the newest sample with an exact date that you can see, not to today.",
+  },
+  guideReportSignals: {
+    vi: "Tín hiệu giám sát được ghi khi xảy ra: một cặp (tỉnh, dòng) lần đầu có mẫu, hay một mẫu nộp gắn lên một cành dài bất thường. Bấm một tín hiệu để mở đúng mẫu đó trên cây.",
+    en: "A surveillance signal is recorded as it happens: the first sample of a (province, lineage) pair, or a submitted sample placed on an unusually long branch. Click a signal to open that sample on the tree.",
+  },
+  guideLimitsTitle: { vi: "Hệ thống không trả lời được gì", en: "What the system cannot answer" },
+  guideLimitsData: {
+    vi: "Hệ thống chỉ dùng dữ liệu công khai, và dữ liệu đó mỏng: nhiều mẫu Việt Nam không ghi tỉnh, và vài mầm bệnh gần như không có mẫu mới. Thẻ của từng mầm bệnh ở trang Bộ dữ liệu nói rõ giới hạn của chính nó.",
+    en: "The system uses public data only, and that data is thin: many Vietnamese records give no province, and for some pathogens there are almost no recent samples. Each pathogen's card on the datasets page states its own limits.",
+  },
+  guideLimitsScience: {
+    vi: "Cây cố ý dồn mẫu vào Việt Nam, nên nó trả lời câu hỏi về các dòng trong nước, không phải về nguồn gốc toàn cầu hay về đường lây giữa hai tỉnh. Số mẫu không phải số ca bệnh: nó là số chuỗi đã được giải trình tự và công bố.",
+    en: "The trees are deliberately focused on Viet Nam, so they answer questions about the lineages circulating here, not about global origin or about transmission between two provinces. A sample count is not a case count: it counts sequences that were produced and published.",
+  },
+  guideTemplate: { vi: "Tải file TSV mẫu", en: "Download the sample TSV" },
   pageNotFound: { vi: "Không có trang này", en: "This page does not exist" },
   catalogueBuilt: { vi: "Dựng ngày", en: "Built" },
   datasets: { vi: "Bộ dữ liệu", en: "Datasets" },

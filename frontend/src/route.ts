@@ -17,6 +17,8 @@ export type Route =
   | { page: "mine" }
   /** Trang báo cáo theo tỉnh và theo tuần (Phase 76); `query` là `?d=<slug>&weeks=<n>`, trang tự đọc và kiểm. */
   | { page: "report"; query: string }
+  /** Trang Hướng dẫn song ngữ cho người mới (Phase 78, #14). */
+  | { page: "guide" }
   /** Form sửa một mẫu mình đã nộp. */
   | { page: "editSample"; internalId: string }
   /** Tài khoản của người đang đăng nhập: đổi mật khẩu. */
@@ -38,6 +40,7 @@ const PAGES: Record<string, Route> = {
   "/login": { page: "login" },
   "/submit": { page: "submit" },
   "/mine": { page: "mine" },
+  "/guide": { page: "guide" },
   "/account": { page: "account" },
   "/admin/jobs": { page: "admin", section: "jobs" },
   "/admin/datasets": { page: "admin", section: "datasets" },
@@ -47,7 +50,7 @@ const PAGES: Record<string, Route> = {
 
 /** Đoạn đầu của các trang khác và của các đường dẫn nginx phát: không bao giờ là tên một mầm bệnh (cùng danh sách
  * với `RESERVED_SEGMENTS` của `app/pathogens/registry.py`). */
-const RESERVED = new Set(["login", "submit", "mine", "account", "admin", "api", "builds", "assets", "report"]);
+const RESERVED = new Set(["login", "submit", "mine", "account", "admin", "api", "builds", "assets", "report", "guide"]);
 
 const EDIT = /^\/mine\/(S[0-9]{7,18})\/edit$/;
 // Một đến ba đoạn chữ thường, số, `-`, `.` (đoạn đầu không có `.`), có thể kèm `/t/<mã mẫu>`. Cùng dạng với regex

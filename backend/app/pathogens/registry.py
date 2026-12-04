@@ -24,8 +24,6 @@ REPO_ROOT = PATHOGENS_DIR.parents[2]
 CONFIG_NAME = "pathogen.toml"
 
 _OUTPUT_FIELDS = {"serotype", "gene"}
-# Kiểu workflow: cách dựng overlay, đích và đầu vào cho nó (`app/build/workflow.py`).
-WorkflowKind = Literal["dengue", "measles", "ncov"]
 # Trường của webapp đọc từ cột cùng tên của nguồn, trừ khi `[source.columns]` nói khác.
 SOURCE_FIELDS = ("accession", "strain", "date", "country", "division", "location", "host")
 
@@ -35,6 +33,12 @@ class PathogenConfigError(ValueError):
 
 
 Name = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_]+$", max_length=40)]
+# Tên một cột của nguồn dữ liệu: cột của ingest Pathoplexus có dấu chấm (`qc.overallStatus` của RSV, Phase 78). Vẫn
+# không có khoảng trắng, tab hay ký tự điều khiển, nên tên cột đi vào tham số lệnh và dòng tiêu đề TSV vẫn an toàn.
+ColumnName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", max_length=60)]
+# Mô tả mầm bệnh cho thẻ của trang danh sách (Phase 78, #14): mầm bệnh là gì, cây dựng trên dữ liệu nào, và điều gì
+# cây này không trả lời được. Chỉ để hiển thị, nên ở `_TREE_IRRELEVANT`.
+Description = Annotated[str, StringConstraints(min_length=40, max_length=400)]
 Title = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 HttpsUrl = Annotated[str, StringConstraints(pattern=r"^https://[^\s]+$")]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=60)]
@@ -48,7 +52,9 @@ Axis = Literal["time", "div"]
 # `shared_clock`: nhiều serotype dùng chung một tốc độ đồng hồ; `short_segment`: đồng hồ ước lượng trên một đoạn ngắn.
 DateCaveat = Literal["shared_clock", "short_segment"]
 # Đoạn đầu của các trang khác và của các đường dẫn nginx phát (`route.ts`, `RESERVED`).
-RESERVED_SEGMENTS = frozenset({"login", "submit", "mine", "account", "admin", "api", "builds", "assets", "report"})
+RESERVED_SEGMENTS = frozenset(
+    {"login", "submit", "mine", "account", "admin", "api", "builds", "assets", "report", "guide"}
+)
 
 
 class _Strict(BaseModel):
@@ -58,13 +64,13 @@ class _Strict(BaseModel):
 class _Columns(_Strict):
     """Cột của nguồn cho từng trường của webapp, khi khác tên mặc định (ví dụ accession của ncov)."""
 
-    accession: Name = "accession"
-    strain: Name = "strain"
-    date: Name = "date"
-    country: Name = "country"
-    division: Name = "division"
-    location: Name = "location"
-    host: Name = "host"
+    accession: ColumnName = "accession"
+    strain: ColumnName = "strain"
+    date: ColumnName = "date"
+    country: ColumnName = "country"
+    division: ColumnName = "division"
+    location: ColumnName = "location"
+    host: ColumnName = "host"
 
 
 class _Prefilter(_Strict):
@@ -88,8 +94,8 @@ class _Prefilter(_Strict):
 class _Source(_Strict):
     metadata_url: HttpsUrl
     sequences_url: HttpsUrl
-    required_columns: list[Name] = Field(min_length=1)
-    known_columns: list[Name] = []  # cột của nguồn mà hệ thống biết nhưng không bắt buộc; cột khác là lạ
+    required_columns: list[ColumnName] = Field(min_length=1)
+    known_columns: list[ColumnName] = []  # cột của nguồn mà hệ thống biết nhưng không bắt buộc; cột khác là lạ
     columns: _Columns = _Columns()
     # Trường mà tiêu đề FASTA của nguồn mang: accession (dengue, sởi) hay tên mẫu (ncov).
     sequence_id: Literal["accession", "strain"] = "accession"
@@ -118,7 +124,9 @@ class _Source(_Strict):
 
 
 class _Workflow(_Strict):
-    kind: WorkflowKind = "dengue"
+    # Kiểu workflow: cách dựng overlay, đích và đầu vào cho nó. Danh sách kiểu là `ADAPTERS` của
+    # `app/build/workflow.py`, không phải ở đây (vòng import); `check_workflows()` bắt kiểu lạ lúc khởi động.
+    kind: Name = "dengue"
     path: str  # thư mục chạy Snakemake
     root: str | None = None  # thư mục đã chép, có `SHA256SUMS`; mặc định là thư mục cha của `path`
     commit: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
@@ -275,6 +283,8 @@ class _Pathogen(_Strict):
     id: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]*$", max_length=40)]
     name_vi: Title
     name_en: Title
+    description_vi: Description
+    description_en: Description
     source: _Source
     workflow: _Workflow
     selection: _Selection = _Selection()
@@ -402,6 +412,9 @@ class Pathogen:
     id: str
     name_vi: str
     name_en: str
+    # Mô tả cho thẻ của trang danh sách (Phase 78, #14); không vào `config_sha256`.
+    description_vi: str
+    description_en: str
     directory: Path
     source: Source
     workflow: Workflow
@@ -465,6 +478,8 @@ def _accessions(path: Path) -> set[str]:
 _TREE_IRRELEVANT = (
     ("name_vi",),
     ("name_en",),
+    ("description_vi",),  # mô tả cho thẻ của trang danh sách (Phase 78)
+    ("description_en",),
     ("datasets", "[]", "title_vi"),
     ("datasets", "[]", "title_en"),
     ("datasets", "[]", "url_path"),
@@ -580,6 +595,8 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         id=raw.id,
         name_vi=raw.name_vi,
         name_en=raw.name_en,
+        description_vi=raw.description_vi,
+        description_en=raw.description_en,
         directory=directory,
         source=Source(
             raw.source.metadata_url,

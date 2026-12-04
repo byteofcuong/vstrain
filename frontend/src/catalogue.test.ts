@@ -8,6 +8,7 @@ const dataset = (slug: string, pathogen: string, serotype: string, gene: string)
   title: slug,
   pathogen,
   pathogenName: { vi: pathogen, en: pathogen },
+  pathogenDescription: { vi: `${pathogen} vi`, en: `${pathogen} en` },
   lineage: null,
   serotype,
   gene,
@@ -53,6 +54,18 @@ describe("catalogue", () => {
     expect(blocks[1].grid).toBeNull();
     expect(blocks[1].datasets.map((one) => one.slug)).toEqual(["measles-n450"]);
     expect(blocks[2].grid).toBeNull();
+  });
+
+  it("carries the description and the global tree of each pathogen onto its card (Phase 78, R2)", () => {
+    const covid = {
+      ...dataset("sars-cov-2-vietnam", "sars-cov-2", "vietnam", "genome"),
+      globalTreeUrl: "https://nextstrain.org/ncov/open/global/6m",
+    };
+    const blocks = catalogue([...DENGUE, covid]);
+
+    expect(blocks[0].description).toEqual({ vi: "dengue vi", en: "dengue en" });
+    expect(blocks[0].globalTreeUrl).toBeNull();
+    expect(blocks[1].globalTreeUrl).toBe("https://nextstrain.org/ncov/open/global/6m");
   });
 
   it("leaves a cell empty when a serotype has no tree for a gene", () => {

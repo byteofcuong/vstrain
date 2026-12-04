@@ -3,15 +3,9 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, submitBatch, type BatchItem, type BatchResult } from "../api";
 import type { MessageKey } from "../i18n";
 import { useT } from "../state/store";
-import {
-  BATCH_TEMPLATE,
-  MAX_METADATA_BYTES,
-  batchProblemMessage,
-  identicalNames,
-  mergeResults,
-  onlyRows,
-} from "../submit/batch";
+import { MAX_METADATA_BYTES, batchProblemMessage, identicalNames, mergeResults, onlyRows } from "../submit/batch";
 import { readText } from "../submit/encoding";
+import { saveTemplate } from "../submit/template";
 import { MAX_FASTA_BYTES, identicalSampleNote, isLimit, limitMessage } from "../submit/form";
 import { VisibilityChoice, type Visibility } from "./VisibilityChoice";
 import { Link } from "./Link";
@@ -19,16 +13,6 @@ import { Link } from "./Link";
 type FileField = "fasta" | "metadata";
 type Problems = Partial<Record<FileField, MessageKey>>;
 type Texts = { fasta: string; metadata: string };
-
-/** Tải file TSV mẫu, tạo ngay trên trình duyệt. */
-function saveTemplate(): void {
-  const url = URL.createObjectURL(new Blob([BATCH_TEMPLATE], { type: "text/tab-separated-values;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "mau-metadata.tsv";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 /**
  * Nộp nhiều mẫu một lần (`specs/SPEC-submission.md`, Phase 36): một file FASTA nhiều bản ghi và một file TSV

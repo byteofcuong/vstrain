@@ -138,6 +138,9 @@ class _Measles(WorkflowAdapter):
         return (include, "accession") if include is not None else None
 
 
+# Resolution duy nhất webapp dùng của workflow rsv, và ngưỡng QC của chính upstream (Phase 78).
+RSV_RESOLUTION = "all-time"
+RSV_BAD_QC = "qc.overallStatus=bad"
 # Scheme chọn mẫu của webapp cho ncov (Phase 63, specs/SPEC-covid-proximity.md).
 NCOV_SCHEME = "vstrain_proximity"
 # `augur filter --subsample-seed`: cùng đầu vào cho cùng tập bối cảnh. `sampling_scheme` là chỗ duy nhất của scheme
@@ -185,7 +188,70 @@ class _Ncov(WorkflowAdapter):
         return "defaults/include.txt", "name"
 
 
-ADAPTERS: dict[str, WorkflowAdapter] = {"dengue": _Dengue(), "measles": _Measles(), "ncov": _Ncov()}
+class _Rsv(WorkflowAdapter):
+    """`nextstrain/rsv`: một đích `{nhóm}/{build}/{resolution}`; webapp chỉ dùng resolution `all-time`."""
+
+    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+        return {
+            # Ba danh sách này quyết định đích của `rule all` và ràng buộc wildcard của workflow.
+            "subtypes": [dataset.serotype],
+            "builds_to_run": [dataset.gene],
+            "resolutions_to_run": [RSV_RESOLUTION],
+            "inputs": _local_inputs(),
+            "strain_id_field": "strain",
+            # Workflow ưu tiên `custom_subsample` hơn `subsample` (`snakemake_rules/config.smk`): webapp đã chọn mẫu,
+            # chỉ giữ hai ngưỡng của upstream (độ dài và QC). `include` là danh sách luôn giữ của webapp.
+            "custom_subsample": {
+                f"{dataset.serotype}/{dataset.gene}/{RSV_RESOLUTION}": {
+                    "samples": {
+                        "all": {
+                            "min_length": dataset.min_length,
+                            "include": "data/include.txt",
+                            "exclude_where": [RSV_BAD_QC],
+                        }
+                    }
+                }
+            },
+        }
+
+    def table(self, pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
+        """Như các mầm bệnh không phải dengue, nhưng mã nội bộ cũng được ghi vào cột `accession`.
+
+        `rule frequencies` của workflow này viết cứng `--metadata-id-columns accession`, còn mọi rule khác đọc
+        `strain_id_field`. Hai cột mang hai khoá khác nhau thì `augur frequencies` nhận một bảng không khớp tên tip
+        của cây và file tần suất tip ra rỗng, không báo lỗi. Accession thật của bản ghi vẫn còn ở `PPX_accession` và
+        `INSDC_accession` của cùng file.
+        """
+        columns = source_columns(pathogen)
+        accession = pathogen.source.columns["accession"]
+        position = columns.index(accession)
+
+        def row_of(row: Any) -> list[str]:
+            cells = source_row(row, pathogen)
+            cells[position] = row.internal_id
+            return cells
+
+        return columns, row_of
+
+
+ADAPTERS: dict[str, WorkflowAdapter] = {
+    "dengue": _Dengue(),
+    "measles": _Measles(),
+    "ncov": _Ncov(),
+    "rsv": _Rsv(),
+}
+
+
+def check_workflows() -> None:
+    """Mọi mầm bệnh trong registry khai một kiểu workflow có adapter; `UnknownWorkflow` nếu không.
+
+    Gọi lúc khởi động (API và worker), không phải trong một validator của registry: `load_all()` chạy khi
+    `app.pathogens.registry` được import, mà module này import `app.pathogens` (vòng import).
+    """
+    from app.pathogens.registry import PATHOGENS
+
+    for pathogen in PATHOGENS.values():
+        adapter_for(pathogen)
 
 
 def adapter_for(pathogen: Pathogen) -> WorkflowAdapter:

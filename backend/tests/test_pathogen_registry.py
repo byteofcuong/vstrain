@@ -337,6 +337,9 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         # Phase 72: genotype của mẫu nộp; cây đọc ô của mẫu (hash đầu vào), không đọc cấu hình này.
         ("columns = { genotype_nextclade", 'columns = { x = "^(.)", genotype_nextclade'),
         ('lineage_column = "major_lineage"', 'lineage_column = "minor_lineage"'),
+        # Phase 78 (#14): mô tả hiện trên thẻ của trang danh sách, cây không đọc nó.
+        ('description_vi = "', 'description_vi = "Mot cau khac. '),
+        ('description_en = "', 'description_en = "Another line. '),
     ],
     ids=[
         "name_vi",
@@ -358,6 +361,8 @@ def test_the_dengue_config_file_is_unchanged_so_its_trees_are_not_rebuilt():
         "min_gene_coverage",
         "genotype columns",
         "signals lineage_column",
+        "description_vi",
+        "description_en",
     ],
 )
 def test_fields_only_for_display_or_for_submitted_samples_do_not_change_the_config_hash(config, old, new):
@@ -393,6 +398,8 @@ def test_trees_whose_dates_are_weak_open_on_divergence_and_say_why():
     assert shown.pop("dengue-all") == ("div", "shared_clock")
     assert shown.pop("dengue-all-e") == ("div", "shared_clock")
     assert shown.pop("measles-n450") == ("div", "short_segment")
+    # Phase 78: cây RSV cũng là một đoạn gen, đồng hồ ước lượng trên chính nó.
+    assert shown.pop("rsv-a-g") == ("div", "short_segment")
     assert set(shown.values()) == {("time", None)}
 
 
@@ -400,8 +407,47 @@ def test_each_pathogen_points_at_the_global_tree_of_nextstrain():
     assert {pathogen.id: pathogen.global_tree_url for pathogen in PATHOGENS.values()} == {
         "dengue": "https://nextstrain.org/dengue",
         "measles": "https://nextstrain.org/measles",
+        "rsv": "https://nextstrain.org/rsv/a/G/all-time",
         "sars-cov-2": "https://nextstrain.org/ncov/open/global/6m",
     }
+
+
+def test_every_pathogen_describes_itself_in_both_languages_for_the_catalogue():
+    # R2, R4 (Phase 78, #14): thẻ của trang danh sách nói mầm bệnh là gì và cây này không trả lời được gì.
+    for pathogen in PATHOGENS.values():
+        for text in (pathogen.description_vi, pathogen.description_en):
+            assert 40 <= len(text) <= 400, pathogen.id
+            assert text.strip() == text and "\n" not in text, pathogen.id
+    assert "2015" in get_pathogen("rsv").description_vi
+    assert "2015" in get_pathogen("rsv").description_en
+
+
+def test_the_rsv_config_builds_the_g_gene_tree_of_subtype_a_with_the_vendored_workflow():
+    rsv = get_pathogen("rsv")
+    vendored = PATHOGENS_DIR.parents[2] / "vendor" / "nextstrain-rsv"
+
+    assert (rsv.id, rsv.name_vi, rsv.name_en) == ("rsv", "RSV", "Respiratory syncytial virus")
+    assert rsv.workflow.kind == "rsv"
+    # Snakefile nằm ở gốc bản chép, như ncov.
+    assert rsv.workflow.path == vendored
+    assert rsv.workflow.root == vendored
+    assert rsv.workflow.commit == "7d91d8fd0ff98d3a33ad8191a8ad712d05904e58"
+    assert rsv.workflow.repository == "nextstrain/rsv"
+    assert rsv.workflow.output_pattern.format(serotype="a", gene="G") == "auspice/rsv_a_G_all-time.json"
+    assert rsv.source.metadata_url == "https://data.nextstrain.org/files/workflows/rsv/a/metadata.tsv.gz"
+    assert rsv.source.sequences_url == "https://data.nextstrain.org/files/workflows/rsv/a/sequences.fasta.xz"
+    # Tên cột của nguồn RSV có dấu chấm (`qc.overallStatus`), và nó phải đọc được.
+    assert "qc.overallStatus" in rsv.source.known_columns
+    assert (rsv.source.interval_days, rsv.source.prefilter) == (1, None)
+    # Không nhận mẫu nộp; không lọc theo độ phủ gen.
+    assert (rsv.lineages, rsv.min_gene_coverage) == ({}, None)
+    assert rsv.workflow.include is None
+    assert rsv.excluded_names == frozenset()
+    assert rsv.excluded_accessions  # `config/outliers_ppx.txt` của upstream, khoá theo mã Pathoplexus
+    (dataset,) = rsv.datasets
+    assert (dataset.slug, dataset.serotype, dataset.gene, dataset.min_length) == ("rsv-a-g", "a", "G", 600)
+    assert (dataset.url_path, dataset.default_axis, dataset.date_caveat) == ("/rsv/a/g", "div", "short_segment")
+    assert (rsv.lineage_column, rsv.workflow.lineage_column) == ("clade", None)
 
 
 def test_a_tree_without_display_fields_opens_on_time_with_no_caveat(config):
@@ -460,7 +506,9 @@ BROKEN = [
     ),
     ('known_columns = [\n    "accession_version",', 'known_columns = [\n    "length",', "known_columns"),
     ('known_columns = [\n    "accession_version",', 'known_columns = [\n    "host",', "known_columns"),
-    ("[workflow]\n", '[workflow]\nkind = "zika"\n', "kind"),
+    # Phase 78: registry không biết danh sách kiểu workflow nữa, chỉ dạng của tên; kiểu không có adapter bị
+    # `check_workflows()` bắt lúc khởi động (`test_build_workflow.py`).
+    ("[workflow]\n", '[workflow]\nkind = "zika virus"\n', "kind"),
     ("[workflow]\n", '[workflow]\nroot = "vendor"\n', "workflow.root"),
     ("[workflow]\n", '[workflow]\nroot = "backend"\n', "workflow.root"),
     ("[workflow]\n", '[workflow]\nroot = "vendor/other"\n', "workflow.root"),
@@ -470,6 +518,12 @@ BROKEN = [
     ("[source]\n", '[source]\nprefilter = { home_country = "VN", context_pool = 10, min_length = 0 }\n', "min_length"),
     ("[source]\n", '[source]\ncolumns = { accession = "accession_version" }\n', "accession"),
     ("[source]\n", '[source]\ncolumns = { serotype = "x" }\n', "serotype"),
+    # Phase 78: tên cột của nguồn được phép có dấu chấm (`qc.overallStatus` của RSV), nhưng tên đó đi vào tham số
+    # lệnh và dòng tiêu đề TSV, nên khoảng trắng, tab và tên bắt đầu bằng dấu chấm vẫn bị từ chối.
+    ('known_columns = [\n    "accession_version",', 'known_columns = [\n    "qc overall",', "known_columns"),
+    ('known_columns = [\n    "accession_version",', 'known_columns = [\n    ".hidden",', "known_columns"),
+    # Mô tả của thẻ phải là một câu thật: phần còn lại của dòng thành chú thích TOML.
+    ('description_vi = "Virus dengue', 'description_vi = "Ngắn" #', "description_vi"),
     ("[source]\n", '[source]\nprefilter = { home_country = "Vietnam", min_length = 100 }\n', "context_pool"),
     ("[source]\n", '[source]\nprefilter = { home_country = "VN", context_pool = 0, min_length = 1 }\n', "context_pool"),
     # Nước nhà nằm trong câu truy vấn của workflow (`country == '…'`): dấu nháy đơn làm hỏng câu đó.
@@ -651,6 +705,7 @@ def test_each_tree_has_the_address_its_config_declares():
             for gene in ("genome", "e")
         },
         "measles-n450": "/measles/n450",
+        "rsv-a-g": "/rsv/a/g",
         "sars-cov-2-vietnam": "/sars-cov-2/vietnam",
     }
     assert old["measles-n450"] == ("/measles/global/n450",)

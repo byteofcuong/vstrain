@@ -45,7 +45,7 @@ class CurrentBuild(ApiModel):
     manifest_url: str
 
 
-class PathogenName(ApiModel):
+class PathogenText(ApiModel):
     vi: str
     en: str
 
@@ -54,7 +54,9 @@ class DatasetInfo(ApiModel):
     slug: str
     title: str
     pathogen: str
-    pathogen_name: PathogenName  # theo registry; mầm bệnh registry không còn có thì là mã của nó
+    pathogen_name: PathogenText  # theo registry; mầm bệnh registry không còn có thì là mã của nó
+    # Mô tả cho thẻ của trang danh sách (Phase 78, #14); mầm bệnh registry không còn có thì là chuỗi rỗng.
+    pathogen_description: PathogenText
     # Lineage của mẫu nộp được gắn tạm vào cây này; `null` với cây gen E và cây gộp các serotype.
     lineage: str | None
     serotype: str  # đích của workflow: serotype (hay "all") × gen
@@ -114,6 +116,11 @@ def _pathogen_name(pathogen: str) -> dict[str, str]:
     return {"vi": known.name_vi, "en": known.name_en} if known else {"vi": pathogen, "en": pathogen}
 
 
+def _pathogen_description(pathogen: str) -> dict[str, str]:
+    known = PATHOGENS.get(pathogen)
+    return {"vi": known.description_vi, "en": known.description_en} if known else {"vi": "", "en": ""}
+
+
 def _spec(dataset: DatasetDef) -> DatasetSpec | None:
     """Khai báo của dataset trong cấu hình; `None` với dataset tổng hợp của script đo hay mầm bệnh đã bỏ."""
     known = PATHOGENS.get(dataset.pathogen)
@@ -136,6 +143,7 @@ def _dataset_info(dataset: DatasetDef, current: Build | None) -> dict:
         "title": dataset.title,
         "pathogen": dataset.pathogen,
         "pathogen_name": _pathogen_name(dataset.pathogen),
+        "pathogen_description": _pathogen_description(dataset.pathogen),
         "lineage": dataset.lineage,
         "serotype": dataset.serotype,
         "gene": dataset.gene,

@@ -46,6 +46,13 @@ describe("parseRoute", () => {
     }
   });
 
+  it("reads the guide page, a reserved segment of its own (Phase 78, R2)", () => {
+    expect(parseRoute("/guide")).toEqual({ page: "guide" });
+    // `guide` là đoạn dành riêng: không mầm bệnh nào chiếm được nó (cùng `RESERVED_SEGMENTS` của backend).
+    expect(parseRoute("/guide/extra")).toEqual({ page: "notFound" });
+    expect(parseRoute("/guide/a/g")).toEqual({ page: "notFound" });
+  });
+
   it("reads the report page with the dataset and the window on the address (Phase 76, B4)", () => {
     expect(parseRoute("/report")).toEqual({ page: "report", query: "" });
     expect(parseRoute("/report", "?d=dengue-denv1&weeks=26")).toEqual({

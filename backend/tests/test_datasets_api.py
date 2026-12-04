@@ -9,6 +9,7 @@ from app.config import settings
 from app.geo.seed import seed_geo
 from app.jobs import queue
 from app.models import Build, DatasetDef
+from app.pathogens import get_pathogen
 from tests.support import add_pathogen, add_sample, make_build
 
 
@@ -70,6 +71,11 @@ def test_list_shows_each_dataset_with_its_current_build_and_manifest_address(ses
         "pathogen": "dengue",
         # Tên mầm bệnh theo registry, để trang danh sách nhóm dataset theo mầm bệnh.
         "pathogenName": {"vi": "Sốt xuất huyết Dengue", "en": "Dengue virus"},
+        # Mô tả cho thẻ của trang danh sách (Phase 78, #14), cũng theo registry.
+        "pathogenDescription": {
+            "vi": get_pathogen("dengue").description_vi,
+            "en": get_pathogen("dengue").description_en,
+        },
         "lineage": "denv1",
         "serotype": "denv1",
         "gene": "genome",

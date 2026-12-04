@@ -609,6 +609,7 @@ def test_every_pathogen_gets_its_own_ingest(session):
     assert [job.params for job in ingest_jobs(session)] == [
         {"pathogen": "dengue"},
         {"pathogen": "measles"},
+        {"pathogen": "rsv"},
         {"pathogen": "sars-cov-2"},
     ]
 

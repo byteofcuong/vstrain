@@ -1,0 +1,68 @@
+# Cấu hình mầm bệnh RSV (Phase 78, specs/SPEC-nhieu-mam-benh.md): một cây RSV-A đoạn gen G. Đọc bằng
+# app/pathogens/registry.py. Không nhận mẫu nộp: không có `lineages`.
+
+id = "rsv"
+name_vi = "RSV"
+name_en = "Respiratory syncytial virus"
+# Mô tả cho thẻ của trang danh sách (#14): một đoạn, không xuống dòng. Nói thẳng hai giới hạn đo được ở cổng
+# (do-dac/results/P78-rsv/cong-rsv.md), vì chúng quyết định cây này trả lời được gì.
+description_vi = "Virus hợp bào hô hấp (RSV) nhóm A, cây đoạn gen G. Dữ liệu Việt Nam công khai của RSV gần như dừng ở 2015, và chỉ 1 trên 50 mẫu Việt Nam ghi tỉnh, nên cây này là bối cảnh lịch sử: nó không theo được tình hình hiện tại, và bản đồ cùng báo cáo theo tỉnh gần như trống."
+description_en = "Respiratory syncytial virus (RSV) subtype A, G gene tree. Public Vietnamese RSV data nearly stops at 2015, and only 1 of 50 Vietnamese samples records a province, so this tree is historical context: it does not track the current situation, and the map and the province report are nearly empty."
+# Cây toàn cầu của Nextstrain cho cùng đoạn gen.
+global_tree_url = "https://nextstrain.org/rsv/a/G/all-time"
+
+[source]
+# Dữ liệu đã qua ingest của Nextstrain, nguồn Pathoplexus `ppx_open` (chỉ chuỗi dùng tự do), cùng kiểu với sởi. Đã
+# duyệt tải (BAN-GIAO.md mục 4, P78). Không dùng `metadata_restricted`/`sequences_restricted`: không công khai.
+metadata_url = "https://data.nextstrain.org/files/workflows/rsv/a/metadata.tsv.gz"
+sequences_url = "https://data.nextstrain.org/files/workflows/rsv/a/sequences.fasta.xz"
+# Khoá mẫu là mã Pathoplexus (`PP_…`), cũng là tiêu đề FASTA; mã GenBank nằm ở `INSDC_accession`.
+required_columns = ["accession", "strain", "date", "region", "country", "division", "location", "host"]
+known_columns = [
+    "PPX_accession", "PPX_accession__url", "INSDC_accession", "INSDC_accession__url", "date_submitted",
+    "sra_accession", "authors", "institution", "dataUseTerms", "dataUseTerms__url", "restrictedUntil", "clade",
+    "escape", "qc.overallScore", "qc.overallStatus", "missing_data", "alignmentScore", "alignmentStart",
+    "alignmentEnd", "genome_coverage", "cdsCoverage", "F_coverage", "G_coverage",
+]
+
+[workflow]
+kind = "rsv"
+# Workflow RSV chạy ở gốc bản chép (Snakefile nằm ở gốc, như ncov). Bản chép phải khớp
+# vendor/nextstrain-rsv/SHA256SUMS.
+path = "vendor/nextstrain-rsv"
+root = "vendor/nextstrain-rsv"
+commit = "7d91d8fd0ff98d3a33ad8191a8ad712d05904e58"
+# Đích `{a_or_b}/{build_name}/{resolution}` của workflow; `serotype` ở đây là nhóm (a hay b), `gene` là build. Webapp
+# chỉ dựng resolution `all-time` (adapter `_Rsv` của app/build/workflow.py).
+output_pattern = "auspice/rsv_{serotype}_{gene}_all-time.json"
+frequencies_pattern = "auspice/rsv_{serotype}_{gene}_all-time_tip-frequencies.json"
+# Danh sách loại của workflow, khoá theo mã Pathoplexus (tính từ `path`).
+exclude = "config/outliers_ppx.txt"
+serotypes = ["a"]
+genes = ["G"]
+
+[selection]
+# Mầm bệnh này không có danh sách loại riêng, và không lọc theo độ phủ gen (gen G được Nextclade cắt khi gióng).
+
+[[datasets]]
+slug = "rsv-a-g"
+url_path = "/rsv/a/g"
+title_vi = "RSV-A, gen G: Việt Nam và bối cảnh thế giới"
+title_en = "RSV-A, G gene: Viet Nam and global context"
+serotype = "a"
+gene = "G"
+# min_length của build `G` trong workflow (config/configfile.yaml của upstream): giữ nguyên ngưỡng của upstream, dù
+# nó loại phần lớn chuỗi Việt Nam (chúng ngắn hơn 600 nt).
+min_length = 600
+max_samples = 1000
+min_context_share = 0.4
+interval_hours = 24
+# Workflow ước lượng tốc độ đồng hồ trên chính đoạn gen G, quá ít vị trí để định ngày chắc chắn: cây mở ở trục
+# khoảng cách di truyền (specs/SPEC-canh-bao-khoa-hoc.md).
+default_axis = "div"
+date_caveat = "short_segment"
+
+# Tín hiệu giám sát (Phase 75, specs/SPEC-tin-hieu-giam-sat.md): "dòng" là cột này của bản publish, clade của
+# Nextclade mà ingest của Nextstrain gán.
+[signals]
+lineage_column = "clade"

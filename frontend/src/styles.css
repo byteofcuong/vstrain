@@ -2945,6 +2945,41 @@ a.signals__item:hover {
   font-size: var(--step--1);
 }
 
+/* Mô tả mầm bệnh trên thẻ (Phase 78, #14): một đoạn đọc được, không dài hết chiều ngang màn hình lớn. */
+.catalogue__about {
+  max-width: 62ch;
+  margin: 0.1rem 0 0.35rem;
+  color: var(--ink);
+  font-size: var(--step--1);
+}
+
+/* Trang Hướng dẫn (Phase 78, #14). */
+.guide__toc ul {
+  margin: 0 0 1.2rem;
+  padding-left: 1.1rem;
+}
+
+.guide__section {
+  margin-bottom: 1.6rem;
+  max-width: 70ch;
+}
+
+.guide__section > h2 {
+  margin-bottom: 0.3rem;
+  font-size: var(--step-1);
+}
+
+.guide__section > p {
+  margin: 0 0 0.6rem;
+}
+
+.guide__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
 .catalogue__grid thead th {
   width: auto;
 }

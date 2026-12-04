@@ -19,6 +19,8 @@ export interface DatasetInfo {
   pathogen: string;
   /** Tên mầm bệnh theo registry (mầm bệnh registry không còn có thì là mã của nó). */
   pathogenName: { vi: string; en: string };
+  /** Mô tả mầm bệnh cho thẻ của trang danh sách (Phase 78); chuỗi rỗng khi registry không còn mầm bệnh đó. */
+  pathogenDescription: { vi: string; en: string };
   /** Lineage của mẫu nộp được gắn tạm vào cây này; `null` với cây gen E và cây gộp các serotype. */
   lineage: string | null;
   /** Đích của workflow: serotype (hay "all") × gen ("genome", "E"). */

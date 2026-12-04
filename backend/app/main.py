@@ -12,6 +12,7 @@ from app.accounts.api import admin_router
 from app.accounts.api import router as auth_router
 from app.build.api import files_router
 from app.build.api import router as datasets_router
+from app.build.workflow import check_workflows
 from app.config import settings
 from app.db import SessionDep
 from app.errors import error_response, install_error_handlers, internal_error
@@ -30,6 +31,8 @@ log = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Mầm bệnh khai một kiểu workflow không có adapter thì API không lên (Phase 78, R1b).
+    check_workflows()
     # Tính sẵn chuỗi băm dùng để so với email lạ, để lần đăng nhập đầu tiên không phải tự tính nó.
     accounts.unknown_email_hash()
     yield

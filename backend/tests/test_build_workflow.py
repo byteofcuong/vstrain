@@ -1,6 +1,8 @@
+import datetime as dt
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -240,7 +242,7 @@ def test_every_pathogen_of_the_registry_has_an_adapter_for_its_workflow():
     from app.pathogens.registry import PATHOGENS
 
     assert {pathogen.workflow.kind for pathogen in PATHOGENS.values()} <= ADAPTERS.keys()
-    assert sorted(ADAPTERS) == ["dengue", "measles", "ncov"]
+    assert sorted(ADAPTERS) == ["dengue", "measles", "ncov", "rsv"]
 
 
 def test_a_workflow_kind_without_an_adapter_is_refused_instead_of_being_built_as_dengue(monkeypatch):
@@ -276,6 +278,98 @@ def test_each_adapter_says_how_its_vendored_workflow_counts_divergence():
     assert "--divergence-units mutations-per-site" in measles and "--divergence-units mutations\n" not in measles
     ncov = yaml.safe_load((get_pathogen("sars-cov-2").workflow.path / "defaults" / "parameters.yaml").read_text())
     assert ncov["refine"]["divergence_unit"] == "mutations"
+    rsv = yaml.safe_load((get_pathogen("rsv").workflow.path / "config" / "configfile.yaml").read_text())
+    assert rsv["refine"]["divergence_units"] == "mutations-per-site"
 
     flags = {kind: adapter.divergence_per_site for kind, adapter in ADAPTERS.items()}
-    assert flags == {"dengue": True, "measles": True, "ncov": False}
+    assert flags == {"dengue": True, "measles": True, "ncov": False, "rsv": True}
+
+
+def test_the_rsv_overlay_builds_the_g_gene_tree_of_subtype_a_from_every_sample_the_webapp_chose():
+    rsv = DatasetDef(slug="rsv-a-g", pathogen="rsv", serotype="a", gene="G", min_length=600)
+
+    assert overlay(rsv) == {
+        # Ba danh sách quyết định đích của `rule all`; webapp chỉ dùng resolution `all-time`.
+        "subtypes": ["a"],
+        "builds_to_run": ["G"],
+        "resolutions_to_run": ["all-time"],
+        "inputs": [{"name": "webapp", "metadata": "data/metadata.tsv", "sequences": "data/sequences.fasta"}],
+        "strain_id_field": "strain",
+        "custom_subsample": {
+            "a/G/all-time": {
+                "samples": {
+                    "all": {
+                        "min_length": 600,
+                        "include": "data/include.txt",
+                        # Ngưỡng QC của chính upstream, giữ nguyên.
+                        "exclude_where": ["qc.overallStatus=bad"],
+                    }
+                }
+            }
+        },
+    }
+    assert targets(rsv) == ("auspice/rsv_a_G_all-time.json", "auspice/rsv_a_G_all-time_tip-frequencies.json")
+
+    # Nhóm và đoạn gen đến từ dataset, không viết cứng: thêm cây RSV-B hay cây gen F chỉ là thêm `[[datasets]]`.
+    other = DatasetDef(slug="rsv-b-f", pathogen="rsv", serotype="b", gene="F", min_length=600)
+    chosen = overlay(other)
+    assert (chosen["subtypes"], chosen["builds_to_run"]) == (["b"], ["F"])
+    assert list(chosen["custom_subsample"]) == ["b/F/all-time"]
+
+
+def test_the_rsv_metadata_repeats_the_internal_id_in_the_accession_column_its_frequencies_rule_hardcodes():
+    # `rule frequencies` của nextstrain/rsv viết cứng `--metadata-id-columns accession`, mọi rule khác đọc
+    # `strain_id_field`: hai cột phải mang cùng một khoá, không thì file tần suất tip ra rỗng mà không báo lỗi.
+    from app.build.metadata import table
+
+    rsv = get_pathogen("rsv")
+    columns, row_of = table(rsv)
+    row = SimpleNamespace(
+        internal_id="S0000001",
+        source="genbank",
+        accession="PP_0015Q0Z",
+        date_min=dt.date(2015, 10, 2),
+        date_max=dt.date(2015, 10, 2),
+        country="Vietnam",
+        division_raw="Ho Chi Minh",
+        location_raw=None,
+        host="Homo sapiens",
+        meta={"clade": "A.3.1", "region": "Asia", "INSDC_accession": "AB470479.1"},
+        lineage=None,
+    )
+    cells = dict(zip(columns, row_of(row), strict=True))
+
+    assert cells["strain"] == "S0000001"
+    assert cells["accession"] == "S0000001"
+    # Accession thật của bản ghi không mất: nó ở các cột khác của nguồn.
+    assert cells["INSDC_accession"] == "AB470479.1"
+    assert cells["clade"] == "A.3.1"
+
+
+def test_a_pathogen_whose_workflow_kind_no_adapter_knows_is_refused_at_startup(monkeypatch):
+    import dataclasses
+
+    from app.build import workflow
+    from app.pathogens.registry import PATHOGENS
+
+    dengue = get_pathogen("dengue")
+    odd = dataclasses.replace(dengue, workflow=dataclasses.replace(dengue.workflow, kind="mpox"))
+    workflow.check_workflows()  # cấu hình thực tế: không ném gì
+    monkeypatch.setitem(PATHOGENS, "dengue", odd)
+
+    with pytest.raises(workflow.UnknownWorkflow, match="mpox"):
+        workflow.check_workflows()
+
+
+def test_both_entry_points_check_the_workflow_kinds_while_they_start():
+    """Kiểm phải chạy lúc khởi động cả API lẫn worker, không đợi tới lần dựng cây đầu tiên (R1b)."""
+    import ast
+
+    for relative in ("app/main.py", "app/scheduling/worker.py"):
+        source = (Path(__file__).resolve().parents[1] / relative).read_text(encoding="utf-8")
+        called = {
+            node.func.id
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        assert "check_workflows" in called, relative

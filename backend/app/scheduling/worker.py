@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts import service as accounts
 from app.build.prune import prune_builds
+from app.build.workflow import check_workflows
 from app.jobs import presence, queue
 from app.jobs.cleanup import purge_work_dirs
 from app.jobs.hardening import forbid_inspection
@@ -332,6 +333,8 @@ def main(argv: list[str] | None = None) -> None:
 
     # Trước khi nhận job nào: công cụ mà job chạy cùng UID không được đọc môi trường của worker (Đ4, Phase 64).
     forbid_inspection()
+    # Mầm bệnh khai một kiểu workflow không có adapter thì dừng ở đây, không phải giữa một job dựng cây (Phase 78).
+    check_workflows()
     general = builds_trees(kinds)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     stop = threading.Event()

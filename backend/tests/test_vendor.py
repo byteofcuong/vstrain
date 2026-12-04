@@ -35,6 +35,17 @@ def test_the_vendored_workflow_is_exactly_the_one_listed_in_its_checksums():
     [
         ("measles", 63, {"nextstrain-pathogen.yaml", "phylogenetic/Snakefile", "shared/vendored/snakemake/config.smk"}),
         ("sars-cov-2", 65, {"Snakefile", "workflow/snakemake_rules/main_workflow.smk", "defaults/parameters.yaml"}),
+        (
+            "rsv",
+            89,
+            {
+                "Snakefile",
+                "config/configfile.yaml",
+                "workflow/snakemake_rules/core.smk",
+                # Rule `rename_and_ready_for_nextclade` đọc file này; phần còn lại của `nextclade/` không được chép.
+                "nextclade/config/pathogen.json",
+            },
+        ),
     ],
 )
 def test_every_vendored_workflow_is_exactly_the_one_listed_in_its_checksums(pathogen, files, expected):

@@ -98,12 +98,13 @@ test("the dataset list lays the dengue trees out as serotypes by genes, one line
   const built = items.filter((one) => one.pathogen === "dengue" && one.currentBuild).length;
   await expect(table.locator("tbody td a")).toHaveCount(built);
 
-  // Sởi chỉ có một cây: một dòng, không có bảng.
+  // Sởi chỉ có một cây: một dòng, không có bảng. Link cây toàn cầu của thẻ (Phase 78) không nằm trong danh sách.
   const measles = page.getByRole("region", { name: "Sởi" });
   await expect(measles.getByRole("table")).toHaveCount(0);
-  await expect(measles.getByRole("link")).toHaveCount(1);
+  const measlesTree = measles.locator(".catalogue__list").getByRole("link");
+  await expect(measlesTree).toHaveCount(1);
   // Đường dẫn khai trong cấu hình (Phase 60, L8), không ghép từ serotype và gen.
-  await expect(measles.getByRole("link")).toHaveAttribute("href", "/measles/n450");
+  await expect(measlesTree).toHaveAttribute("href", "/measles/n450");
 
   const denv1E = items.find((one) => one.slug === "dengue-denv1-e");
   test.skip(!denv1E?.currentBuild, "DENV1 gen E has no tree");

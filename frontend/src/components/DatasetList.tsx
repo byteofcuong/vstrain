@@ -70,7 +70,19 @@ export function DatasetList() {
           return (
             <section key={block.pathogen} className="catalogue__group" aria-label={name}>
               <h2>{name}</h2>
-              <p className="catalogue__count">{t("catalogueTrees", { count: block.count })}</p>
+              {/* Mô tả và link cây toàn cầu (Phase 78, #14): thẻ nói mầm bệnh là gì trước khi mời bấm vào một cây. */}
+              <p className="catalogue__about">{block.description[lang]}</p>
+              <p className="catalogue__count">
+                {t("catalogueTrees", { count: block.count })}
+                {block.globalTreeUrl && (
+                  <>
+                    {" · "}
+                    <a href={block.globalTreeUrl} target="_blank" rel="noreferrer">
+                      {t("catalogueGlobalTree")}
+                    </a>
+                  </>
+                )}
+              </p>
               {block.grid ? (
                 <table className="catalogue__list catalogue__grid">
                   <thead>
