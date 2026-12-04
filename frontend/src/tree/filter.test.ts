@@ -132,6 +132,37 @@ describe("tipMask", () => {
 
     expect(Array.from(tipMask(tree, columns, filters))).toEqual([1, 1, 0, 0, 0]);
   });
+
+  it("keeps only the samples of the name filter, and with every other filter (Phase 77, M4)", () => {
+    // Tên là mã nội bộ của tip: a1, a2, b1, b2, b3.
+    const two = { ...NO_FILTERS, names: ["a1", "b2"] };
+
+    expect(Array.from(tipMask(tree, columns, two))).toEqual([1, 0, 0, 1, 0]);
+    expect(hasFilters(two)).toBe(true);
+    // Giao với bộ lọc theo cột, như mọi bộ lọc khác.
+    const withColumn = { ...two, values: new Map(Object.entries({ country: [0] })) };
+    expect(Array.from(tipMask(tree, columns, withColumn))).toEqual([1, 0, 0, 0, 0]);
+  });
+
+  it("ignores a name no tip of this tree has, and filters nothing when none is left (Phase 77, M4)", () => {
+    const some = { ...NO_FILTERS, names: ["a1", "S0000000"] };
+    const none = { ...NO_FILTERS, names: ["S0000000"] };
+
+    expect(Array.from(tipMask(tree, columns, some))).toEqual([1, 0, 0, 0, 0]);
+    expect(Array.from(tipMask(tree, columns, none))).toEqual([1, 1, 1, 1, 1]);
+    // Biết cây thì bộ lọc không còn mã nào không phải là một bộ lọc (chip không hiện); chưa có cây thì chưa kết luận.
+    expect(hasFilters(none, tree)).toBe(false);
+    expect(hasFilters(none)).toBe(true);
+    expect(hasFilters(some, tree)).toBe(true);
+  });
+
+  it("counts the band of the map as a filter (Phase 77, M2)", () => {
+    // Mặt nạ của dải tính ở `map/placement`; `tipMask` chỉ phải biết rằng cây đang bị lọc.
+    const outside = { ...NO_FILTERS, place: { kind: "foreign" as const, level: "vn63" as const } };
+
+    expect(hasFilters(outside)).toBe(true);
+    expect(Array.from(tipMask(tree, columns, outside))).toEqual([1, 1, 1, 1, 1]);
+  });
 });
 
 describe("toggleArea", () => {

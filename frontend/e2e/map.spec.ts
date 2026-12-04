@@ -197,7 +197,10 @@ test("the counts of every area agree with the published columns at every level (
     // Chế độ "Danh sách" liệt kê đúng những địa bàn có mẫu, rồi về bản đồ.
     const view = page.getByRole("group", { name: "Cách xem" });
     await view.getByText("Danh sách", { exact: true }).click();
-    await expect(page.locator(".map__row"), level).toHaveCount([...expected.counts.values()].filter(Boolean).length);
+    // Chỉ các dòng địa bàn: hai dải của Phase 77 cũng là `.map__row`, nhưng nằm ngoài bảng.
+    await expect(page.locator(".map__list .map__row"), level).toHaveCount(
+      [...expected.counts.values()].filter(Boolean).length,
+    );
     await view.getByText("Bản đồ", { exact: true }).click();
     await expect(page.locator(".map__svg")).toBeVisible();
   }
@@ -390,8 +393,8 @@ test("an area can be reached and selected from the keyboard, and says its name a
   // Chế độ "Danh sách" là đường thứ hai tới cùng bộ lọc; về bản đồ thì địa bàn đang chọn.
   const view = page.getByRole("group", { name: "Cách xem" });
   await view.getByText("Danh sách", { exact: true }).click();
-  await page.locator(".map__row", { hasText: name }).click();
-  await expect(page.locator(".map__row", { hasText: name })).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".map__list .map__row", { hasText: name }).click();
+  await expect(page.locator(".map__list .map__row", { hasText: name })).toHaveAttribute("aria-pressed", "true");
   await view.getByText("Bản đồ", { exact: true }).click();
   await expect(area).toHaveAttribute("aria-pressed", "true");
 });

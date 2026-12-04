@@ -1,5 +1,5 @@
 import type { MapLevel } from "../map/types";
-import type { AreaFilter } from "../tree/filter";
+import type { AreaFilter, PlaceFilter } from "../tree/filter";
 import { parseGenotypeKey } from "../tree/genotype";
 import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "./store";
@@ -52,6 +52,10 @@ export interface ViewState {
   /** Mã nội bộ của tip đang chọn. */
   selected: string | null;
   area: AreaFilter | null;
+  /** Dải của bảng bản đồ: mẫu ngoài nước nhà, hay mẫu không rõ nơi (Phase 77). */
+  place: PlaceFilter | null;
+  /** "Chỉ giữ mẫu này": mã nội bộ của các mẫu được giữ (Phase 77). */
+  names: string[];
   /** Animation đang chạy (tham số `animate` của Auspice, Phase 40); khi đó URL không ghi `dmin`, `dmax`. */
   animate: AnimateState | null;
 }
@@ -100,6 +104,8 @@ export const DEFAULT_VIEW: Omit<ViewState, "colorKey"> = {
   clade: null,
   selected: null,
   area: null,
+  place: null,
+  names: [],
   animate: null,
 };
 
@@ -112,6 +118,8 @@ function validKey(text: string): boolean {
 }
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SAMPLE = /^S[0-9]{7,18}$/;
+
+const PLACE_KINDS: readonly PlaceFilter["kind"][] = ["foreign", "unplaced"];
 const POSITION = /^[1-9][0-9]{0,5}$/;
 const LEVELS: readonly MapLevel[] = ["macro", "region", "vn63", "vn34"];
 const LAYOUTS: Record<string, Layout> = { rect: "rect", radial: "radial", clock: "clock" };
@@ -400,6 +408,25 @@ const PARAMS: readonly Param[] = [
       const level = raw.slice(0, split) as MapLevel;
       const codes = split > 0 ? decodeList(raw.slice(split + 1)) : null;
       if (LEVELS.includes(level) && codes) request.area = { level, codes };
+    },
+  },
+  {
+    // Dải của bảng bản đồ. Cấp được ghi cả với `foreign` (không phụ thuộc cấp) để link mở lại đúng bản đồ.
+    name: "place",
+    write: ({ place }) => (place ? `place=${place.kind}:${place.level}` : null),
+    read: ({ request }, raw) => {
+      const [kind, level] = raw.split(":");
+      if (PLACE_KINDS.includes(kind as PlaceFilter["kind"]) && LEVELS.includes(level as MapLevel)) {
+        request.place = { kind: kind as PlaceFilter["kind"], level: level as MapLevel };
+      }
+    },
+  },
+  {
+    name: "only",
+    write: ({ names }) => (names.length > 0 ? `only=${encodeList(names)}` : null),
+    read: ({ request }, raw) => {
+      const names = decodeList(raw)?.filter((name) => SAMPLE.test(name));
+      if (names && names.length > 0) request.names = names;
     },
   },
 ];

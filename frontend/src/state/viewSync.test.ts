@@ -52,7 +52,14 @@ describe("viewOfStore: trạng thái của store thành trạng thái trên URL"
     const view = viewOfStore(
       store({
         colorKey: "country",
-        filters: { dateFrom: "2015-01-01", dateTo: null, values: new Map([["country", [1, -1]]]), area: null },
+        filters: {
+          dateFrom: "2015-01-01",
+          dateTo: null,
+          values: new Map([["country", [1, -1]]]),
+          area: null,
+          place: null,
+          names: [],
+        },
         selectedTip: 1,
         zoomClade: "DENV1/III",
       }),
@@ -78,6 +85,8 @@ describe("viewOfStore: trạng thái của store thành trạng thái trên URL"
             ["drop_ward", [0]],
             ["country", [0]],
           ]),
+          place: null,
+          names: [],
           area: null,
         },
       }),
@@ -188,6 +197,27 @@ describe("applyRequest rồi viewOfStore: URL vào store rồi ra lại y hệt 
       applyRequest(query, { ...apply, keys: new Set(["country", column]) });
       expect(useUi.getState().filters.area).toEqual({ level: "vn63", codes: ["vn63:khanh-hoa"] });
     }
+  });
+
+  // Phase 77, M2: một dải chỉ có nghĩa ở một cấp, nên link mang cấp ấy và bản đồ mở lại đúng cấp.
+  it("dải của bảng bản đồ mở lại bản đồ ở đúng cấp của nó", () => {
+    for (const [query, grain, set] of [
+      ["place=unplaced:vn63", "province", "vn63"],
+      ["place=unplaced:vn34", "province", "vn34"],
+      ["place=foreign:region", "region", "vn34"],
+      ["place=foreign:macro", "macro", "vn34"],
+    ] as const) {
+      useUi.getState().resetForDataset();
+      applyRequest(parseViewQuery(query), { ...apply, keys: new Set(["country", "unit"]) });
+      expect(useUi.getState().mapGrain, query).toBe(grain);
+      expect(useUi.getState().provinceSet, query).toBe(set);
+    }
+
+    // Không có cột địa bàn: không dải, và bản đồ giữ cấp mở đầu.
+    useUi.getState().resetForDataset();
+    applyRequest(parseViewQuery("place=unplaced:vn63"), { ...apply, keys: new Set(["country"]) });
+    expect(useUi.getState().filters.place).toBeNull();
+    expect(useUi.getState().mapGrain).toBeNull();
   });
 
   it("bộ lọc chờ cột tải xong; cột lạ bị bỏ, cột tác giả và kiểu gen được giữ", () => {

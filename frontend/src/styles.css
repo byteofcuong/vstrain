@@ -1495,6 +1495,44 @@ div.notice {
   font-weight: 600;
 }
 
+/* Hai dải mẫu không nằm trên hình (Phase 77): mẫu của nước khác, mẫu không rõ nơi. */
+.map__bands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.6rem;
+  font-size: var(--step--1);
+}
+
+.map__bands ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map__bandsHead {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.map__band {
+  width: auto;
+  white-space: nowrap;
+}
+
+.map__bandCount {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Tần suất */
 
 /* Panel tần suất (Phase 39): hình lấp đầy panel, vẽ như panel tần suất của Auspice. */
@@ -2978,6 +3016,19 @@ a.signals__item:hover {
 
 .tooltip__slices .swatch {
   margin-right: 0.3rem;
+}
+
+/* Nút "Chỉ giữ mẫu này" (Phase 77) đứng dưới tên mẫu trong kết quả tìm. */
+.search__only {
+  padding: 0 0.3rem;
+  border-color: transparent;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.search__only:hover {
+  border-color: var(--line);
+  color: var(--ink);
 }
 
 .map__mix {

@@ -2,12 +2,18 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { Placements } from "../api";
 import type { Manifest } from "../data/load";
-import { codesSelectionMask } from "../map/placement";
+import { codesPlaceMask, codesSelectionMask } from "../map/placement";
 import type { MapData } from "../map/types";
 import type { Column } from "../tree/columns";
 import type { Filters } from "../tree/filter";
 import type { Tree } from "../tree/parse";
-import { attachProvisional, provisionalMask, unknownFilterColumns, type Provisional } from "../tree/provisional";
+import {
+  attachProvisional,
+  provisionalMask,
+  unknownFilterColumns,
+  type Provisional,
+  type ProvisionalTip,
+} from "../tree/provisional";
 
 /** Các tip tạm của dataset: đang tải, đã có, hoặc tải không được (cây vẫn xem được, chỉ thiếu tip tạm). */
 export type PlacementsState = { state: "loading" } | ({ state: "ready" } & Placements) | { state: "error" };
@@ -18,6 +24,8 @@ export interface MapProvisional {
   regions: (string | null)[];
   visible: Uint8Array;
   home: Uint8Array;
+  /** 1 là mẫu biết chắc của một nước khác, cho dải "ngoài nước nhà" của bảng bản đồ (Phase 77). */
+  abroad: Uint8Array;
 }
 
 export interface ProvisionalView {
@@ -100,12 +108,20 @@ export function useProvisionalView({
     const regions = provisional.tips.map((tip) => tip.regionCode);
     return codesSelectionMask(mapData, filters.area, units, regions);
   }, [provisional, filters.area, mapData, placesState]);
+  const provisionalInPlace = useMemo(() => {
+    if (!provisional || !filters.place || !mapData || placesState !== "ready") return null;
+    const units = provisional.tips.map((tip) => tip.unitCode);
+    const regions = provisional.tips.map((tip) => tip.regionCode);
+    return codesPlaceMask(mapData, filters.place, units, regions, abroadOf(provisional.tips, homeCountry));
+  }, [provisional, filters.place, mapData, placesState, homeCountry]);
   const provisionalVisible = useMemo(() => {
     if (!provisional) return null;
-    return showProvisional
-      ? provisionalMask(provisional, filters, columns, provisionalInArea)
-      : new Uint8Array(provisional.tips.length);
-  }, [provisional, showProvisional, filters, columns, provisionalInArea]);
+    if (!showProvisional) return new Uint8Array(provisional.tips.length);
+    const byPlace = provisionalMask(provisional, filters, columns, provisionalInArea);
+    if (!provisionalInPlace) return byPlace;
+    // Dải và địa bàn loại nhau, nên hai mặt nạ không bao giờ cùng có; giao để chắc chắn.
+    return Uint8Array.from(byPlace, (kept, index) => kept & provisionalInPlace[index]);
+  }, [provisional, showProvisional, filters, columns, provisionalInArea, provisionalInPlace]);
   const provisionalHiddenBy = useMemo(
     () => (provisional ? unknownFilterColumns(provisional, filters) : []),
     [provisional, filters],
@@ -119,6 +135,7 @@ export function useProvisionalView({
             regions: provisional.tips.map((tip) => tip.regionCode),
             visible: provisionalVisible,
             home: Uint8Array.from(provisional.tips, (tip) => (tip.attributes.country === homeCountry ? 1 : 0)),
+            abroad: abroadOf(provisional.tips, homeCountry),
           }
         : null,
     [provisional, provisionalVisible, showProvisional, homeCountry],
@@ -140,4 +157,12 @@ export function useProvisionalView({
   }, [wantedTip, tree, placements.state, provisional, selectProvisional, selectTip]);
 
   return { provisional, provisionalVisible, provisionalHiddenBy, mapProvisional, provisionalIndex };
+}
+
+/** Mặt nạ "biết chắc của một nước khác" cho tip tạm, như `foreignMask` cho tip của build (Phase 77). */
+function abroadOf(tips: readonly ProvisionalTip[], homeCountry: string): Uint8Array {
+  return Uint8Array.from(tips, (tip) => {
+    const country = tip.attributes.country;
+    return country && country !== homeCountry ? 1 : 0;
+  });
 }

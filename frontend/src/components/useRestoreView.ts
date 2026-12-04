@@ -90,8 +90,12 @@ export function useRestoreView(input: RestoreInput): void {
     }
     if (frequenciesOpen) session.requestFrequencies();
     if (entropyOpen) session.requestEntropy();
-    // Tô theo kiểu gen cần đột biến của cây; panel entropy cần độ dài của gen (chuỗi gốc).
-    if (entropyOpen || genotype) session.requestMutations();
+    // Tô theo kiểu gen cần đột biến của cây; panel entropy cần độ dài của gen (chuỗi gốc). Lọc theo kiểu gen cũng
+    // cần chúng, kể cả khi cây đang tô theo cột khác (Phase 77, #11).
+    const filteringGenotype = [...filters.values.keys(), ...request.filters.map(([key]) => key)].some(
+      (key) => parseGenotypeKey(key) !== null,
+    );
+    if (entropyOpen || genotype || filteringGenotype) session.requestMutations();
   }, [
     session,
     manifest,
@@ -100,6 +104,7 @@ export function useRestoreView(input: RestoreInput): void {
     tipLabel,
     explodeKey,
     filters.values,
+    request.filters,
     placesNeeded,
     frequenciesOpen,
     entropyOpen,
@@ -122,8 +127,8 @@ export function useRestoreView(input: RestoreInput): void {
         useUi.getState().setColumnFilter(key, filterCodes(column, values));
         return false;
       }
-      // Bộ lọc theo kiểu gen chỉ áp được khi cây đang tô theo đúng kiểu gen đó và đột biến tải được.
-      if (parseGenotypeKey(key)) return key === colorKey && mutationsError === null;
+      // Bộ lọc theo kiểu gen chờ đột biến của cây; không cần cây đang tô theo đúng kiểu gen đó (Phase 77, #11).
+      if (parseGenotypeKey(key)) return mutationsError === null;
       return !columnErrors.has(key);
     });
     pendingFilters.current = left;

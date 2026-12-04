@@ -75,6 +75,8 @@ export function viewOfStore(state: UiState, context: SyncContext): ViewState {
     clade: state.zoomClade,
     selected: state.selectedTip >= 0 && state.selectedTip < tree.tipCount ? tree.tipNames[state.selectedTip] : null,
     area: state.filters.area,
+    place: state.filters.place,
+    names: [...state.filters.names],
     animate:
       animation.playing && animationBounds
         ? {
@@ -202,6 +204,17 @@ export function applyRequest(request: ViewRequest, context: ApplyContext): [stri
   }
   // Bộ lọc địa bàn chỉ có nghĩa với dataset có cột địa bàn (bản đồ đọc chúng); không thì bỏ qua (P67, C9).
   if (request.area && (keys.has("unit") || keys.has("vn_region"))) ui.setArea(request.area);
+  // Dải của bảng bản đồ cũng cần cột địa bàn; đặt sau `setArea` vì hai bộ lọc này loại nhau.
+  if (request.place && (keys.has("unit") || keys.has("vn_region"))) {
+    ui.setPlace(request.place);
+    // Một dải chỉ có nghĩa ở một cấp, nên link mở lại bản đồ ở đúng cấp ấy: không thì bảng bản đồ và cây đang lọc
+    // nói hai chuyện khác nhau.
+    const level = request.place.level;
+    ui.setMapGrain(level === "macro" || level === "region" ? level : "province");
+    if (level === "vn34" || level === "vn63") ui.setProvinceSet(level);
+  }
+  // Mã nội bộ cây không có bị bỏ ở `tipMask`; danh sách rỗng hẳn thì không đặt bộ lọc nào.
+  if (request.names && request.names.length > 0) ui.setNames([...request.names]);
   return request.filters.filter(
     ([key]) => extraFilterKeys.includes(key) || keys.has(key) || parseGenotypeKey(key) !== null,
   );

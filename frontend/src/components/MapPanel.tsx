@@ -6,6 +6,9 @@ import {
   countAreas,
   coverage,
   defaultLevel,
+  bandIndex,
+  bandOfTip,
+  foreignMask,
   homeMask,
   placeCodes,
   placeTips,
@@ -66,6 +69,8 @@ export interface ProvisionalPlaces {
   visible: Uint8Array;
   /** 1 là mẫu của nước nhà (như `home` của tip build). */
   home: Uint8Array;
+  /** 1 là mẫu biết chắc của một nước khác (như `foreignMask` của tip build; Phase 77). */
+  abroad: Uint8Array;
 }
 
 const GRAIN_OF: Record<OpeningLevel, MapGrain> = { vn34: "province", region: "region", macro: "macro" };
@@ -156,13 +161,17 @@ function Figure({
   const [view, setView] = useState<"map" | "list">("map");
   const [frameRef, size] = useSize<HTMLDivElement>();
   const areaFilter = useUi((ui) => ui.filters.area);
+  const placeFilter = useUi((ui) => ui.filters.place);
   const setMapGrain = useUi((ui) => ui.setMapGrain);
   const setProvinceSet = useUi((ui) => ui.setProvinceSet);
   const toggleArea = useUi((ui) => ui.toggleArea);
+  const togglePlace = useUi((ui) => ui.togglePlace);
   /** Địa bàn đang được rê chuột hoặc focus (chỉ số), -1 là không có. */
   const [active, setActive] = useState(-1);
 
   const home = useMemo(() => homeMask(country, homeCountry), [country, homeCountry]);
+  // Mẫu biết chắc của nước khác: dải "ngoài nước nhà". Mẫu không có giá trị ở cột quốc gia không vào dải đó.
+  const abroad = useMemo(() => foreignMask(country, homeCountry), [country, homeCountry]);
 
   // Cấp mở đầu: tính trên mọi tip, không theo bộ lọc, để bản đồ không tự đổi cấp khi người xem lọc.
   const openingGrain = useMemo(() => {
@@ -181,23 +190,31 @@ function Figure({
   const areas = map.levels[level];
 
   const areaOfTip = useMemo(() => placeTips(map, level, unit, region), [map, level, unit, region]);
+  // Mỗi tip không xếp được vào địa bàn nào đi vào một trong hai dải, nên mọi tip đang hiện đều được đếm đúng một lần
+  // (M1). Hai dải mang chỉ số ngay sau các địa bàn của cấp, nên cùng dùng `countAreas` và `makePies`.
+  const bandCount = areas.length + 2;
+  const banded = useMemo(() => bandOfTip(areaOfTip, abroad, areas.length), [areaOfTip, abroad, areas.length]);
   // Tip tạm đang hiện trên cây được đếm cùng tip của build: số và màu của mỗi địa bàn gồm cả chúng.
   const provisionalAreas = useMemo(
     () => (provisional ? placeCodes(map, level, provisional.units, provisional.regions) : null),
     [map, level, provisional],
   );
-  const provisionalCounts = useMemo(
-    () => (provisional && provisionalAreas ? countAreas(provisionalAreas, areas.length, provisional.visible) : null),
+  const provisionalBanded = useMemo(
+    () => (provisional && provisionalAreas ? bandOfTip(provisionalAreas, provisional.abroad, areas.length) : null),
     [provisional, provisionalAreas, areas.length],
   );
+  const provisionalCounts = useMemo(
+    () => (provisional && provisionalBanded ? countAreas(provisionalBanded, bandCount, provisional.visible) : null),
+    [provisional, provisionalBanded, bandCount],
+  );
   const counts = useMemo(() => {
-    const built = countAreas(areaOfTip, areas.length, tipVisible);
+    const built = countAreas(banded, bandCount, tipVisible);
     if (!provisionalCounts) return built;
     return {
       total: built.total.map((count, index) => count + provisionalCounts.total[index]),
       visible: built.visible.map((count, index) => count + provisionalCounts.visible[index]),
     };
-  }, [areaOfTip, areas.length, tipVisible, provisionalCounts]);
+  }, [banded, bandCount, tipVisible, provisionalCounts]);
   // Câu tóm tắt đếm như các địa bàn: gồm cả tip tạm đang hiện.
   const placed = useMemo(() => {
     const built = coverage(areaOfTip, home, tipVisible);
@@ -216,12 +233,12 @@ function Figure({
   const pies = useMemo((): (Pie | null)[] | null => {
     if (!pieMode || !coloring) return null;
     const extra =
-      provisional && provisionalAreas && coloring.provisionalCodes
-        ? { areaOf: provisionalAreas, visible: provisional.visible, codes: coloring.provisionalCodes }
+      provisional && provisionalBanded && coloring.provisionalCodes
+        ? { areaOf: provisionalBanded, visible: provisional.visible, codes: coloring.provisionalCodes }
         : null;
     return makePies({
-      areaCount: areas.length,
-      areaOfTip,
+      areaCount: bandCount,
+      areaOfTip: banded,
       visible: tipVisible,
       codes: coloring.tipCodes,
       order: coloring.order,
@@ -229,7 +246,7 @@ function Figure({
       extra,
       continuous: coloring.continuous,
     });
-  }, [pieMode, coloring, provisional, provisionalAreas, areas.length, areaOfTip, tipVisible]);
+  }, [pieMode, coloring, provisional, provisionalBanded, bandCount, banded, tipVisible]);
   const visibleTips = useMemo(() => tipVisible.reduce((sum, shown) => sum + shown, 0), [tipVisible]);
   // Hình lớn vẽ trước, hình nhỏ nằm trên: hình nhỏ cạnh một hình lớn vẫn thấy và rê chuột được.
   const pieOrder = useMemo(
@@ -282,6 +299,17 @@ function Figure({
       ? t("areaSamples", { name: name(index), count: counts.total[index] })
       : t("areaSamplesOf", { name: name(index), shown: counts.visible[index], count: counts.total[index] })) +
     provisionalNote(index);
+  // Hai dải mẫu không nằm trên hình: nhãn, chỉ số trong `counts` và `pies`.
+  const bands = (["foreign", "unplaced"] as const).map((kind) => ({
+    kind,
+    index: bandIndex(areas.length, kind),
+    label: t(kind === "foreign" ? "mapOutside" : "mapNoPlace"),
+  }));
+  const shownBands = bands.filter((band) => counts.total[band.index] > 0);
+  const countText = (index: number) =>
+    counts.visible[index] === counts.total[index]
+      ? formatNumber(lang, counts.total[index])
+      : `${formatNumber(lang, counts.visible[index])} / ${formatNumber(lang, counts.total[index])}`;
   const onKey = (event: KeyboardEvent, code: string) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -562,16 +590,46 @@ function Figure({
                         {name(index)}
                       </button>
                     </th>
-                    <td>
-                      {counts.visible[index] === counts.total[index]
-                        ? formatNumber(lang, counts.total[index])
-                        : `${formatNumber(lang, counts.visible[index])} / ${formatNumber(lang, counts.total[index])}`}
-                    </td>
+                    <td>{countText(index)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+        </div>
+      )}
+
+      {shownBands.length > 0 && (
+        <div className="map__bands">
+          <h3 className="map__bandsHead">
+            {t("mapBands")}
+            <InfoTip topic={t("mapBands")}>
+              <p>{t("mapBandsHint")}</p>
+            </InfoTip>
+          </h3>
+          <ul>
+            {shownBands.map((band) => (
+              <li key={band.kind}>
+                <button
+                  type="button"
+                  className="map__row map__band"
+                  data-band={band.kind}
+                  data-shown={counts.visible[band.index]}
+                  data-total={counts.total[band.index]}
+                  aria-pressed={placeFilter?.kind === band.kind}
+                  onClick={() => togglePlace(band.kind, level)}
+                >
+                  {pies?.[band.index] ? (
+                    <PieMix pie={pies[band.index]!} />
+                  ) : (
+                    <i className="swatch" style={{ background: colorOf(counts.visible[band.index]) }} />
+                  )}
+                  <span className="map__bandName">{band.label}</span>
+                  <span className="map__bandCount">{countText(band.index)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

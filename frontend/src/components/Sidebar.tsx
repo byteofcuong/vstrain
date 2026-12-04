@@ -10,7 +10,7 @@ import type { Column } from "../tree/columns";
 import { valueLabel } from "../tree/continuous";
 import { dateNote, rootYear, type DateNoteInput } from "../tree/dateNote";
 import { isoDate, sliderExtent } from "../tree/dates";
-import { hasFilters, MISSING } from "../tree/filter";
+import { hasFilters, keptNames, MISSING } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 import type { BranchLabel } from "../state/store";
 import type { PanelLayout } from "../state/view";
@@ -159,6 +159,10 @@ export function Sidebar({
   const areaNames = area?.codes.map(
     (code) => map?.levels[area.level].find((candidate) => candidate.code === code)?.[lang] ?? code,
   );
+  // Dải của bảng bản đồ và danh sách "Chỉ giữ mẫu này" (Phase 77): mỗi thứ một chip bỏ được, như bộ lọc địa bàn.
+  const place = ui.filters.place;
+  const keptNameList = keptNames(ui.filters.names, tree);
+  const nameLabels = keptNameList.map((name) => tips?.displayName[tree.tipNames.indexOf(name)] ?? name);
 
   return (
     <aside className="sidebar">
@@ -187,13 +191,33 @@ export function Sidebar({
         <p className="sidebar__showing" aria-live="polite">
           {t("showing", { shown: visibleCount, total: tree.tipCount })}
         </p>
-        {hasFilters(ui.filters) && (
+        {hasFilters(ui.filters, tree) && (
           <button type="button" className="quiet" onClick={ui.clearFilters}>
             {t("clearFilters")}
           </button>
         )}
-        {(filtered.length > 0 || areaNames) && (
+        {(filtered.length > 0 || areaNames || place || nameLabels.length > 0) && (
           <ul className="chips">
+            {place && (
+              <li>
+                <span>
+                  {t("placeFilter")}: {t(place.kind === "foreign" ? "mapOutside" : "mapNoPlace")}
+                </span>
+                <button type="button" aria-label={t("removePlaceFilter")} onClick={() => ui.setPlace(null)}>
+                  ×
+                </button>
+              </li>
+            )}
+            {nameLabels.length > 0 && (
+              <li>
+                <span>
+                  {t("namesFilter")}: {nameLabels.join(", ")}
+                </span>
+                <button type="button" aria-label={t("removeNamesFilter")} onClick={() => ui.setNames([])}>
+                  ×
+                </button>
+              </li>
+            )}
             {areaNames && (
               <li>
                 <span>
@@ -231,7 +255,7 @@ export function Sidebar({
       </div>
 
       <section>
-        <Search tips={tips} columns={searchColumns} titles={titles} />
+        <Search tips={tips} tipNames={tree.tipNames} columns={searchColumns} titles={titles} />
         {/* Tên hiển thị và ghi công là thứ ô tìm cần trước tiên, nên lời báo đứng ngay dưới nó (P67, C4). */}
         {tipsFailed && (
           <div className="notice" role="alert">

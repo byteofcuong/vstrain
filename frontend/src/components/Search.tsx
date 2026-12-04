@@ -9,17 +9,20 @@ const MAX_RESULTS = 12;
 
 interface Props {
   tips: TipInfo | null;
+  /** Mã nội bộ của từng tip (`tree.tipNames`): bộ lọc "Chỉ giữ mẫu này" ghi mã, không ghi chỉ số (Phase 77). */
+  tipNames: readonly string[];
   /** Các cột đã tải (kể cả tác giả) để tìm theo giá trị; `titles` là tên của từng cột. */
   columns: readonly Column[];
   titles: ReadonlyMap<string, string>;
 }
 
 /** Tìm theo tên, accession, rồi theo giá trị của các cột đã tải; chọn một kết quả thì cây phóng tới mẫu đó. */
-export function Search({ tips, columns, titles }: Props) {
+export function Search({ tips, tipNames, columns, titles }: Props) {
   const t = useT();
   const id = useId();
   const [query, setQuery] = useState("");
   const focusTip = useUi((state) => state.focusTip);
+  const toggleName = useUi((state) => state.toggleName);
   const named = useMemo(() => (tips ? searchTips(tips, query, MAX_RESULTS) : { matches: [], total: 0 }), [tips, query]);
   // Theo giá trị: chỉ những tip chưa có trong kết quả theo tên, và còn chỗ trong danh sách.
   const traits = useMemo(() => {
@@ -52,6 +55,14 @@ export function Search({ tips, columns, titles }: Props) {
                 <span className="search__name">{tips.displayName[tip]}</span>
                 {tips.accession[tip] && <span className="search__accession">{tips.accession[tip]}</span>}
               </button>
+              <button
+                type="button"
+                className="quiet search__only"
+                aria-label={t("onlyThisOf", { name: tips.displayName[tip] })}
+                onClick={() => toggleName(tipNames[tip])}
+              >
+                {t("onlyThis")}
+              </button>
             </li>
           ))}
         </ul>
@@ -65,6 +76,14 @@ export function Search({ tips, columns, titles }: Props) {
                 <span className="search__accession">
                   {titles.get(match.key) ?? match.key}: {match.label}
                 </span>
+              </button>
+              <button
+                type="button"
+                className="quiet search__only"
+                aria-label={t("onlyThisOf", { name: tips.displayName[match.tip] })}
+                onClick={() => toggleName(tipNames[match.tip])}
+              >
+                {t("onlyThis")}
               </button>
             </li>
           ))}

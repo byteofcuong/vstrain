@@ -1,5 +1,5 @@
 import type { Column } from "../tree/columns";
-import type { AreaFilter } from "../tree/filter";
+import type { AreaFilter, PlaceFilter } from "../tree/filter";
 import type { MapData, MapLevel } from "./types";
 
 /**
@@ -120,6 +120,16 @@ export function homeMask(country: Column | null, name: string): Uint8Array | nul
 }
 
 /**
+ * Mặt nạ theo tip: 1 là tip **biết chắc** của một nước khác (cột quốc gia có giá trị, khác nước nhà). `null` khi
+ * dataset không có cột quốc gia. Khác `homeMask`: mẫu không có giá trị ở cột đó không phải là 1 ở cả hai mặt nạ.
+ */
+export function foreignMask(country: Column | null, name: string): Uint8Array | null {
+  if (!country) return null;
+  const code = country.values.indexOf(name);
+  return Uint8Array.from(country.tipCodes, (tipCode) => (tipCode >= 0 && tipCode !== code ? 1 : 0));
+}
+
+/**
  * Trong các tip đang hiện: bao nhiêu tip của nước nhà (`home`, `null` khi không biết), và bao nhiêu trong số đó
  * xếp được vào một địa bàn ở cấp đang xem (`placed`). Không biết tip nào của nước nhà thì đếm mọi tip xếp được.
  */
@@ -142,6 +152,54 @@ export function coverage(
 export function areaMask(areaOfTip: Int32Array, selected: readonly number[]): Uint8Array {
   const chosen = new Set(selected);
   return Uint8Array.from(areaOfTip, (area) => (chosen.has(area) ? 1 : 0));
+}
+
+/**
+ * Chỉ số của hai dải mẫu không nằm trên bản đồ (Phase 77), đặt ngay sau các địa bàn của cấp đang xem: bảng bản đồ
+ * đếm và vẽ chúng bằng chính `countAreas` và `makePies` của các địa bàn.
+ */
+export function bandIndex(areaCount: number, kind: PlaceFilter["kind"]): number {
+  return areaCount + (kind === "foreign" ? 0 : 1);
+}
+
+/**
+ * Như `areaOfTip`, nhưng tip không xếp được vào địa bàn nào đi vào một trong hai dải: mẫu của một nước khác, hay mẫu
+ * không rõ nơi. Mẫu không có giá trị ở cột quốc gia **không** vào dải "ngoài nước nhà" (không biết thì không khẳng
+ * định), nên nó vào dải "không rõ nơi" cùng mẫu Việt Nam chưa phân giải tới cấp đang xem; cột quốc gia không có
+ * (`abroad` là `null`) thì mọi tip không xếp được vào dải ấy.
+ */
+export function bandOfTip(areaOfTip: Int32Array, abroad: Uint8Array | null, areaCount: number): Int32Array {
+  const foreign = bandIndex(areaCount, "foreign");
+  const unplaced = bandIndex(areaCount, "unplaced");
+  return Int32Array.from(areaOfTip, (area, tip) =>
+    area >= 0 ? area : abroad !== null && abroad[tip] ? foreign : unplaced,
+  );
+}
+
+/** Mặt nạ của bộ lọc theo dải cho tip của build: 1 là tip thuộc dải, ở cấp của bộ lọc. */
+export function placeMask(
+  map: MapData,
+  place: PlaceFilter,
+  unit: Column | null,
+  region: Column | null,
+  home: Uint8Array | null,
+): Uint8Array {
+  const areaCount = map.levels[place.level].length;
+  const banded = bandOfTip(placeTips(map, place.level, unit, region), home, areaCount);
+  return areaMask(banded, [bandIndex(areaCount, place.kind)]);
+}
+
+/** Mặt nạ của bộ lọc theo dải cho các mục có mã tỉnh, mã vùng (tip tạm), như `placeMask` với tip của build. */
+export function codesPlaceMask(
+  map: MapData,
+  place: PlaceFilter,
+  units: readonly (string | null)[],
+  regions: readonly (string | null)[],
+  home: Uint8Array | null,
+): Uint8Array {
+  const areaCount = map.levels[place.level].length;
+  const banded = bandOfTip(placeCodes(map, place.level, units, regions), home, areaCount);
+  return areaMask(banded, [bandIndex(areaCount, place.kind)]);
 }
 
 /** Mặt nạ của bộ lọc theo địa bàn: 1 là tip được xếp vào một trong các địa bàn đã chọn, ở cấp của bộ lọc. */

@@ -12,6 +12,16 @@ export interface AreaFilter {
   codes: string[];
 }
 
+/**
+ * Một dải của bảng bản đồ (Phase 77): mẫu ngoài nước nhà, hay mẫu của nước nhà không xếp được vào địa bàn nào ở cấp
+ * `level`. Hai nhóm này không phải một địa bàn, nên không dùng `AreaFilter`; mặt nạ của chúng cũng tính ở
+ * `map/placement`.
+ */
+export interface PlaceFilter {
+  kind: "foreign" | "unplaced";
+  level: MapLevel;
+}
+
 export interface Filters {
   /** Khoảng ngày (YYYY-MM-DD) của tip trên cây, tính cả hai ngày; `null` là không giới hạn. */
   dateFrom: string | null;
@@ -24,17 +34,40 @@ export interface Filters {
    * cần hình học của bản đồ, nên mặt nạ của nó được tính ở `map/placement` rồi giao với mặt nạ của `tipMask`.
    */
   area: AreaFilter | null;
+  /**
+   * Một dải của bảng bản đồ; loại nhau với `area` (giao của hai bộ lọc này luôn rỗng). Như `area`, `tipMask` không
+   * xử lý phần này: mặt nạ của nó cần hình học của bản đồ.
+   */
+  place: PlaceFilter | null;
+  /** "Chỉ giữ mẫu này" (Phase 77): mã nội bộ của các mẫu được giữ; rỗng là không lọc. */
+  names: readonly string[];
 }
 
-export const NO_FILTERS: Filters = { dateFrom: null, dateTo: null, values: new Map(), area: null };
+export const NO_FILTERS: Filters = {
+  dateFrom: null,
+  dateTo: null,
+  values: new Map(),
+  area: null,
+  place: null,
+  names: [],
+};
 
-export function hasFilters(filters: Filters): boolean {
+export function hasFilters(filters: Filters, tree?: Tree): boolean {
   return (
     filters.dateFrom !== null ||
     filters.dateTo !== null ||
     filters.area !== null ||
+    filters.place !== null ||
+    keptNames(filters.names, tree).length > 0 ||
     [...filters.values.values()].some((codes) => codes.length > 0)
   );
+}
+
+/** Các mã nội bộ của bộ lọc mà cây đang mở có; không có cây thì giữ nguyên danh sách. */
+export function keptNames(names: readonly string[], tree?: Tree): readonly string[] {
+  if (!tree) return names;
+  const have = new Set(tree.tipNames);
+  return names.filter((name) => have.has(name));
 }
 
 /**
@@ -65,6 +98,15 @@ export function tipMask(tree: Tree, columns: ReadonlyMap<string, Column>, filter
       const date = numDate[tipNode[k]];
       // Tip không có ngày không thuộc khoảng ngày nào.
       if (!(date >= from && date < before)) mask[k] = 0;
+    }
+  }
+
+  // "Chỉ giữ mẫu này": lọc theo mã nội bộ của tip. Mã cây không có bị bỏ qua, nên link cũ không cho cây trống.
+  const names = keptNames(filters.names, tree);
+  if (names.length > 0) {
+    const wanted = new Set(names);
+    for (let k = 0; k < tipCount; k++) {
+      if (!wanted.has(tree.tipNames[k])) mask[k] = 0;
     }
   }
 

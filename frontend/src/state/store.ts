@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import { translate, type Lang, type MessageKey } from "../i18n";
 import type { MapLevel } from "../map/types";
-import { NO_FILTERS, toggleArea, type AreaFilter, type Filters } from "../tree/filter";
+import { NO_FILTERS, toggleArea, type AreaFilter, type Filters, type PlaceFilter } from "../tree/filter";
 import type { Axis, Layout } from "../tree/layout";
 import { DEFAULT_DURATION, type AnimationSettings } from "./animation";
 import type { EntropyMode } from "../tree/entropy";
@@ -98,6 +98,12 @@ export interface UiState {
   /** Đặt cả bộ lọc của một cột (khôi phục từ URL); danh sách rỗng là bỏ lọc cột đó. */
   setColumnFilter(key: string, codes: number[]): void;
   setArea(area: AreaFilter | null): void;
+  /** Bật hoặc tắt một dải của bảng bản đồ (Phase 77); dải và địa bàn loại nhau. */
+  togglePlace(kind: PlaceFilter["kind"], level: MapLevel): void;
+  setPlace(place: PlaceFilter | null): void;
+  /** Thêm hoặc bỏ một mẫu khỏi bộ lọc "Chỉ giữ mẫu này" (Phase 77); mã là mã nội bộ của tip. */
+  toggleName(name: string): void;
+  setNames(names: string[]): void;
   setZoomClade(label: string | null): void;
   requestClade(label: string): void;
   /** Bật hoặc tắt một địa bàn trong bộ lọc của bản đồ. */
@@ -248,13 +254,32 @@ export const useUi = create<UiState>((set) => ({
       return { filters: { ...state.filters, values: withFilter(state.filters.values, key, []) } };
     }),
   toggleArea: (level, code) =>
-    set((state) => ({ filters: { ...state.filters, area: toggleArea(state.filters.area, level, code) } })),
-  clearArea: () => set((state) => ({ filters: { ...state.filters, area: null } })),
+    set((state) => ({
+      filters: { ...state.filters, area: toggleArea(state.filters.area, level, code), place: null },
+    })),
+  clearArea: () => set((state) => ({ filters: { ...state.filters, area: null, place: null } })),
   setColumnFilter: (key, codes) =>
     set((state) => {
       return { filters: { ...state.filters, values: withFilter(state.filters.values, key, codes) } };
     }),
-  setArea: (area) => set((state) => ({ filters: { ...state.filters, area } })),
+  setArea: (area) => set((state) => ({ filters: { ...state.filters, area, place: null } })),
+  togglePlace: (kind, level) =>
+    set((state) => {
+      const current = state.filters.place;
+      const place = current && current.kind === kind ? null : { kind, level };
+      // Dải và địa bàn loại nhau: giao của hai bộ lọc này luôn rỗng.
+      return { filters: { ...state.filters, place, area: place ? null : state.filters.area } };
+    }),
+  setPlace: (place) =>
+    set((state) => ({ filters: { ...state.filters, place, area: place ? null : state.filters.area } })),
+  toggleName: (name) =>
+    set((state) => {
+      const names = state.filters.names.includes(name)
+        ? state.filters.names.filter((other) => other !== name)
+        : [...state.filters.names, name];
+      return { filters: { ...state.filters, names } };
+    }),
+  setNames: (names) => set((state) => ({ filters: { ...state.filters, names } })),
   setZoomClade: (zoomClade) => set({ zoomClade }),
   requestClade: (label) =>
     set((state) => ({ cladeRequest: { label, version: (state.cladeRequest?.version ?? 0) + 1 } })),

@@ -546,6 +546,14 @@ const MESSAGES = {
   samplesCount: { vi: "{count} mẫu", en: "{count} samples" },
   samplesCountOf: { vi: "{shown} trong {count} mẫu", en: "{shown} of {count} samples" },
   areaProvisional: { vi: ", trong đó {count} mẫu tạm", en: ", of which {count} provisional" },
+  // Hai dải của bảng bản đồ (Phase 77): mẫu không nằm trên hình.
+  mapBands: { vi: "Mẫu không trên bản đồ", en: "Samples not on the map" },
+  mapOutside: { vi: "Ngoài Việt Nam", en: "Outside Vietnam" },
+  mapNoPlace: { vi: "Không rõ nơi", en: "Place unknown" },
+  mapBandsHint: {
+    vi: "Hai dải này đếm mẫu không vẽ được lên bản đồ: mẫu của nước khác, và mẫu chỉ khai nơi ở cấp thô hơn cấp đang xem (hay không khai, hay không rõ nước). Bấm một dải để chỉ xem mẫu của nó; số của các địa bàn cộng hai dải bằng số mẫu đang hiện.",
+    en: "These two bands count the samples the map cannot draw: samples of another country, and samples whose place is coarser than the level shown (or missing, or whose country is unknown). Click a band to see only its samples; the areas plus the two bands add up to the samples shown.",
+  },
   mapScale: { vi: "Số mẫu đang hiện", en: "Samples shown" },
   mapList: { vi: "Địa bàn có mẫu", en: "Areas with samples" },
   mapListHint: {
@@ -589,6 +597,12 @@ const MESSAGES = {
   },
   accountNote: { vi: "Tài khoản do quản trị viên cấp.", en: "Accounts are issued by an administrator." },
   areaFilter: { vi: "Địa bàn", en: "Area" },
+  placeFilter: { vi: "Trên bản đồ", en: "On the map" },
+  removePlaceFilter: { vi: "Bỏ lọc theo dải của bản đồ", en: "Remove the band filter" },
+  namesFilter: { vi: "Mẫu", en: "Samples" },
+  removeNamesFilter: { vi: "Bỏ lọc theo mẫu đã chọn", en: "Remove the sample filter" },
+  onlyThis: { vi: "Chỉ giữ mẫu này", en: "Keep only this sample" },
+  onlyThisOf: { vi: "Chỉ giữ mẫu {name}", en: "Keep only the sample {name}" },
   removeAreaFilter: { vi: "Bỏ lọc theo địa bàn", en: "Remove the area filter" },
   submitSample: { vi: "Nộp mẫu", en: "Submit a sample" },
   mySamples: { vi: "Mẫu của phòng", en: "Lab samples" },

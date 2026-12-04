@@ -3,12 +3,17 @@ import { describe, expect, it } from "vitest";
 import { parseColumn, type Column } from "../tree/columns";
 import {
   areaMask,
+  bandIndex,
+  bandOfTip,
+  codesPlaceMask,
   codesSelectionMask,
   countAreas,
   coverage,
   defaultLevel,
+  foreignMask,
   homeMask,
   placeCodes,
+  placeMask,
   placeTips,
   selectionMask,
 } from "./placement";
@@ -193,6 +198,30 @@ describe("coverage", () => {
   });
 });
 
+describe("bandOfTip", () => {
+  const abroad = foreignMask(column("country", ["Vietnam", "Thailand", "Vietnam", "Thailand", null]), "Vietnam")!;
+
+  it("puts each tip the map cannot place into one of the two bands (Phase 77, M1)", () => {
+    // Tip 0 ở địa bàn 1; tip 1 và 3 là mẫu nước khác; tip 2 là mẫu Việt Nam không rõ tỉnh; tip 4 không biết nước.
+    const banded = bandOfTip(Int32Array.from([1, -1, -1, 0, -1]), abroad, 3);
+
+    expect(Array.from(banded)).toEqual([1, 3, 4, 0, 4]);
+    expect(bandIndex(3, "foreign")).toBe(3);
+    expect(bandIndex(3, "unplaced")).toBe(4);
+  });
+
+  it("puts every tip it cannot place into the band of the samples with no province when the country is unknown", () => {
+    expect(Array.from(bandOfTip(Int32Array.from([0, -1]), null, 2))).toEqual([0, 3]);
+  });
+
+  it("gives the mask of a band, which keeps no tip of a province (Phase 77, M2)", () => {
+    const banded = bandOfTip(Int32Array.from([1, -1, -1, 0, -1]), abroad, 3);
+
+    expect(Array.from(areaMask(banded, [bandIndex(3, "foreign")]))).toEqual([0, 1, 0, 0, 0]);
+    expect(Array.from(areaMask(banded, [bandIndex(3, "unplaced")]))).toEqual([0, 0, 1, 0, 1]);
+  });
+});
+
 describe("areaMask", () => {
   it("keeps the tips placed in one of the selected areas", () => {
     const tips = Int32Array.from([0, 1, 2, -1, 1]);
@@ -219,6 +248,41 @@ describe("selectionMask", () => {
   it("keeps nothing for an area the map does not have", () => {
     expect(Array.from(selectionMask(map, { level: "region", codes: ["vnr:nowhere"] }, units, regions))).toEqual([
       0, 0, 0, 0,
+    ]);
+  });
+});
+
+describe("placeMask và codesPlaceMask", () => {
+  // Mẫu nước khác không có mã tỉnh của Việt Nam, như trong bản publish thật.
+  const units = column("unit", ["vn63:dong", null, null, "vn34:giua"]);
+  const regions = column("region", ["vnr:a", null, "vnm:south", null]);
+  const abroad = foreignMask(column("country", ["Vietnam", "Thailand", "Vietnam", "Vietnam"]), "Vietnam")!;
+
+  it("keeps the home-country tips with no area at the level of the filter (Phase 77, M2)", () => {
+    // Ở cấp tỉnh bộ 63, tip thứ ba (chỉ biết miền) và tip thứ tư (mã bộ 34) không xếp được; tip thứ hai là mẫu
+    // nước khác, nên nó thuộc dải "ngoài nước nhà", không phải "không rõ nơi".
+    const filter = { kind: "unplaced" as const, level: "vn63" as const };
+
+    expect(Array.from(placeMask(map, filter, units, regions, abroad))).toEqual([0, 0, 1, 1]);
+    expect(Array.from(placeMask(map, { ...filter, kind: "foreign" }, units, regions, abroad))).toEqual([0, 1, 0, 0]);
+  });
+
+  it("places the tips of a submission from their own area codes, like the area filter does", () => {
+    const codes = ["vn63:dong", null, null];
+    const regionCodes = ["vnr:a", "vnm:south", null];
+    // Tip tạm là mẫu nộp trong nước: không có mục nào thuộc dải "ngoài nước nhà".
+    const filter = { kind: "unplaced" as const, level: "vn63" as const };
+
+    expect(Array.from(codesPlaceMask(map, filter, codes, regionCodes, null))).toEqual([0, 1, 1]);
+    expect(Array.from(codesPlaceMask(map, { ...filter, kind: "foreign" }, codes, regionCodes, null))).toEqual([
+      0, 0, 0,
+    ]);
+
+    // Mục thứ ba là mẫu của một nước khác: nó thuộc dải "ngoài nước nhà", không phải "không rõ nơi".
+    const places = Uint8Array.from([0, 0, 1]);
+    expect(Array.from(codesPlaceMask(map, filter, codes, regionCodes, places))).toEqual([0, 1, 0]);
+    expect(Array.from(codesPlaceMask(map, { ...filter, kind: "foreign" }, codes, regionCodes, places))).toEqual([
+      0, 0, 1,
     ]);
   });
 });

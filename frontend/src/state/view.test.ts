@@ -113,6 +113,33 @@ describe("parseViewQuery", () => {
     expect(parseViewQuery("c=none").colorKey).toBeNull();
   });
 
+  it("dải của bản đồ và danh sách mẫu lẻ đi và về qua URL (Phase 77, M2, M4)", () => {
+    const query = viewQuery(
+      view({ place: { kind: "unplaced", level: "vn63" }, names: ["S0000042", "S0000043"] }),
+      "clade",
+    );
+
+    expect(query).toBe("place=unplaced:vn63&only=S0000042,S0000043");
+    expect(parseViewQuery(query)).toEqual({
+      filters: [],
+      showConfidence: false,
+      place: { kind: "unplaced", level: "vn63" },
+      names: ["S0000042", "S0000043"],
+    });
+    // Dải "ngoài nước nhà" không phụ thuộc cấp đang xem, nhưng vẫn ghi cấp để link mở lại đúng bản đồ.
+    expect(viewQuery(view({ place: { kind: "foreign", level: "macro" } }), "clade")).toBe("place=foreign:macro");
+  });
+
+  it("bỏ dải và danh sách mẫu lẻ khi tham số hỏng (Phase 77)", () => {
+    expect(parseViewQuery("place=nowhere:vn63").place).toBeUndefined();
+    expect(parseViewQuery("place=unplaced:planet").place).toBeUndefined();
+    expect(parseViewQuery("place=unplaced").place).toBeUndefined();
+    expect(parseViewQuery("only=").names).toBeUndefined();
+    // Chỉ nhận mã nội bộ của mẫu: phần còn lại của link bị bỏ, không thành bộ lọc theo tên lạ.
+    expect(parseViewQuery("only=khongphaima,S0000042").names).toEqual(["S0000042"]);
+    expect(parseViewQuery("only=khongphaima").names).toBeUndefined();
+  });
+
   it("panel entropy, khoảng vị trí đang phóng (gmin, gmax) và tô theo kiểu gen đi và về qua URL", () => {
     const query = viewQuery(view({ colorKey: "gt-E_123", entropyOpen: true, entropyZoom: [100, 200] }), "clade");
 
@@ -278,6 +305,8 @@ describe("một bảng tham số: mọi trạng thái đi qua URL rồi trở v�
     clade: { clade: "DENV1/III" },
     selected: { selected: "S0000042" },
     area: { area: { level: "vn63", codes: ["vn63:khanh-hoa", "vn63:ha-noi"] } },
+    place: { place: { kind: "unplaced", level: "vn63" } },
+    names: { names: ["S0000042", "S0000043"] },
     // Đang chạy thì khoảng ngày là lượt của animation, không lên URL riêng.
     animate: {
       animate: { start: "2016-01-01", end: "2020-06-30", loop: true, cumulative: false, duration: 12_000 },

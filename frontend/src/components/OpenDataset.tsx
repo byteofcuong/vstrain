@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { DatasetInfo } from "../api";
 import type { DatasetSession } from "../data/session";
 import { useMapData } from "../map/load";
-import { homeMask, selectionMask } from "../map/placement";
+import { homeMask } from "../map/placement";
 import { useAuth } from "../state/auth";
 import { useT, useUi } from "../state/store";
 import type { ViewRequest } from "../state/view";
@@ -11,12 +11,11 @@ import { explodeTree } from "../tree/arrange";
 import { colorize } from "../tree/colors";
 import { NUM_DATE, temporalColoring } from "../tree/temporal";
 import { dateExtent } from "../tree/dates";
-import { countSet, intersect, tipMask } from "../tree/filter";
 import { genotypeKey, parseGenotypeKey, toggleGenotypePosition } from "../tree/genotype";
 import type { DetailContext } from "../tree/nodeDetail";
 import type { Tree } from "../tree/parse";
 import { samplingSummary } from "../tree/sampling";
-import { defaultColorKey, explodableKeys, MAP_COLUMNS } from "./datasetKeys";
+import { defaultColorKey, explodableKeys } from "./datasetKeys";
 import { DownloadPanel } from "./DownloadPanel";
 import { DroppedMetadataPanel } from "./DroppedMetadata";
 import { EntropyPanel } from "./EntropyPanel";
@@ -37,6 +36,7 @@ import { SignalsPanel } from "./SignalsPanel";
 import { useSignals } from "./useSignals";
 import { useProvisionalView, type PlacementsState } from "./useProvisionalView";
 import { useRestoreView } from "./useRestoreView";
+import { useTipVisible } from "./useTipVisible";
 
 /**
  * Trang của một cây đã mở (tách khỏi `DatasetView.tsx`, Phase 65): ráp các panel với trạng thái xem. Phần tải và áp
@@ -117,8 +117,15 @@ export function OpenDataset({
   const { frequencies, frequenciesError, meta, entropy, entropyError } = data;
   const sidebarOpen = useUi((state) => state.sidebarOpen);
   const setSidebarOpen = useUi((state) => state.setSidebarOpen);
+  // Khoá của các cột đang lọc: cột kiểu gen đang lọc phải được dựng dù không tô theo nó (Phase 77, #11). Cả khoá
+  // của URL: lúc mở trang, bộ lọc chờ cột, mà cột kiểu gen chỉ dựng được khi biết khoá — không có khoá của URL ở đây
+  // thì hai bên chờ nhau và bộ lọc của link không bao giờ được áp.
+  const filterKeys = useMemo(
+    () => [...new Set([...filters.values.keys(), ...request.filters.map(([key]) => key)])],
+    [filters.values, request.filters],
+  );
   const { columns, viewManifest, genotype, genotypeCol, droppedHere, droppedColumns, setDropped, needColumn } =
-    useDatasetColumns(session, data, colorKey);
+    useDatasetColumns(session, data, colorKey, filterKeys);
 
   const defaultColor = manifest ? defaultColorKey(manifest) : null;
 
@@ -174,27 +181,15 @@ export function OpenDataset({
         : null,
     [tree, explodeColumn],
   );
-  const unitColumn = columns.get("unit") ?? null;
-  const regionColumn = columns.get("vn_region") ?? null;
-  // Bản đồ đọc mẫu nằm ở đâu từ các cột này. Thiếu một cột thì mọi con số của nó đều sai, nên nó chờ đủ cột.
-  const mapKeys = MAP_COLUMNS.filter((key) => manifest?.columns.some((column) => column.key === key));
-  const failedMapKeys = mapKeys.filter((key) => columnErrors.has(key));
-  const placesState =
-    failedMapKeys.length > 0 ? "error" : mapKeys.every((key) => columns.has(key)) ? "ready" : "loading";
-  // Mặt nạ của bộ lọc theo địa bàn; `null` khi không lọc, hoặc khi hình học hay các cột của bản đồ chưa tải xong.
-  const areaTips = useMemo(
-    () =>
-      filters.area && map.data && placesState === "ready"
-        ? selectionMask(map.data, filters.area, unitColumn, regionColumn)
-        : null,
-    [filters.area, map.data, placesState, unitColumn, regionColumn],
-  );
-  const tipVisible = useMemo(() => {
-    if (!tree) return new Uint8Array(0);
-    const mask = tipMask(tree, columns, filters);
-    return areaTips && areaTips.length === mask.length ? intersect(mask, areaTips) : mask;
-  }, [tree, columns, filters, areaTips]);
-  const visibleCount = useMemo(() => countSet(tipVisible), [tipVisible]);
+  const { tipVisible, visibleCount, unitColumn, regionColumn, placesState, failedMapKeys } = useTipVisible({
+    tree,
+    manifest,
+    columns,
+    columnErrors,
+    filters,
+    mapData: map.data,
+    homeCountry: selection.homeCountry,
+  });
 
   // Nhãn tip: tên hiển thị, hoặc giá trị của một cột (khi cột đã tải).
   const labelColumn = tipLabel === "name" || tipLabel === "none" ? null : (columns.get(tipLabel) ?? null);
