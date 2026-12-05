@@ -260,3 +260,29 @@ Kiểm chứng (Git Bash và PowerShell, Node 24 portable):
 - **Trang Hướng dẫn chỉ vẽ**: nội dung là `GUIDE_SECTIONS`, nên thứ tự mục, các câu và các link kiểm được bằng
   vitest. Một link trong đó gõ sai (`/bogus`) **không** thành `notFound` — mọi địa chỉ một đoạn không dành riêng đều
   đọc được thành một cây — nên test phải so với đúng tên trang (`list`, `submit`, `report`).
+
+## R4: cây RSV thật, dựng lại cây SARS-CoV-2 (2026-12-05)
+
+Nạp nguồn RSV (43 giây, 39.478 bản ghi, **337 của Việt Nam**, mới nhất 2026-07-09, 12 mẫu có tỉnh) rồi dựng cây
+`rsv-a-g` (1 phút 46 giây). Cây hiện hành: **756 tip, 63 nước, Việt Nam 50 tip (6,6%), nhiều thứ hai sau USA (58)**.
+Cây SARS-CoV-2 dựng lại vì hash đổi ở Phase 79 (21 phút): 2.805 tip, bối cảnh 570 tip, 66 nước, trung vị số đột biến
+từ tip Việt Nam tới bối cảnh gần nhất **vẫn là 7** như R3 — ghim bản Nextclade không làm cây xấu đi, chỉ làm lần
+dựng sau lặp lại được. Số đầy đủ, ảnh và cách đo: `do-dac/results/R4-mam-benh-moi/`.
+
+**Lỗi của Phase 78 mà chỉ cây thật mới lộ ra.** Lần dựng đầu hỏng ở rule **cuối cùng** của workflow
+(`final_strain_name`): `scripts/set_final_strain_name.py` đọc `row[display_strain_field]` **sau** khi
+`read_metadata(id_columns=strain_id_field)` đã biến cột ấy thành index của bảng, nên hai khoá trùng nhau là
+`KeyError`. Overlay của webapp đặt `strain_id_field: strain` mà để nguyên `display_strain_field: strain` của vendor.
+Sửa: overlay khai `display_strain_field: accession` — cột đó mang cùng mã nội bộ (xem mục về `rule frequencies`),
+nên bước đổi tên không đổi tên tip nào.
+
+| # | Tiêu chí | Kết quả |
+|---|---|---|
+| R4.1 | Cây RSV dựng được từ dữ liệu thật của webapp, có số mẫu Việt Nam kèm theo | Đạt: 756 tip, 50 tip Việt Nam |
+| R4.2 | Overlay không để `strain_id_field` và `display_strain_field` trùng nhau; cột đặt tên có trong metadata webapp ghi | Đạt, test `test_the_rsv_overlay_renames_tips_from_a_column_the_index_did_not_eat` (đỏ trước) |
+| R4.3 | Cây SARS-CoV-2 dựng lại với bản Nextclade đã ghim không xấu đi | Đạt: trung vị 7 đột biến như R3, bối cảnh 570/66 nước |
+
+**Điều cần biết.** Cổng của một mầm bệnh mới chạy trên **metadata của upstream**, còn job dựng cây chạy trên
+**metadata webapp ghi**: cổng qua không có nghĩa là cây thật dựng được. Lần sau, cổng nên chạy thêm một lượt với
+một file metadata viết bằng `table(pathogen)` của adapter. Rule cuối của workflow là chỗ dễ hỏng nhất vì nó đụng
+tên cột, mà mọi rule trước đó đã chạy xong nên job mất gần hết thời gian rồi mới hỏng.

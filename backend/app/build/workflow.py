@@ -212,6 +212,10 @@ class _Rsv(WorkflowAdapter):
             "resolutions_to_run": [RSV_RESOLUTION],
             "inputs": _local_inputs(),
             "strain_id_field": "strain",
+            # `rule final_strain_name` đọc cột này **sau** khi `strain_id_field` thành index của bảng, nên hai khoá
+            # không được trùng nhau (`row[display]` thành `KeyError`, rule cuối của workflow hỏng). Cột `accession`
+            # mang cùng mã nội bộ, nên bước đổi tên không đổi tên tip nào.
+            "display_strain_field": "accession",
             # Workflow ưu tiên `custom_subsample` hơn `subsample` (`snakemake_rules/config.smk`): webapp đã chọn mẫu,
             # chỉ giữ hai ngưỡng của upstream (độ dài và QC). `include` là danh sách luôn giữ của webapp.
             "custom_subsample": {

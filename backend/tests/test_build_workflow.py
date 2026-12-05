@@ -339,6 +339,8 @@ def test_the_rsv_overlay_builds_the_g_gene_tree_of_subtype_a_from_every_sample_t
         "resolutions_to_run": ["all-time"],
         "inputs": [{"name": "webapp", "metadata": "data/metadata.tsv", "sequences": "data/sequences.fasta"}],
         "strain_id_field": "strain",
+        # Cột đặt tên tip phải khác cột làm index; cả hai mang mã nội bộ nên tên tip không đổi.
+        "display_strain_field": "accession",
         "custom_subsample": {
             "a/G/all-time": {
                 "samples": {
@@ -359,6 +361,23 @@ def test_the_rsv_overlay_builds_the_g_gene_tree_of_subtype_a_from_every_sample_t
     chosen = overlay(other)
     assert (chosen["subtypes"], chosen["builds_to_run"]) == (["b"], ["F"])
     assert list(chosen["custom_subsample"]) == ["b/F/all-time"]
+
+
+def test_the_rsv_overlay_renames_tips_from_a_column_the_index_did_not_eat():
+    """`rule final_strain_name` đọc `display_strain_field` **sau** khi `strain_id_field` thành index của bảng.
+
+    Hai khoá trùng nhau thì `row[display]` là `KeyError` và rule cuối cùng của workflow hỏng (R4: cây RSV đầu tiên
+    dừng ở đúng rule này). Cột dùng để đặt tên cũng phải có trong metadata webapp ghi, và vì cả `strain` lẫn
+    `accession` mang mã nội bộ, bước đổi tên không đổi tên tip nào.
+    """
+    from app.build.metadata import table
+
+    chosen = overlay(DatasetDef(slug="rsv-a-g", pathogen="rsv", serotype="a", gene="G", min_length=600))
+    columns, _ = table(get_pathogen("rsv"))
+
+    assert chosen["strain_id_field"] != chosen["display_strain_field"]
+    assert chosen["strain_id_field"] in columns
+    assert chosen["display_strain_field"] in columns
 
 
 def test_the_rsv_metadata_repeats_the_internal_id_in_the_accession_column_its_frequencies_rule_hardcodes():
