@@ -288,3 +288,72 @@ Dữ liệu phát triển; số liệu và script ở `do-dac/results/R3-dung-la
 - Script đo 1b của R1 import `app.build.align`, đã dời sang `app.submissions.align` ở P65: bản cho R3 là
   `do-dac/scripts/r3-dung-lai/do_gan_tam_r3.py`.
 - Cây gen E có thể ít tip hơn trước dù chọn thêm mẫu: workflow loại mẫu độ phủ thấp ở bước cắt gen.
+
+## Phase 79: ghim bộ dữ liệu Nextclade mà workflow tự tải (review lần ba, #24)
+
+**Vấn đề.** Hai workflow chép trong `vendor/` tự tải một bộ dữ liệu Nextclade **mỗi lần dựng cây**, không ghim phiên
+bản:
+
+| Workflow | Rule | Lệnh | File ra (trong thư mục workflow) |
+|---|---|---|---|
+| `nextstrain-ncov` | `prepare_nextclade` (`workflow/snakemake_rules/main_workflow.smk`) | `nextclade dataset get --name sars-cov-2` | `data/sars-cov-2-nextclade-defaults.zip` |
+| `nextstrain-rsv` | `get_nextclade_dataset` (`workflow/snakemake_rules/core.smk`) | `nextclade3 dataset get -n nextstrain/rsv/a/EPI_ISL_412866` | `results/nextclade_rsv-a.zip` |
+
+Bộ dữ liệu đó quyết định cách gióng, cách gán clade và ngưỡng QC, nên **hai lần dựng cùng một tập mẫu ở hai ngày
+khác nhau có thể cho hai cây khác nhau mà `inputs_hash` không hề đổi** — đúng điều một đồ án không được để xảy ra ở
+phần khoa học.
+
+**Cách sửa, không đụng `vendor/`.** `nextclade dataset get` có `--tag` (`repos/core/nextclade/docs/user/nextclade-cli/
+reference.md`). Bước `prepare` của job dựng cây tải sẵn bộ dữ liệu **bản ghim** vào đúng đường dẫn mà rule của
+workflow khai là `output`. Snakemake thấy file output đã có và rule không có input nào thì không chạy rule đó nữa,
+nên workflow dùng đúng bản đã ghim mà không phải sửa một dòng nào của vendor.
+
+```toml
+[workflow]
+kind = "ncov"
+# Bộ dữ liệu Nextclade mà rule của workflow tự tải; webapp tải trước bản ghim vào đúng `output` của rule đó.
+nextclade = [
+  { name = "sars-cov-2", tag = "2026-10-28--15-04-26Z", output = "data/sars-cov-2-nextclade-defaults.zip" },
+]
+```
+
+- `output` phải là đường dẫn tương đối, nằm trong thư mục workflow (`_inside`, như mọi đường dẫn khác của cấu hình).
+- Trường **không** nằm trong `_TREE_IRRELEVANT`: đổi tag là đổi đầu vào khoa học, nên `config_sha256` đổi và cây
+  được dựng lại. Đó là toàn bộ cơ chế của K1 — không cần băm riêng file zip, và lượt xét lịch không phải tải gì.
+- Mầm bệnh không khai `nextclade` thì bước `prepare` không làm gì thêm (dengue, sởi).
+
+**Nâng tag.** Sửa `tag` trong `pathogen.toml`, chạy `nextclade dataset list --name <tên>` để lấy danh sách bản có
+thật, rồi để lịch dựng lại cây (hash đã đổi). Không nâng tag kèm một thay đổi khác trong cùng commit: hash đổi vì
+hai lý do thì không đọc được kết quả.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Cách kiểm |
+|---|---|---|
+| K1 | Hai lần dựng cây ncov liền nhau với cùng mẫu cho cùng `inputs_hash`; đổi tag ghim thì hash đổi | test hash trên cấu hình thật và trên bản sửa tag |
+| K1b | Bước `prepare` tải đúng `--name` và `--tag` đã khai, vào đúng đường dẫn của rule; mầm bệnh không khai thì không gọi gì | test với `run_tool` giả |
+| K1c | Snakemake **không** chạy lại rule tải khi file đã có sẵn | chạy thật workflow RSV với zip đặt sẵn, đọc log của Snakemake |
+| K4 | `output` ngoài thư mục workflow, tag sai dạng, hay thiếu `name` bị từ chối lúc nạp cấu hình | test registry |
+
+### Kết quả (2026-12-05)
+
+| # | Kết quả |
+|---|---|
+| K1 | Đạt. Tag nằm trong `config_sha256`: đổi tag của một mầm bệnh thì hash cây của nó đổi, chỉ đổi khoảng trắng của file TOML thì không (`test_changing_a_pinned_nextclade_tag_rebuilds_the_trees_that_read_it`). Mầm bệnh chưa khai `nextclade` giữ nguyên hash: khoá rỗng bị bỏ khỏi hash (`_IRRELEVANT_WHEN_EMPTY`), nên 10 cây dengue và cây sởi y hệt |
+| K1b | Đạt. Bước `prepare` gọi `nextclade dataset get --name=<tên> --tag=<tag> --output-zip=<thư mục chạy>/<output>`; dengue và sởi không gọi gì (`test_a_build_fetches_the_pinned_nextclade_dataset_its_workflow_would_download`, và lượt dengue chỉ thấy đúng một lời gọi `snakemake`) |
+| K1c | Đạt, chạy thật trong container `worker`: dry-run của Snakemake cho đúng target đó in `Nothing to be done (all requested files are present and up to date)` khi file zip đã có, và xếp job `get_nextclade_dataset` / `prepare_nextclade` khi chưa có. Số liệu `do-dac/results/P79-ghim-nextclade/ket-qua.md`, mục 1 |
+| K4 | Đạt. `tag = "latest"`, `output = "../x.zip"`, thiếu `name`, hay `name` sai dạng đều bị từ chối lúc nạp cấu hình, thông báo nêu đúng tên trường (`test_a_broken_config_is_refused_with_the_file_and_the_field_in_the_message`) |
+
+Hai tag đang ghim (lấy từ `nextclade dataset list` chạy trong image worker, nextclade 3.24.0, ngày 2026-12-05):
+`sars-cov-2` → `2026-10-28--15-04-26Z`; `nextstrain/rsv/a/EPI_ISL_412866` → `2026-04-14--11-55-23Z`.
+
+### Điều cần biết
+
+- Bước tải nằm **ngoài** `with context.step("prepare")`: `run_tool` tự mở một bước riêng, và đặt sau khối đó thì build
+  không dựng được (không có mẫu, thiếu mẫu gốc) sẽ dừng trước khi tải gì.
+- Lần dựng nào cũng chép workflow ra một thư mục mới, nên không có `.snakemake/metadata`; Snakemake in cảnh báo
+  "missing provenance/metadata" cho rule đó rồi bỏ qua nó. Cảnh báo này là bình thường, không phải lỗi.
+- Rule của RSV gọi `nextclade3`, rule của ncov gọi `nextclade`; webapp tải bằng `nextclade` của image worker, cùng
+  một binary.
+- Nâng tag thì **không** nâng kèm một thay đổi khác trong cùng commit: hash đổi vì hai lý do thì không đọc được kết
+  quả của lần dựng lại.

@@ -54,7 +54,8 @@ class WorkflowAdapter:
         """Tên file metadata và file chuỗi mà overlay trỏ tới, trong thư mục `data/` của workflow."""
         return METADATA, SEQUENCES
 
-    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+    def overlay(self, dataset: DatasetDef, root: str | None, home: int | None = None) -> dict[str, Any]:
+        """Config đặt lên config của workflow; `home` là số mẫu trong nước đã chọn, `None` khi chưa chọn mẫu."""
         raise NotImplementedError
 
     def table(self, pathogen: Pathogen) -> tuple[tuple[str, ...], Any]:
@@ -79,7 +80,7 @@ class _Dengue(WorkflowAdapter):
     def input_names(self, dataset: DatasetDef) -> tuple[str, str]:
         return f"metadata_{dataset.serotype}.tsv", f"sequences_{dataset.serotype}.fasta"
 
-    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+    def overlay(self, dataset: DatasetDef, root: str | None, home: int | None = None) -> dict[str, Any]:
         return {
             # Chỉ đích của dataset: `rule all` và ràng buộc wildcard của workflow đọc hai danh sách này.
             "serotypes": [dataset.serotype],
@@ -118,7 +119,7 @@ class _Dengue(WorkflowAdapter):
 class _Measles(WorkflowAdapter):
     """`nextstrain/measles`: một đích `gene/serotype` (ví dụ `N450/global`)."""
 
-    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+    def overlay(self, dataset: DatasetDef, root: str | None, home: int | None = None) -> dict[str, Any]:
         target = f"{dataset.gene}/{dataset.serotype}"
         return {
             "builds": [target],
@@ -148,6 +149,18 @@ NCOV_SCHEME = "vstrain_proximity"
 NCOV_SEED = "--subsample-seed 0"
 
 
+def _context_budget(dataset: DatasetDef, home: int | None) -> int:
+    """Phần bối cảnh của cây: phần dư của trần sau phần trong nước (Phase 79, #25).
+
+    `min_context_share` là **sàn** của phần bối cảnh, không phải trần: khi nước nhà có ít mẫu đủ điều kiện, chỗ còn
+    lại của trần về bối cảnh thay vì bỏ không. Bước chọn mẫu luôn cắt phần trong nước ở
+    `max_samples × (1 - min_context_share)`, nên kết quả không bao giờ xuống dưới sàn. `home=None` (chưa chọn mẫu)
+    giữ cách tính theo sàn.
+    """
+    floor = int(dataset.max_samples * dataset.min_context_share)
+    return floor if home is None else max(floor, dataset.max_samples - home)
+
+
 class _Ncov(WorkflowAdapter):
     """`nextstrain/ncov`: một build theo tên dataset, gốc cây đặt theo mã nội bộ của mẫu gốc.
 
@@ -159,12 +172,12 @@ class _Ncov(WorkflowAdapter):
     # `refine.divergence_unit: mutations` của `defaults/parameters.yaml`: `div` là số đột biến.
     divergence_per_site = False
 
-    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
-        home = dataset.home_country
+    def overlay(self, dataset: DatasetDef, root: str | None, home: int | None = None) -> dict[str, Any]:
+        country = dataset.home_country
         context = {
-            "query": f"--query \"country != '{home}'\"",
+            "query": f"--query \"country != '{country}'\"",
             "group_by": "year month",
-            "max_sequences": int(dataset.max_samples * dataset.min_context_share),
+            "max_sequences": _context_budget(dataset, home),
             "priorities": {"type": "proximity", "focus": "focal"},
             "sampling_scheme": NCOV_SEED,
         }
@@ -173,7 +186,7 @@ class _Ncov(WorkflowAdapter):
             "builds": {dataset.serotype: {"subsampling_scheme": NCOV_SCHEME}},
             "subsampling": {
                 NCOV_SCHEME: {
-                    "focal": {"query": f"--query \"country == '{home}'\"", "sampling_scheme": NCOV_SEED},
+                    "focal": {"query": f"--query \"country == '{country}'\"", "sampling_scheme": NCOV_SEED},
                     "context": context,
                 }
             },
@@ -191,7 +204,7 @@ class _Ncov(WorkflowAdapter):
 class _Rsv(WorkflowAdapter):
     """`nextstrain/rsv`: một đích `{nhóm}/{build}/{resolution}`; webapp chỉ dùng resolution `all-time`."""
 
-    def overlay(self, dataset: DatasetDef, root: str | None) -> dict[str, Any]:
+    def overlay(self, dataset: DatasetDef, root: str | None, home: int | None = None) -> dict[str, Any]:
         return {
             # Ba danh sách này quyết định đích của `rule all` và ràng buộc wildcard của workflow.
             "subtypes": [dataset.serotype],
@@ -270,12 +283,13 @@ def _local_inputs() -> list[dict[str, str]]:
     return [{"name": "webapp", "metadata": f"data/{METADATA}", "sequences": f"data/{SEQUENCES}"}]
 
 
-def overlay(dataset: DatasetDef, *, root: str | None = None) -> dict[str, Any]:
+def overlay(dataset: DatasetDef, *, root: str | None = None, home: int | None = None) -> dict[str, Any]:
     """Config đặt lên config của workflow cho một lần dựng; chỉ có đường dẫn tương đối và giá trị cố định.
 
     `root` (chỉ ncov) là mã nội bộ của mẫu làm gốc cây: workflow đặt gốc theo tên mẫu, mà tên mẫu là mã nội bộ.
+    `home` (chỉ ncov) là số mẫu trong nước đã chọn, để phần bối cảnh lấy hết phần dư của trần (Phase 79).
     """
-    return adapter_for(get_pathogen(dataset.pathogen)).overlay(dataset, root)
+    return adapter_for(get_pathogen(dataset.pathogen)).overlay(dataset, root, home)
 
 
 def targets(dataset: DatasetDef) -> tuple[str, str]:
@@ -309,9 +323,10 @@ def prepare_workflow(source: Path, work_dir: Path, run_dir: str) -> Path:
     return folder
 
 
-def write_overlay(folder: Path, dataset: DatasetDef, *, root: str | None = None) -> None:
+def write_overlay(folder: Path, dataset: DatasetDef, *, root: str | None = None, home: int | None = None) -> None:
     """Ghi overlay của lần dựng vào thư mục chạy."""
-    content = _OVERLAY_HEADER + json.dumps(overlay(dataset, root=root), indent=2, ensure_ascii=True) + "\n"
+    chosen = overlay(dataset, root=root, home=home)
+    content = _OVERLAY_HEADER + json.dumps(chosen, indent=2, ensure_ascii=True) + "\n"
     (folder / OVERLAY).write_text(content, encoding="utf-8", newline="\n")
 
 

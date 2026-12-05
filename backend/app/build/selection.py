@@ -242,7 +242,9 @@ def inputs_hash(session: Session, dataset: DatasetDef, choices: Sequence[Choice]
     roles = {choice.sample_id: choice.role for choice in choices}
     rows = session.execute(input_rows(Sample.id, SampleSequence.sha256).where(Sample.id.in_(roles)).order_by(Sample.id))
     digest = hashlib.sha256()
-    settings = json.dumps(overlay(dataset), sort_keys=True)
+    # Phần bối cảnh của ncov là phần dư của trần (Phase 79), nên số mẫu trong nước phải vào hash cùng overlay.
+    home = sum(1 for choice in choices if choice.role == "home")
+    settings = json.dumps(overlay(dataset, home=home), sort_keys=True)
     digest.update(f"{pathogen.workflow.commit}|{pathogen.config_sha256}|{settings}\n".encode())
     _, row_cells = table(pathogen)
     for row in rows:

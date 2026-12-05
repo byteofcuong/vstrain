@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, text
 
 from app import cli
-from app.build import workflow
+from app.build import selection, workflow
 from app.build.inputs import start_build
 from app.build.selection import Choice, NotBuildable, inputs_hash, select_samples
 from app.config import Settings
@@ -168,6 +168,32 @@ def test_the_inputs_hash_follows_the_workflow_its_config_and_the_overlay(session
         monkeypatch.setattr(workflow, "SUBSAMPLE_MAX_SEQUENCES", "99999")
 
     assert current_hash(session, dataset) != before
+
+
+def test_the_inputs_hash_counts_the_home_samples_the_overlay_of_the_build_is_written_from(session, monkeypatch):
+    """K2b: phần bối cảnh là phần dư của trần, nên hash phải đếm đúng số mẫu trong nước (Phase 79, #25)."""
+    dataset = make_dataset(session)
+    one, other, context = (
+        add_genome(session, "Vietnam", 2019),
+        add_genome(session, "Vietnam", 2020),
+        add_genome(session, "Thailand", 2019),
+    )
+    seen: list[int | None] = []
+    real = selection.overlay
+
+    def spy(chosen, **kwargs):
+        seen.append(kwargs.get("home"))
+        return real(chosen, **kwargs)
+
+    monkeypatch.setattr(selection, "overlay", spy)
+
+    inputs_hash(
+        session,
+        dataset,
+        [Choice(one.id, "home"), Choice(other.id, "home"), Choice(context.id, "context")],
+    )
+
+    assert seen == [2]
 
 
 def test_two_samples_that_look_alike_still_give_different_hashes(session):

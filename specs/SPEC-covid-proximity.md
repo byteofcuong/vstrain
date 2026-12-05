@@ -116,3 +116,54 @@ Không mời reviewer. Phase chỉ đổi mẫu bối cảnh công khai nào đ�
   lớn hơn. Giữ nguyên: đổi tỉ lệ là đổi cách đọc cây (tỉ lệ mẫu Việt Nam ở byline, Phase 35).
 - Nạp lại với kho mới: cấu hình nguồn đổi nên lần nạp đầu sau Phase 70 tải không điều kiện (E8,
   `specs/SPEC-build-workflow.md`, mục Phase 70). R3 đo lại trung vị số đột biến tới bối cảnh.
+
+## Phase 79: phần bối cảnh dùng hết trần (review lần ba, #25)
+
+**Vấn đề.** Phần bối cảnh của cây ncov là `max_samples × min_context_share`, một số **cố định** (3.000 × 0,25 = 750),
+bất kể bước chọn mẫu của webapp tìm được bao nhiêu mẫu Việt Nam. `min_context_share` vốn là **sàn** của phần bối
+cảnh ("ít nhất ngần này mẫu thế giới"), không phải trần: khi Việt Nam chỉ có 500 mẫu đủ điều kiện, cây ra 500 + 750
+= 1.250 tip trong khi trần là 3.000, và 1.750 chỗ còn lại — tức độ phân giải của chính cành mang mẫu Việt Nam —
+bỏ không.
+
+**Cách sửa.** Phần bối cảnh là **phần dư của trần**: `max_sequences = max_samples − <số mẫu trong nước đã chọn>`.
+Vì bước chọn mẫu luôn cắt phần trong nước ở `max_samples × (1 − min_context_share)`, số này không bao giờ nhỏ hơn
+`max_samples × min_context_share`, nên luật "ít nhất ngần này bối cảnh" vẫn giữ nguyên.
+
+- Số mẫu trong nước đã chọn đi vào `overlay()` qua tham số `home`, và `inputs_hash` đếm đúng số đó từ cùng danh sách
+  lựa chọn, nên hash và file `overlay.yaml` luôn nói cùng một chuyện.
+- `home=None` (gọi overlay mà chưa chọn mẫu, ví dụ trong test hay lệnh kiểm) giữ cách tính cũ.
+- Hôm nay **số không đổi**: database phát triển có đủ mẫu Việt Nam để lấp phần trong nước (2.250/2.250), nên bối
+  cảnh vẫn là 750 và hash của cây ncov không đổi vì lý do này. Đây là sửa đúng một luật, không phải sửa một con số.
+
+**Không làm: ép bối cảnh vào 24 tháng gần.** Plan có nêu, nhưng bối cảnh của cây này đã được chọn theo **mức giống
+về di truyền** với tập focal (`priorities: proximity`), và tập focal là mẫu Việt Nam, phần lớn gần đây. Cắt bối cảnh
+theo một cửa sổ ngày sẽ bỏ đúng những họ hàng gần nhất mà lại cũ hơn — thứ cho biết một dòng vào Việt Nam từ đâu —
+và làm ước lượng độ phân kỳ lệch. Ghi là quyết định, không phải việc còn thiếu.
+
+### Tiêu chí nghiệm thu
+
+| # | Tiêu chí | Cách kiểm |
+|---|---|---|
+| K2 | Mẫu Việt Nam ít thì phần bối cảnh dùng hết trần, không để trống; nhiều thì vẫn đúng `min_context_share` | test số trên overlay |
+| K2b | `inputs_hash` đếm cùng số mẫu trong nước với file overlay đã ghi | test hash |
+| K3 | Hash ncov đổi đúng như dự kiến (vì tag ghim); dengue, sởi y hệt | `hash_dau_vao.py` trước và sau |
+
+### Kết quả (2026-12-05)
+
+| # | Kết quả |
+|---|---|
+| K2 | Đạt. `max_sequences` của phần bối cảnh: 750 khi chưa chọn mẫu, 750 khi phần trong nước đầy (2.250 trên trần 3.000), 2.500 khi chỉ có 500 mẫu Việt Nam, 3.000 khi không có mẫu nào (`test_the_ncov_context_takes_what_the_home_samples_left_of_the_cap`) |
+| K2b | Đạt. `inputs_hash` đếm mẫu vai `home` từ chính danh sách lựa chọn của lần dựng và truyền số đó cho `overlay()` (`test_the_inputs_hash_counts_the_home_samples_the_overlay_of_the_build_is_written_from`); file `overlay.yaml` của một lần dựng thật với 2 mẫu Việt Nam trên trần 10 ghi `max_sequences: 8` (`test_a_build_fetches_the_pinned_nextclade_dataset_its_workflow_would_download`) |
+| K3 | Đạt. 11 hash của dengue và sởi y hệt; hash của `sars-cov-2-vietnam` và `rsv-a-g` đổi (vì tag ghim của Phase 79). Số liệu `do-dac/results/P79-ghim-nextclade/ket-qua.md`, mục 2 |
+
+Database phát triển hôm nay có 2.250 mẫu Việt Nam được chọn trên trần 3.000, tức phần trong nước đã đầy, nên luật
+mới **không đổi cây hiện tại**: phần bối cảnh vẫn là 750. Hash của cây ncov đổi vì tag Nextclade, không vì mục này.
+
+### Điều cần biết
+
+- `home=None` là "chưa chọn mẫu", không phải "không có mẫu nào": lệnh kiểm cấu hình và `hash_dau_vao.py` gọi
+  `overlay(dataset)` mà không chọn mẫu, và phải ra đúng con số của cách tính cũ.
+- Tham số `home` của `overlay()` che biến `home_country` nếu đặt cùng tên: biến cục bộ của `_Ncov.overlay` nay là
+  `country`.
+- `rsv-a-g` cũng đổi hash ở phase này, nhưng dataset đó chưa có bản dựng nào, nên không phải dựng lại gì; cây ncov
+  dựng lại ở R4.

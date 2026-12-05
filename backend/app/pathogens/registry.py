@@ -123,6 +123,21 @@ class _Source(_Strict):
         return self
 
 
+class _NextcladeDataset(_Strict):
+    """Bộ dữ liệu Nextclade mà một rule của workflow tự tải mỗi lần dựng (Phase 79, #24).
+
+    Bước `prepare` tải trước bản ghim vào đúng `output` của rule đó, nên workflow dùng bản đã ghim mà `vendor/`
+    không phải sửa một dòng nào. Trường nằm trong `config_sha256`: đổi tag là dựng lại cây.
+    """
+
+    # Tên dataset như `nextclade dataset list` in ra (lối tắt `sars-cov-2` hay tên đầy đủ có dấu `/`).
+    name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9/._-]*$", max_length=120)]
+    # Một bản có thật của Nextclade, không phải "latest": dấu thời gian như `2026-10-28--15-04-26Z`.
+    tag: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}--\d{2}-\d{2}-\d{2}Z$")]
+    # File zip mà rule của workflow khai là `output`, tính từ thư mục chạy Snakemake.
+    output: str
+
+
 class _Workflow(_Strict):
     # Kiểu workflow: cách dựng overlay, đích và đầu vào cho nó. Danh sách kiểu là `ADAPTERS` của
     # `app/build/workflow.py`, không phải ở đây (vòng import); `check_workflows()` bắt kiểu lạ lúc khởi động.
@@ -142,6 +157,7 @@ class _Workflow(_Strict):
     # đó, ngoài trần, như `augur subsample --include` (Phase 70, sởi).
     include: str | None = None
     lineage_column: Name | None = None  # cột lineage của nguồn (serotype của dengue); không có thì không lọc
+    nextclade: list[_NextcladeDataset] = []
     serotypes: list[Name] = Field(min_length=1)
     genes: list[Name] = Field(min_length=1)
 
@@ -374,6 +390,15 @@ class Source:
 
 
 @dataclass(frozen=True)
+class NextcladeDataset:
+    """Bộ dữ liệu Nextclade bản ghim mà bước `prepare` tải trước cho workflow (Phase 79)."""
+
+    name: str
+    tag: str
+    output: str  # đường dẫn file zip, tính từ thư mục chạy Snakemake
+
+
+@dataclass(frozen=True)
 class Workflow:
     path: Path  # thư mục chạy Snakemake của workflow đã chép vào repo
     commit: str
@@ -386,6 +411,8 @@ class Workflow:
     kind: str = "dengue"
     root: Path | None = None  # thư mục đã chép, có `SHA256SUMS`
     include: str | None = None  # danh sách luôn giữ của workflow, tính từ `path`
+    # Bộ dữ liệu Nextclade mà rule của workflow tự tải; webapp tải trước bản ghim (Phase 79).
+    nextclade: tuple[NextcladeDataset, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -498,6 +525,19 @@ _TREE_IRRELEVANT = (
 )
 
 
+# Trường mà mầm bệnh chưa khai thì không được làm đổi hash của mầm bệnh đó: bỏ khỏi hash khi rỗng (Phase 79).
+# Khi có giá trị thì nó **vào** hash, vì nó đổi cây — đó là điểm khác với `_TREE_IRRELEVANT`.
+_IRRELEVANT_WHEN_EMPTY = (("workflow", "nextclade"),)
+
+
+def _value_at(value: Any, path: tuple[str, ...]) -> Any:
+    for key in path:
+        if not isinstance(value, dict) or key not in value:
+            return None
+        value = value[key]
+    return value
+
+
 def _without(value: Any, path: tuple[str, ...]) -> Any:
     if not path:
         return value
@@ -517,6 +557,9 @@ def config_hash(raw: _Pathogen) -> str:
     tree = raw.model_dump(mode="json")
     for path in _TREE_IRRELEVANT:
         tree = _without(tree, path)
+    for path in _IRRELEVANT_WHEN_EMPTY:
+        if not _value_at(tree, path):
+            tree = _without(tree, path)
     return hashlib.sha256(json.dumps(tree, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -538,6 +581,9 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
         raise PathogenConfigError(
             f"workflow.root: {raw.workflow.root!r} must be the vendored folder holding workflow.path"
         )
+    for item in raw.workflow.nextclade:
+        # File chưa có lúc nạp cấu hình (bước `prepare` mới tải), nên chỉ kiểm đường dẫn nằm trong thư mục chạy.
+        _inside(workflow_dir, item.output, "workflow.nextclade.output")
     arguments = tuple(raw.alignment.nextclade_args) if raw.alignment else ()
     gene_alignments = raw.alignment.genes if raw.alignment else {}
     qc_json = (
@@ -625,6 +671,7 @@ def _build(raw: _Pathogen, directory: Path, repo_root: Path) -> Pathogen:
             kind=raw.workflow.kind,
             root=root,
             include=raw.workflow.include,
+            nextclade=tuple(NextcladeDataset(item.name, item.tag, item.output) for item in raw.workflow.nextclade),
         ),
         lineages=lineages,
         datasets=tuple(

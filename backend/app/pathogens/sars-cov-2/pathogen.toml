@@ -63,6 +63,12 @@ exclude = "defaults/exclude.txt"
 exclude_names = true
 serotypes = ["vietnam"]
 genes = ["genome"]
+# Bộ dữ liệu Nextclade mà rule `prepare_nextclade` của workflow tự tải mỗi lần dựng (Phase 79, #24): bước
+# `prepare` tải trước bản ghim vào đúng file đó, nên hai lần dựng cùng tập mẫu dùng cùng một bản. Nâng tag:
+# `nextclade dataset list --name sars-cov-2`, rồi để lịch dựng lại cây (hash đổi theo tag).
+nextclade = [
+  { name = "sars-cov-2", tag = "2026-10-28--15-04-26Z", output = "data/sars-cov-2-nextclade-defaults.zip" },
+]
 
 [selection]
 # Workflow loại mẫu có ngày không đủ (`exclude_ambiguous_dates_by: any`), và cần gốc của nó trong cây.

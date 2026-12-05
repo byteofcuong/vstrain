@@ -40,6 +40,12 @@ frequencies_pattern = "auspice/rsv_{serotype}_{gene}_all-time_tip-frequencies.js
 exclude = "config/outliers_ppx.txt"
 serotypes = ["a"]
 genes = ["G"]
+# Rule `get_nextclade_dataset` của workflow tự tải bộ dữ liệu này mỗi lần dựng (Phase 79, #24): ghim tag,
+# bước `prepare` tải trước vào đúng file đó. Nâng tag:
+# `nextclade dataset list --name nextstrain/rsv/a/EPI_ISL_412866`.
+nextclade = [
+  { name = "nextstrain/rsv/a/EPI_ISL_412866", tag = "2026-04-14--11-55-23Z", output = "results/nextclade_rsv-a.zip" },
+]
 
 [selection]
 # Mầm bệnh này không có danh sách loại riêng, và không lọc theo độ phủ gen (gen G được Nextclade cắt khi gióng).

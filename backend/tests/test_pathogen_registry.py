@@ -514,6 +514,27 @@ BROKEN = [
     ("[workflow]\n", '[workflow]\nroot = "vendor/other"\n', "workflow.root"),
     ("[workflow]\n", '[workflow]\nrepository = "https://github.com/x"\n', "repository"),
     ("[workflow]\n", '[workflow]\nrepository = "nextstrain"\n', "repository"),
+    # Phase 79: bộ dữ liệu Nextclade ghim theo tag; file ra phải nằm trong thư mục chạy của workflow.
+    (
+        "[workflow]\n",
+        '[workflow]\nnextclade = [{ name = "x", tag = "latest", output = "data/x.zip" }]\n',
+        "tag",
+    ),
+    (
+        "[workflow]\n",
+        '[workflow]\nnextclade = [{ name = "x", tag = "2026-10-28--15-04-26Z", output = "../x.zip" }]\n',
+        "workflow.nextclade",
+    ),
+    (
+        "[workflow]\n",
+        '[workflow]\nnextclade = [{ tag = "2026-10-28--15-04-26Z", output = "data/x.zip" }]\n',
+        "name",
+    ),
+    (
+        "[workflow]\n",
+        '[workflow]\nnextclade = [{ name = "-x y", tag = "2026-10-28--15-04-26Z", output = "data/x.zip" }]\n',
+        "name",
+    ),
     ("[source]\n", "[source]\ninterval_days = 0\n", "interval_days"),
     ("[source]\n", '[source]\nprefilter = { home_country = "VN", context_pool = 10, min_length = 0 }\n', "min_length"),
     ("[source]\n", '[source]\ncolumns = { accession = "accession_version" }\n', "accession"),
@@ -749,3 +770,18 @@ def test_two_config_files_may_not_give_one_address_to_two_trees(config):
     with pytest.raises(PathogenConfigError, match="old_url_paths") as refused:
         load_all(config.parents[1], repo_root=config.parents[2])
     assert str(copy) in str(refused.value)
+
+
+def test_changing_a_pinned_nextclade_tag_rebuilds_the_trees_that_read_it(config):
+    """Bộ dữ liệu Nextclade quyết định cách gióng và gán clade, nên tag phải nằm trong hash (Phase 79, K1)."""
+    commit = 'commit = "f6bb8a3a854a61eab6a42b0c53bf4f93b9aa1e55"'
+    pinned = '{ name = "sars-cov-2", tag = "2026-10-28--15-04-26Z", output = "data/nextclade.zip" }'
+    edit(config, commit, f"{commit}\nnextclade = [{pinned}]")
+    before = load(config).config_sha256
+
+    # Cùng tag, chỉ khác khoảng trắng: cùng hash, nên lịch không dựng lại cây.
+    edit(config, pinned, pinned.replace("{ name", "{  name"))
+    assert load(config).config_sha256 == before
+
+    edit(config, "2026-10-28--15-04-26Z", "2024-01-16--20-31-02Z")
+    assert load(config).config_sha256 != before

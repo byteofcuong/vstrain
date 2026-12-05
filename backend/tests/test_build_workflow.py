@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import re
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -96,6 +97,49 @@ def test_the_ncov_overlay_builds_one_target_rooted_on_the_sample_that_holds_the_
     # Không có mẫu gốc thì để gốc của workflow như cũ (build sẽ hỏng ở refine, báo rõ).
     assert "refine" not in overlay(covid)
     assert targets(covid) == ("auspice/ncov_vietnam.json", "auspice/ncov_vietnam_tip-frequencies.json")
+
+
+def test_the_ncov_context_takes_what_the_home_samples_left_of_the_cap():
+    """`min_context_share` là **sàn** của phần bối cảnh, không phải trần (Phase 79, K2)."""
+    covid = DatasetDef(
+        slug="sars-cov-2-vietnam",
+        pathogen="sars-cov-2",
+        serotype="vietnam",
+        gene="genome",
+        max_samples=3000,
+        min_context_share=0.25,
+        home_country="Vietnam",
+    )
+
+    def context(home: int | None) -> int:
+        chosen = overlay(covid, home=home) if home is not None else overlay(covid)
+        return chosen["subsampling"]["vstrain_proximity"]["context"]["max_sequences"]
+
+    # Chưa chọn mẫu (lượt kiểm cấu hình, test): cách tính cũ, đúng sàn của cấu hình.
+    assert context(None) == 750
+    # Phần trong nước đầy (bước chọn mẫu cắt ở 3.000 × 0,75): bối cảnh vẫn đúng sàn, cây vẫn 3.000 tip.
+    assert context(2250) == 750
+    # Ít mẫu Việt Nam: phần dư của trần về bối cảnh, thay vì bỏ không 1.750 chỗ.
+    assert context(500) == 2500
+    assert context(0) == 3000
+    # Nhiều hơn phần trong nước của trần không xảy ra, nhưng sàn vẫn được giữ.
+    assert context(2900) == 750
+
+
+def test_the_pinned_nextclade_datasets_of_a_pathogen_are_the_ones_its_workflow_would_download():
+    """Rule của vendor tải bộ dữ liệu Nextclade mỗi lần dựng; webapp ghim tag (Phase 79, #24, K1)."""
+    ncov = get_pathogen("sars-cov-2").workflow.nextclade
+    assert [(item.name, item.output) for item in ncov] == [("sars-cov-2", "data/sars-cov-2-nextclade-defaults.zip")]
+    rsv = get_pathogen("rsv").workflow.nextclade
+    assert [(item.name, item.output) for item in rsv] == [
+        ("nextstrain/rsv/a/EPI_ISL_412866", "results/nextclade_rsv-a.zip")
+    ]
+    # Tag là một bản có thật của Nextclade, không phải "latest".
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}--\d{2}-\d{2}-\d{2}Z", item.tag) for item in ncov + rsv)
+    # Dengue và sởi không có rule nào tải bộ dữ liệu Nextclade.
+    assert get_pathogen("dengue").workflow.nextclade == ()
+    assert get_pathogen("measles").workflow.nextclade == ()
+    # Tag nằm trong `config_sha256`, nên đổi nó là dựng lại cây (`test_pathogen_registry.py`).
 
 
 @pytest.mark.parametrize(("serotype", "gene"), [("denv1", "genome"), ("denv4", "E"), ("all", "genome"), ("all", "E")])

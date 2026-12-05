@@ -38,8 +38,11 @@ from app.config import settings
 from app.jobs import tools
 from app.jobs.steps import JobContext
 from app.models import Build, BuildSample, DatasetDef, OutcomeReason, Sample, SubmissionOutcome
+from app.pathogens.registry import Pathogen
 from app.samples.queries import lock_for_publish
 
+# Tải một bộ dữ liệu Nextclade (vài chục MB).
+_NEXTCLADE_TIMEOUT = 600
 # Cây lớn làm Bio.Phylo vượt giới hạn đệ quy mặc định của Python (như ở phép đo P1).
 _AUGUR_ENV = {"AUGUR_RECURSION_LIMIT": "100000"}
 # Biến môi trường của image mà công cụ trong workflow cần, được chuyển nguyên từ worker. Chỉ những biến có tên ở đây:
@@ -110,6 +113,31 @@ def _record_outcomes(
     return sorted(names[sample_id] for sample_id in rows)
 
 
+def fetch_nextclade(context: JobContext, pathogen: Pathogen, phylogenetic: Path) -> None:
+    """Tải bộ dữ liệu Nextclade bản ghim vào đúng file mà rule của workflow khai là `output` (Phase 79, #24).
+
+    Rule đó không có input nào, nên Snakemake thấy file đã có là bỏ qua nó: workflow dùng bản đã ghim mà `vendor/`
+    không phải sửa. Mầm bệnh không khai `workflow.nextclade` (dengue, sởi) thì không có gì để tải.
+    """
+    for index, item in enumerate(pathogen.workflow.nextclade, start=1):
+        target = phylogenetic / item.output
+        target.parent.mkdir(parents=True, exist_ok=True)
+        context.run_tool(
+            # Số thứ tự giữ tên bước (và tên file log) khác nhau khi một workflow ghim nhiều bộ dữ liệu.
+            f"nextclade-{index}",
+            [
+                "nextclade",
+                "dataset",
+                "get",
+                f"--name={item.name}",
+                # Không có `--tag` thì mỗi lần dựng lấy bản mới nhất, và cây đổi mà `inputs_hash` không đổi.
+                f"--tag={item.tag}",
+                f"--output-zip={target}",
+            ],
+            timeout=_NEXTCLADE_TIMEOUT,
+        )
+
+
 def build_dataset(context: JobContext) -> dict[str, Any]:
     """Job dựng một build mới cho dataset có slug ở tham số `dataset`."""
     context.check_params("dataset")
@@ -138,7 +166,10 @@ def build_dataset(context: JobContext) -> dict[str, Any]:
             raise NotBuildable(
                 f"{dataset.slug}: the workflow roots its tree on {pathogen.always_include[0]}, not in this build"
             )
-        write_overlay(phylogenetic, dataset, root=root)
+        home = sum(1 for choice in selection.choices if choice.role == "home")
+        write_overlay(phylogenetic, dataset, root=root, home=home)
+    # Sau bước `prepare` (một bước riêng cho mỗi lần tải): build không dựng được thì không tải gì cả.
+    fetch_nextclade(context, pathogen, phylogenetic)
 
     try:
         context.run_tool(

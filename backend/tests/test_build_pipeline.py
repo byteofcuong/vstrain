@@ -117,10 +117,20 @@ def fake_snakemake(
             return tools.ToolResult(tuple(argv), 0, 0.1, 0.1, 1.0, log_path, f"{argv[0]} 1.0\n")
         if seen is not None:
             seen.append({"argv": argv, "cwd": cwd, "timeout": timeout, "allowed": allowed, "env": dict(env or {})})
+        if argv[:3] == ["nextclade", "dataset", "get"]:
+            # Bộ dữ liệu Nextclade ghim theo tag (Phase 79): bước `prepare` tải nó vào đúng output của rule vendor.
+            zipped = Path(argv[-1].removeprefix("--output-zip="))
+            zipped.parent.mkdir(parents=True, exist_ok=True)
+            zipped.write_bytes(b"PK\x03\x04 nextclade dataset")
+            log_path.write_text("dataset get\n", encoding="utf-8")
+            return tools.ToolResult(tuple(argv), 0, 0.1, 0.1, 1.0, log_path, "dataset get")
         tree_target, frequencies_target = argv[1], argv[2]
-        (metadata,) = (cwd / "data").glob("metadata_*.tsv")
+        # Dengue: `metadata_<serotype>.tsv` với cột `vs_id`; sởi, ncov, RSV: `metadata.tsv` khoá theo `strain`.
+        (metadata,) = (cwd / "data").glob("metadata*.tsv")
         with metadata.open(encoding="utf-8", newline="") as handle:
-            names = [row["vs_id"] for row in csv.DictReader(handle, delimiter="\t")]
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        key = "vs_id" if rows and "vs_id" in rows[0] else "strain"
+        names = [row[key] for row in rows]
         kept = [name for name in names if name not in drop]
         for relative, absent in (stages or {}).items():
             (cwd / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -254,6 +264,47 @@ def test_a_tree_without_the_sample_its_workflow_roots_on_stops_before_the_workfl
     with pytest.raises(NotBuildable, match="Wuhan-Hu-1/2019"):
         build_now(session, tmp_path / "job", "sars-cov-2-vietnam")
     assert seen == []
+
+
+def test_a_build_fetches_the_pinned_nextclade_dataset_its_workflow_would_download(session, tmp_path, monkeypatch):
+    """Rule của vendor tải bản mới nhất mỗi lần dựng; bước `prepare` đặt sẵn bản ghim (Phase 79, #24, K1b)."""
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
+    seed_geo(session)
+    session.add(
+        DatasetDef(
+            slug="sars-cov-2-vietnam",
+            title="x",
+            pathogen="sars-cov-2",
+            serotype="vietnam",
+            gene="genome",
+            min_length=27000,
+            max_samples=10,
+        )
+    )
+    ncov_genome(session, "Vietnam", (dt.date(2021, 7, 3),) * 2, "Vietnam/A/2021", accession="OK000001")
+    ncov_genome(session, "Vietnam", (dt.date(2021, 8, 9),) * 2, "Vietnam/B/2021", accession="OK000002")
+    ncov_genome(session, "China", (dt.date(2019, 12, 26),) * 2, "Wuhan-Hu-1/2019", accession="MN908947")
+    seen: list = []
+    fake_snakemake(monkeypatch, seen=seen)
+
+    build_now(session, tmp_path / "job", "sars-cov-2-vietnam")
+
+    pinned = get_pathogen("sars-cov-2").workflow.nextclade[0]
+    fetch, workflow = seen
+    assert fetch["argv"][:4] == ["nextclade", "dataset", "get", f"--name={pinned.name}"]
+    # Không có `--tag` thì mỗi lần dựng lấy một bản khác mà hash không đổi: đó chính là lỗi đang sửa.
+    assert f"--tag={pinned.tag}" in fetch["argv"]
+    assert workflow["argv"][0] == "snakemake"
+    # Vào đúng đường dẫn mà rule của vendor khai là output, nên Snakemake không chạy lại rule đó.
+    # Workflow ncov chạy ở gốc bản chép, không ở `phylogenetic/` như dengue.
+    folder = tmp_path / "job" / "workflow"
+    assert fetch["argv"][-1] == f"--output-zip={folder / pinned.output}"
+    assert (folder / pinned.output).is_file()
+    # K2b: overlay đã ghi nhường cho bối cảnh phần dư của trần (2 mẫu Việt Nam trên trần 10), không phải sàn 2.
+    written = json.loads(
+        "\n".join(line for line in (folder / "overlay.yaml").read_text().splitlines() if line[:1] != "#")
+    )
+    assert written["subsampling"]["vstrain_proximity"]["context"]["max_sequences"] == 8
 
 
 def outcomes(session) -> dict[tuple[int, str], tuple[str, int | None]]:
