@@ -2,6 +2,8 @@
 
 Trạng thái: **đặc tả** (2026-10-23). Cột "Hiện tại" ghi trạng thái ở commit `518851a`; cột "Kết quả" được điền khi từng phase xong (P30 điền đủ).
 
+Các phase sau P30 chỉ sửa những dòng mà chúng đụng tới, và ghi rõ phase trong cột "Kết quả"; lần sửa cuối là P80 (2026-12-05, sau plan P72–P81). Hai mục dưới cùng file — "Hai việc Nextstrain không làm" và "Lợi thế phải giữ" — không phải tiêu chí ngang.
+
 ## Objective
 
 Ứng dụng là một nền tảng giám sát cho Việt Nam xây trên Nextstrain. Trước khi tính tới việc làm nhanh hơn, nó phải không thua Nextstrain ở bốn mặt: độ chính xác khoa học, những việc người xem làm được trên cây, mức tự động, và độ hoàn thiện khi vận hành.
@@ -34,10 +36,10 @@ Workflow `nextstrain/dengue` ở commit `f6bb8a3` chạy nguyên vẹn trong ima
 | K3 | Suy luận `country`, `region` của tổ tiên, kèm độ tin cậy | `augur traits --confidence`, `sampling_bias_correction 3` | must | P24 | mọi nút trong của `auspice.json` có `country.confidence` | không | đạt (P24, P27): `country`, `region` theo node có `confidence` và `entropy` trong bản publish; P29 thêm bốn giá trị khả dĩ nhất (`SPEC-viewer-du-nhap-dot-bien.md` D1) |
 | K4 | Tần suất tip | `augur frequencies --method kde` | must | P24 | có `*_tip-frequencies.json`, khoá là mã nội bộ của mọi tip | không | đạt (P24): `tests/test_build_pipeline.py` chép `tip-frequencies.json` của workflow; round-trip của P27, P29 so từng giá trị |
 | K5 | Genotype (`clade_membership`) theo `clades_genotypes.tsv` | `augur clades` | must | P24 | mọi nút của cây genome có `clade_membership` | có: bản chép `clades_genotypes.tsv` trùng upstream, lọc theo tiền tố serotype trong mã | đạt (P24): cây genome có `clade_membership` ở mọi nút (B8); viewer tô theo genotype mặc định |
-| K6 | Đủ 10 cây: `all`, `denv1`–`denv4` × `genome`, `E` | 10 dataset trên nextstrain.org/dengue | must | P23, P24 | 10 dataset có build hiện hành trên máy phát triển | 4 dataset, chỉ DENV1 genome có cây | đạt (P24): 10 dataset có build hiện hành, khoảng 90 phút tổng (B9); P29 thêm sởi N450 và SARS-CoV-2 |
+| K6 | Đủ 10 cây: `all`, `denv1`–`denv4` × `genome`, `E` | 10 dataset trên nextstrain.org/dengue | must | P23, P24 | 10 dataset có build hiện hành trên máy phát triển | 4 dataset, chỉ DENV1 genome có cây | đạt (P24): 10 dataset có build hiện hành, khoảng 90 phút tổng (B9); P29 thêm sởi N450 và SARS-CoV-2, P78 và R4 thêm RSV-A gen G → **13 dataset, cả 13 có build hiện hành** (R4, 2026-12-05) |
 | K7 | Bỏ mẫu trong `exclude.txt` và mẫu `is_lab_host`, **trước** khi chọn mẫu | `--exclude`, `--exclude-where is_lab_host='true'` | must | P24 | test chọn mẫu: accession trong `exclude.txt` không bao giờ được chọn | không | đạt (P24): `tests/test_build_selection.py` (B1): accession trong `exclude.txt` và mẫu `is_lab_host` không bao giờ được chọn |
 | K8 | `augur validate export-v2` qua | `augur export` tự validate | must | P24 | job build hỏng nếu validate hỏng | không kiểm | đạt (P24): `augur export` của workflow tự validate, workflow hỏng thì job hỏng; `augur validate` chạy tay qua cho cây sởi và SARS-CoV-2 (P29) |
-| K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | đạt (2026-10-24): cả năm chỉ số, trung vị A–B ≤ p95 A–A; validate 20/20 |
+| K9 | Đối chứng: cây qua ứng dụng không lệch hơn mức lệch tự nhiên của workflow nguyên bản | — | must | P26 | mục "Đối chứng khoa học" | chưa từng so | đạt (2026-10-24): cả năm chỉ số, trung vị A–B ≤ p95 A–A; validate 20/20. **Chỉ cho DENV1 genome** (review lần ba, #4): sởi và SARS-CoV-2 chạy adapter khác (sởi thay khối subsample của upstream, ncov tự viết scheme `vstrain_proximity`), và lượt rút gọn 3×3 cho hai cây đó bị cắt khỏi plan P72–P81 vì tốn 6–8 giờ máy. Hai cây đó mới qua `augur validate` (K8) và đo lại ở R2, R3, R4 — ghi là hạn chế ở `README.md` và `docs/KET-QUA.md`, mục "Chưa đo" |
 | K10 | Cách chọn mẫu của ứng dụng không làm lệch bức tranh dịch tễ so với cách chọn của Nextstrain | cây trên nextstrain.org | should | P62a | mục "Đối chứng cách chọn mẫu" | không | đo ở P62a, ngoài sản phẩm (K9 đưa cùng tập mẫu vào hai bên nên không đo phần này): không thấy lệch, cỡ mẫu nhỏ, chỉ DENV1 genome |
 | K11 | Mẫu nộp bị clock filter loại thì người nộp được báo | — (Nextstrain không có mẫu nộp) | should | P24 | test: mẫu nộp có trong đầu vào, không có trong tip → có `build_note`, hiện ở "Mẫu của tôi" | không | đạt (P24): mẫu nộp bị workflow loại có ghi chú, hiện ở "Mẫu của tôi" (`droppedFrom`); `tests/test_build_pipeline.py` (B7) |
 
@@ -262,6 +264,22 @@ Tần suất theo màu đang tô là **giống** Auspice: panel tần suất c�
 - **Gen E:** phần phylogenetic của upstream không lọc theo độ phủ gen E (chỉ `--min-length 1000` trên chuỗi đã cắt). Từ P70 cây gen E của ứng dụng cũng vậy; ngưỡng 0,9 chỉ còn ở cửa nộp mẫu và là ngưỡng riêng của VStrain (`SPEC-gen-e.md`). R3: 341 tip có độ phủ dưới 0,9 vào năm cây gen E.
 
 **Mầm bệnh thứ hai** (trước đây nằm trong danh sách cắt): làm ở P29, sởi chỉ cây N450, thêm SARS-CoV-2 làm dataset demo (dengue vẫn là mầm bệnh lõi, nộp mẫu chỉ cho dengue); kết quả ở `specs/SPEC-nhieu-mam-benh.md`.
+
+**Số mầm bệnh sau plan P72–P81** (review lần ba nêu 12 dataset so với khoảng 25 mầm bệnh core của Nextstrain): **4 mầm bệnh, 13 dataset** — dengue 10 cây, sởi N450, SARS-CoV-2 Việt Nam, RSV-A gen G (P78, dựng thật ở R4). Hai ứng viên bị loại, cả hai vì nguồn chứ không vì mã:
+
+- **H5N1** (P74): nguồn công khai `avian-flu/h5n1/` của Nextstrain có 24.065 bản ghi và **không bản ghi nào của Việt Nam** (ingest NCBI của họ lọc `Region_s:("North America")`); cây toàn cầu của họ dựng từ dữ liệu GISAID, không dùng lại được. Cổng không qua → cắt phase, không tự viết cấu hình khoa học mới.
+- **EV-A71**: có dữ liệu Việt Nam tốt nhất trong các ứng viên (1.642 bản ghi, tới 2026), nhưng Nextstrain **không có workflow** cho nó (`enterovirus` của họ chỉ có D68), nên thêm nó là tự viết phần khoa học — trái ADR-011, và mất luôn đối chứng kiểu K9.
+
+Khung mã thì không còn chặn: từ P78 danh sách kiểu workflow là `ADAPTERS` chứ không phải một `Literal` ba giá trị, và `check_workflows()` chạy lúc khởi động cả API lẫn worker (review lần ba, #27a). Phần còn lại của #27 (`[source]` nhận nhiều file chuỗi theo đoạn gen) **không làm**: một cây của VStrain là một đoạn gen, nên mỗi cây chỉ cần một file chuỗi.
+
+## Hai việc Nextstrain không làm (P75, P76)
+
+Hai mục dưới đây không phải tiêu chí "ngang": Auspice và nextstrain.org không có chúng. Chúng là phần trả lời câu hỏi "hơn Nextstrain ở đâu" và được đặc tả riêng.
+
+| ID | Việc | Nextstrain | Phase | Kết quả |
+|---|---|---|---|---|
+| X1 | Tín hiệu giám sát ghi khi xảy ra: cặp (tỉnh, dòng) lần đầu có mẫu trong một dataset, và mẫu nộp gắn lên cành dài | không có: Auspice chỉ cho xem, không cảnh báo | P75 | `specs/SPEC-tin-hieu-giam-sat.md` (S1–S6). Tín hiệu của mẫu chưa công bố chỉ phòng nộp và admin thấy; R4: 71 cặp đã biết, 0 tín hiệu đang mở trên dữ liệu công khai |
+| X2 | Báo cáo theo tỉnh × tuần ISO, dòng đang lưu hành, in được trên A4 và tải TSV | không có: nextstrain.org không có trang báo cáo; Auspice tải được metadata của cây | P76 | `specs/SPEC-bao-cao-tinh-tuan.md` (B1–B4). Cửa sổ neo vào mẫu mới nhất có ngày chính xác mà người hỏi thấy, không neo vào hôm nay |
 
 ## Lợi thế phải giữ (đo lại ở P29, P30)
 

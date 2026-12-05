@@ -220,6 +220,32 @@ mục R3.
   tương ứng trong một bản sao cây; cây và bản publish không đổi.
 - Số liệu: ngoài repo, như các phép đo khác của R3 (`specs/SPEC-build-workflow.md`, mục R3).
 
+## Cây RSV và dựng lại cây SARS-CoV-2 (R4, 2026-12-05)
+
+Phase 78 thêm mầm bệnh thứ tư (RSV-A, cây đoạn gen G) và Phase 79 ghim phiên bản bộ dữ liệu Nextclade mà hai workflow
+tự tải, nên hash đầu vào của cây RSV và cây SARS-CoV-2 đổi. R4 nạp nguồn RSV rồi dựng hai cây đó; mười cây dengue và
+cây sởi không phải dựng lại. Chi tiết ở [`specs/SPEC-nhieu-mam-benh.md`](../specs/SPEC-nhieu-mam-benh.md), mục R4.
+
+- **Nạp RSV-A.** 43 giây, 39.478 mẫu, trong đó 337 của Việt Nam (mới nhất 2026-07-09, 12 mẫu có tỉnh).
+- **Cây RSV-A gen G.** 1 phút 46 giây; 756 tip từ 63 nước. Việt Nam 50 tip, nhiều thứ hai sau Hoa Kỳ (58). Chỉ 50 trong
+  337 mẫu Việt Nam vào được cây vì ngưỡng `min_length: 600` mà chính workflow upstream đặt cho cây gen G, và chỉ 1 trong
+  50 mẫu đó ghi tỉnh: cây này là **bối cảnh lịch sử**, không phải giám sát hiện tại.
+- **Dựng lại cây SARS-CoV-2.** 21 phút 06 giây. Ghim phiên bản bộ dữ liệu Nextclade không làm cây xấu đi: 2.805 tip
+  (trước 2.804), phần bối cảnh 570 tip từ 66 nước (trước 569 từ 65), và trung vị số đột biến từ một tip Việt Nam tới
+  tip bối cảnh gần nhất vẫn là **7** (p25 4, p75 10, p90 13, lớn nhất 32). Nguồn dữ liệu cố ý **không** nạp lại, để
+  phép so chỉ khác một thứ.
+- **Một lỗi lộ ra khi dựng thật.** Lần dựng cây RSV đầu tiên hỏng ở rule cuối của workflow: script đổi tên tip đọc cột
+  hiển thị **sau** khi cột mã đã thành index của bảng metadata, nên khai cả hai là cùng một cột cho `KeyError`. Cổng của
+  một mầm bệnh mới chạy trên metadata của upstream, còn job dựng cây chạy trên metadata do ứng dụng ghi, nên cổng không
+  bắt được lỗi này.
+- **Tín hiệu giám sát trên dữ liệu thật.** 71 cặp (tỉnh, dòng) được ghi làm mốc trên 13 bộ dữ liệu; 0 tín hiệu đang mở.
+  Đúng như thiết kế: lần publish đầu của một bộ dữ liệu chỉ ghi mốc, không gọi dữ liệu đã có là "lần đầu"
+  (`docs/decisions/ADR-016-tin-hieu-giam-sat-ghi-khi-xay-ra.md`).
+- **Cái giá của hai tính năng mới.** Bước publish chậm thêm 3,3% khi ghi tín hiệu (Phase 75, đo trên cây DENV1 thật;
+  ngưỡng tự đặt 10%). Hai dải mới của bản đồ (Phase 77) thêm 0,010 ms khi đổi màu và 0,181 ms khi đổi cấp địa bàn, trên
+  một panel mất 19,1–29,5 ms.
+- Số liệu và ảnh: ngoài repo (`do-dac/results/R4-mam-benh-moi/`).
+
 ## Đọc lại sau review (2026-11-17, sửa ở Phase 65)
 
 Ngày 2026-11-17 tám reviewer đọc lại toàn bộ ứng dụng và đối chiếu từng phần với mã của Nextstrain. Số đo ở các mục
@@ -313,6 +339,10 @@ từng cây (tập mẫu được chọn), và xét lịch ngay trong ứng dụ
    `Quangnam` chỉ còn vùng `South Central Coast` (dòng 45150), `Vinh Phuc/*` thành `Vinhphuc` (dòng 45155).
 2. Auspice `src/util/treeJsonProcessing.ts`, dòng 182: `nodesArray.push(...flattenTree(treeRootNode))` trải mảng vào
    tham số hàm và tràn stack ở khoảng 100 nghìn tip; thay bằng một vòng lặp là đủ.
+3. Gốc cây mà `augur ancestral` suy ra có thể chứa `-`, và Nextclade bỏ mọi `-` khi đọc reference, nên dùng một cây của
+   Nextstrain làm cây tham chiếu cho `nextclade run --input-tree` thì gắn mẫu mới hoặc sập (bản dịch gen) hoặc lệch toạ
+   độ (bản genome). Tìm ra ở R3, sửa ở phía ứng dụng bằng cách lấp `-` theo base của reference rồi viết lại cây
+   (`backend/app/submissions/placement.py`); chỗ sửa đúng nằm ở tổ hợp augur + Nextclade của upstream.
 
 ## Điều ứng dụng không làm tốt hơn
 
@@ -449,7 +479,7 @@ Phase 61 đổi cách trạng thái xem đi lên URL và đi ngược lại (`sp
 
 ## Kiểm thử
 
-Bản cuối (2026-11-29, sau R3): 1.792 test backend trong image api (24 test cần công cụ sinh học tự bỏ qua ở đó), 1.816 test trong image worker với công cụ thật, 857 test logic của frontend, 165 test đầu-cuối và 174 khi đi qua nginx (frontend và đầu-cuối là lần chạy ở Phase 70; R3 không đổi frontend). Ngày 2026-10-28 (sau Phase 49) các con số là 1.257, 1.272, 711, 137 và 146. Ở mốc M7 các con số là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh, quyền riêng tư của mẫu, khoá tài khoản, quyền theo phòng, triển khai) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
+Bản cuối (2026-12-05, sau R4): 1.874 test backend trong image api (26 test cần công cụ sinh học tự bỏ qua ở đó), 1.900 test trong image worker với công cụ thật, 928 test logic của frontend, 189 test đầu-cuối và 198 khi đi qua nginx (frontend và đầu-cuối là lần chạy ở Phase 79; R4 không đổi frontend). Ngày 2026-11-29 (sau R3) các con số là 1.792, 1.816, 857, 165 và 174. Ngày 2026-10-28 (sau Phase 49) là 1.257, 1.272, 711, 137 và 146. Ở mốc M7 là 603, 620, 277, 46 và 52. Mỗi phase còn qua mutation check: mã bị sửa sai có chủ đích ở từng chỗ một để xem bộ test có bắt được không; mọi chỗ sửa thử đều bị bắt sau khi bổ sung test. Các thay đổi mà sai thì đắt (sao lưu và khôi phục, dựng cây bằng workflow, nạp GenBank, tải FASTA, nhiều mầm bệnh, quyền riêng tư của mẫu, khoá tài khoản, quyền theo phòng, triển khai) được review độc lập theo hai pha (pha đầu chỉ có yêu cầu, pha sau mới có bản sửa).
 
 Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một request ghi lớn hơn trần của API có lúc nhận trang 502 của nginx thay cho lời từ chối 413 của API (2 trong 160 request 4,5 MB), vì API trả lời rồi đóng kết nối khi nginx còn đang gửi thân. Sau khi sửa (API đọc bỏ thân rồi mới trả lời): 640 request liền đều nhận 413.
 
@@ -460,5 +490,12 @@ Lần chạy cuối của bộ test qua nginx tìm ra một lỗi hiếm: một 
 - Bản đồ biểu đồ tròn ở 35 nghìn tip (dataset tổng hợp không có cột địa danh; đã đo trên DENV1), và "Tập trung vào mẫu đang hiện" ở 35 nghìn tip: khi bật, thứ tự dọc và lưới tìm tip được tính lại ở mỗi lần đổi bộ lọc.
 - Vì sao tiêu chí 1 chậm gấp đôi so với M7, và vì sao cây 100 nghìn tip mở chậm hơn lần đo trước (và dao động khoảng 300 ms giữa hai lượt đo của Phase 42): đã ghi số, chưa tìm nguyên nhân. Vì sao lọc và đổi màu chậm đi sau Phase 32 thì đã tìm ra và sửa ở Phase 33 (raster canvas trên main thread).
 - Cách chọn mẫu của ứng dụng (dồn mẫu Việt Nam, bối cảnh xoay vòng theo nước và năm) mới được so với cách chọn của upstream một lần, cho DENV1 genome (K10, Phase 62a): không thấy lệch ở phần gần của cây, với 5 lần chạy mỗi bên; các serotype khác, cây gen E và cây sởi chưa so. Cây SARS-CoV-2 chọn bối cảnh theo độ gần di truyền từ Phase 63.
-- Cây sởi và SARS-CoV-2 đã dựng lại nhiều lần (R1, R2, R3) nhưng chưa đối chứng với workflow chạy nguyên bản như K9.
+- Cây sởi và SARS-CoV-2 đã dựng lại nhiều lần (R1, R2, R3, R4) nhưng **chưa đối chứng với workflow chạy nguyên bản như
+  K9**, dù hai cây đó dùng adapter khác cây dengue (sởi thay khối subsample của upstream, SARS-CoV-2 tự viết scheme
+  `vstrain_proximity`). Lượt K9 rút gọn 3×3 cho hai cây này được xếp vào plan P72–P81 rồi cắt vì tốn 6–8 giờ máy (review
+  lần ba, #4). Cây RSV-A cũng chưa đối chứng.
 - Vì sao hai mẫu bối cảnh lệch hàng xóm ở 1b gen E của R3 (18/20, trần cũng 18/20).
+- Tín hiệu giám sát và báo cáo theo tỉnh × tuần chưa đo trên dữ liệu có nhiều tỉnh: trên dữ liệu công khai hiện có, 71
+  cặp (tỉnh, dòng) chỉ là mốc và chưa tín hiệu nào đang mở (R4). Chúng đã có test cho mọi ca, nhưng chưa có số đo từ một
+  đợt dịch thật.
+- Thời gian dựng trang báo cáo trên bộ dữ liệu lớn nhất (trang `/report` đếm theo tỉnh × tuần ở server): chưa đo riêng.

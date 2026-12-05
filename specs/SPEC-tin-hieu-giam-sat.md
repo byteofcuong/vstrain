@@ -1,5 +1,8 @@
 # Tín hiệu giám sát (Phase 75)
 
+Quyết định kiến trúc: `docs/decisions/ADR-016-tin-hieu-giam-sat-ghi-khi-xay-ra.md` (vì sao ghi khi xảy ra thay vì tính
+lại khi có người hỏi, và cái giá của nó).
+
 ## Objective
 
 Nextstrain cho xem cây, không cảnh báo gì. Người làm giám sát ở Việt Nam muốn biết ngay hai chuyện mà cây chỉ cho thấy nếu

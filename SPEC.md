@@ -27,11 +27,15 @@ Mục tiêu ban đầu là năm vấn đề đã đo được ở Nextstrain đ�
 | `accounts` | Đăng nhập, phiên, vai trò | `platform` | M5 |
 | `submission` | Nộp mẫu, QC, đặt mẫu tạm vào cây, hiển thị tip tạm | `accounts`, `samples`, `job-queue`, `build`, `viewer` | M5 |
 | `operations` | Lịch build, trang theo dõi job, trang sửa địa danh | `job-queue`, `build`, `geo`, `accounts` | M6 |
+| `signals` | Tín hiệu giám sát: cặp (tỉnh, dòng) xuất hiện lần đầu, mẫu nộp trên cành dài; đường đọc theo phòng | `build`, `submission`, `geo` | P75 |
+| `reports` | Báo cáo theo tỉnh × tuần ISO, dòng đang lưu hành, in A4 và tải TSV | `signals`, `samples`, `geo` | P76 |
 | `evaluation` | Đo lại năm chỉ số, README, bảng kết quả | tất cả | M7 |
 
 Thứ tự xây: `platform` → `geo` → `samples` → `job-queue` → `build` → `viewer` → `map` và `accounts` → `submission` → `operations` → `evaluation`.
 
 Mỗi module có đặc tả riêng ở `specs/SPEC-<module id>.md`, viết ngay trước khi bắt đầu module đó. Ba module đầu đủ nhỏ nên chung một đặc tả, `specs/SPEC-nen-tang.md`.
+
+Hai module cuối bảng không thuộc mốc nào của plan gốc: chúng là hai việc Nextstrain không làm, thêm sau khi ứng dụng đã ngang Nextstrain (`specs/SPEC-tin-hieu-giam-sat.md`, `specs/SPEC-bao-cao-tinh-tuan.md`). Thứ tự các phase đã làm sau mốc M7 nằm ở `do-dac/tasks/todo.md` (ngoài repo); đặc tả của từng phase nằm trong `specs/`.
 
 ## Tech Stack
 

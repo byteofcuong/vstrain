@@ -42,6 +42,13 @@ Trong `phylogenetic/data/` của bản chép:
 
 ### Chạy (`app/build/workflow.py`)
 
+Mục này viết cho workflow dengue, cái đầu tiên. Mỗi kiểu workflow có một **adapter** trong `ADAPTERS` của
+`app/build/workflow.py` quyết định overlay và đích của `snakemake`: `_Dengue`, `_Measles`, `_Ncov` (Phase 29, Phase 63),
+`_Rsv` (Phase 78, sửa ở R4). `ADAPTERS` là danh sách kiểu duy nhất kể từ Phase 78 — không còn `Literal` ba giá trị trong
+registry — và `check_workflows()` chạy lúc khởi động của **cả** API lẫn worker, nên một mầm bệnh khai kiểu lạ làm tiến
+trình không lên. Từng adapter được đặc tả ở `SPEC-nhieu-mam-benh.md`; hai bước dưới đây (chép vendor, kiểm checksum) và
+cách đọc benchmark thì chung cho mọi kiểu.
+
 1. Chép cả thư mục vendor (mọi file có trong `SHA256SUMS`, kể cả `example_data/`, khoảng 2 MB) vào thư mục làm việc của job.
 2. Kiểm **bản chép** bằng `verify_vendored`: lệch thì job hỏng trước khi chạy gì. Kiểm bản sẽ chạy, không kiểm bản gốc, nên không có khe giữa lúc kiểm và lúc chạy.
 3. Ghi `overlay.yaml` với nội dung JSON (cú pháp flow của YAML: không cần thư viện YAML; đuôi `.json` thì Snakemake đọc thành `OrderedDict` và workflow hỏng ở `yaml.dump`): `serotypes`, `genes` chỉ còn đích của dataset; `inputs` trỏ vào `data/`; `strain_id_field: vs_id`; `filter.exclude`, `filter.include` trỏ vào file rỗng; `filter.subsample_max_sequences` = 100000 (webapp đã chọn mẫu). Các khoá khác của config upstream giữ nguyên (Snakemake gộp sâu).
