@@ -2,7 +2,7 @@
 
 Ứng dụng web giám sát bộ gen mầm bệnh cho Việt Nam, xây trên [Nextstrain](https://nextstrain.org). Phần khoa học (lọc, gióng, dựng cây theo thời gian, suy luận trait của tổ tiên, genotype, tần suất) chạy bằng chính các workflow của Nextstrain, chép vào repo và ghim theo commit. Phần quanh nó được thiết kế để **vận hành liên tục**: dữ liệu công khai tự nạp mỗi ngày, phòng xét nghiệm nộp một chuỗi và thấy nó trên cây sau vài giây, cây được dựng lại theo lịch khi đầu vào đổi, và địa danh Việt Nam được chuẩn hoá tới cấp tỉnh.
 
-Đây là sản phẩm của một đồ án tốt nghiệp ngành công nghệ thông tin. Mầm bệnh chính là virus dengue (mười cây như trên nextstrain.org, nhận mẫu nộp); có thêm sởi (cây gen N450), RSV-A (cây gen G) và SARS-CoV-2 (một cây tập trung vào Việt Nam, để trình diễn), chỉ với dữ liệu công khai từ GenBank và Pathoplexus.
+Đây là sản phẩm của học phần Dự án công nghệ, ngành công nghệ thông tin. Mầm bệnh chính là virus dengue (mười cây như trên nextstrain.org, nhận mẫu nộp); có thêm sởi (cây gen N450), RSV-A (cây gen G) và SARS-CoV-2 (một cây tập trung vào Việt Nam, để trình diễn), chỉ với dữ liệu công khai từ GenBank và Pathoplexus.
 
 ![Cây DENV1 và bản đồ theo tỉnh](docs/anh/cay-va-ban-do.png)
 
