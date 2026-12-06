@@ -4,7 +4,7 @@
 
 Đây là sản phẩm của học phần Dự án công nghệ, ngành công nghệ thông tin. Mầm bệnh chính là virus dengue (mười cây như trên nextstrain.org, nhận mẫu nộp); có thêm sởi (cây gen N450), RSV-A (cây gen G) và SARS-CoV-2 (một cây tập trung vào Việt Nam, để trình diễn), chỉ với dữ liệu công khai từ GenBank và Pathoplexus.
 
-![Cây DENV1 và bản đồ theo tỉnh](docs/anh/cay-va-ban-do.png)
+![Cây DENV1, tô theo genotype, cạnh bản đồ biểu đồ tròn theo miền](docs/anh/cay-va-ban-do.png)
 
 ## Ứng dụng làm được gì
 
@@ -14,9 +14,9 @@
 - **Hướng dẫn:** trang `/guide` song ngữ (cách đọc cây, cách nộp mẫu, quyền riêng tư của mẫu) kèm file TSV mẫu tải về; mỗi khung mầm bệnh ở trang danh sách có một câu mô tả và link tới cây toàn cầu tương ứng trên nextstrain.org.
 - **Vận hành:** dữ liệu GenBank tự nạp theo lịch; cây được dựng lại theo lịch và chỉ khi đầu vào đã đổi; sao lưu mỗi ngày; admin theo dõi các việc nền (kể cả từng rule của workflow), chạy lại việc hỏng, và gán các cách viết địa danh chưa khớp ngay trên giao diện.
 
-| Mẫu vừa nộp, gắn tạm lên cây | Trang việc nền của admin |
+| Mẫu vừa nộp, gắn tạm lên cây (chưa công bố) | Báo cáo theo tỉnh và tuần (sởi, 26 tuần) |
 |---|---|
-| ![Mẫu tạm trên cây](docs/anh/mau-tam-tren-cay.png) | ![Việc nền](docs/anh/cong-viec-nen.png) |
+| ![Mẫu tạm trên cây](docs/anh/mau-tam-tren-cay.png) | ![Báo cáo theo tỉnh và tuần](docs/anh/bao-cao.png) |
 
 ## Vì sao không dùng thẳng Nextstrain
 
@@ -58,7 +58,7 @@ trình duyệt ── nginx (web, cổng 8080) ─┬─ frontend đã build (Re
 - **Worker** chạy trong image dẫn xuất từ `nextstrain/base`. Một job dựng cây chọn mẫu từ database, chép workflow của Nextstrain từ [`vendor/`](vendor/) vào thư mục của job, kiểm từng file với danh sách SHA-256, ghi đầu vào và một config overlay, rồi chạy một lệnh `snakemake`. Thời gian và bộ nhớ của từng rule được ghi vào database để giao diện thấy tiến độ.
 - **Viewer** đọc định dạng cột (một file cho cây, mỗi thuộc tính một file, đột biến, tần suất và entropy tải khi cần) thay cho Auspice JSON; bản publish vẫn kèm file Auspice v2 nguyên bản của workflow.
 
-Lý do của từng quyết định lớn nằm trong mười lăm ADR ở [`docs/decisions/`](docs/decisions/); ADR-011 là quyết định chạy phần khoa học bằng workflow của Nextstrain. Đặc tả tổng ở [`SPEC.md`](SPEC.md), đặc tả từng module ở [`specs/`](specs/), kết quả nghiệm thu ở từng đặc tả và ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
+Lý do của từng quyết định lớn nằm trong mười sáu ADR ở [`docs/decisions/`](docs/decisions/); ADR-011 là quyết định chạy phần khoa học bằng workflow của Nextstrain. Đặc tả tổng ở [`SPEC.md`](SPEC.md), đặc tả từng module ở [`specs/`](specs/), kết quả nghiệm thu ở từng đặc tả và ở [`docs/KET-QUA.md`](docs/KET-QUA.md).
 
 ## Chạy trên máy
 
@@ -99,7 +99,7 @@ MSYS_NO_PATHCONV=1 docker compose -f deploy/docker-compose.yml exec api \
 
 `MSYS_NO_PATHCONV=1` chỉ cần trong Git Bash trên Windows.
 
-Sởi và SARS-CoV-2 nạp cùng cách (`--params '{"pathogen": "measles"}'`, `'{"pathogen": "sars-cov-2"}'`). Sởi tải khoảng 20 giây mỗi ngày. SARS-CoV-2 tải tập mở đầy đủ của Nextstrain mỗi tuần (khoảng 2,3 GB, 15 phút) và chỉ giữ mẫu Việt Nam cùng một kho 25.000 mẫu bối cảnh lấy đều theo nước và tháng; job dựng cây SARS-CoV-2 còn tải bộ dữ liệu Nextclade mỗi lần dựng, nên cần mạng.
+Sởi, RSV-A và SARS-CoV-2 nạp cùng cách (`--params '{"pathogen": "measles"}'`, `'{"pathogen": "rsv"}'`, `'{"pathogen": "sars-cov-2"}'`). Sởi tải khoảng 20 giây mỗi ngày, RSV-A khoảng 45 giây. SARS-CoV-2 tải tập mở đầy đủ của Nextstrain mỗi tuần (khoảng 2,3 GB, 15 phút) và chỉ giữ mẫu Việt Nam cùng một kho 25.000 mẫu bối cảnh lấy đều theo nước và tháng; job dựng cây SARS-CoV-2 và RSV-A còn tải bộ dữ liệu Nextclade mỗi lần dựng (đúng phiên bản ghim trong `pathogen.toml`), nên cần mạng.
 
 **4. Dựng cây.** Cây được dựng bằng workflow của Nextstrain, chép nguyên vào `vendor/` (`nextstrain-dengue/`, `nextstrain-measles/`, `nextstrain-rsv/`, `nextstrain-ncov/`; xem `VENDORED.md` ở từng thư mục); webapp chọn mẫu rồi chạy workflow với một config overlay. Trong vòng một phút sau khi nạp dữ liệu, lịch của worker tự xếp một việc dựng cây cho mỗi bộ dữ liệu, và worker chạy lần lượt từng việc. Muốn dựng lại ngay một bộ, xếp tay (lệnh in ra mã của việc):
 
@@ -108,7 +108,7 @@ docker compose -f deploy/docker-compose.yml exec api python -m app.cli enqueue b
 docker compose -f deploy/docker-compose.yml exec api python -m app.cli job 2   # xem việc mang mã 2 và các bước của nó
 ```
 
-Trên máy 8 nhân, một cây genome dengue 2.000 mẫu mất 12–13 phút, một cây gen E 6–7 phút; cả mười bộ dữ liệu dengue mất khoảng một tiếng rưỡi. Cây sởi mất khoảng 6 phút, cây SARS-CoV-2 (3.000 mẫu) khoảng 21 phút.
+Trên máy 8 nhân, một cây genome dengue 2.000 mẫu mất 12–13 phút, một cây gen E 6–7 phút; cả mười bộ dữ liệu dengue mất khoảng một tiếng rưỡi. Cây sởi mất khoảng 6 phút, cây RSV-A khoảng 2 phút, cây SARS-CoV-2 (3.000 mẫu) khoảng 21 phút.
 
 **5. Tạo tài khoản quản trị đầu tiên** (mật khẩu được hỏi khi chạy):
 
@@ -132,7 +132,7 @@ Webapp khi đó ở <https://127.0.0.1:8443> (trình duyệt cảnh báo vì ch�
 
 ## Sao lưu và khôi phục
 
-Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: cặp của hôm nay (giờ UTC) chưa đủ thì sao lưu, nên khởi động lại không tạo thêm bản. Một lần sao lưu là một cặp (Phase 64): bản dump trước, bản nén sau, rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén; một nửa hỏng thì cả cặp không mang tên thật và được làm lại. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu dengue hiện có, một ngày là khoảng 52 MB (database) và dưới 1 MB (bản dựng), nên 14 ngày chiếm chừng 750 MB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
+Service `backup` (image `postgres:16`) sao lưu mỗi ngày một bản vào `backups/` ở gốc repo (không vào git): database ở `backups/db/vstrain-YYYYMMDD.dump` (`pg_dump -Fc`) và thư mục bản dựng ở `backups/builds/builds-YYYYMMDD.tar.gz`. Nó kiểm mỗi giờ: cặp của hôm nay (giờ UTC) chưa đủ thì sao lưu, nên khởi động lại không tạo thêm bản. Một lần sao lưu là một cặp: bản dump trước, bản nén sau, rồi kiểm mọi bản publish hiện hành mà database ghi đều có trong bản nén; một nửa hỏng thì cả cặp không mang tên thật và được làm lại. Bản được giữ `VS_BACKUP_KEEP_DAYS` ngày (mặc định 14); bản mới nhất không bao giờ bị xoá, kể cả khi đã quá hạn. Với dữ liệu hiện có của bốn mầm bệnh, một ngày là khoảng 260 MB (database) và 85 MB (bản dựng), nên 14 ngày chiếm chừng 5 GB. `docker compose -f deploy/docker-compose.yml ps` báo service `backup` là `unhealthy` khi bản dump mới nhất cũ hơn hôm qua; log ở `docker compose -f deploy/docker-compose.yml logs backup`.
 
 ```bash
 B="docker compose -f deploy/docker-compose.yml run --rm backup sh /opt/vstrain"
@@ -209,13 +209,17 @@ Frontend dùng `package-lock.json` của npm. Soát lỗ hổng: `docs/VAN-HANH.
 ## Cấu trúc thư mục
 
 ```
-backend/app/        mã backend, mỗi module một gói: geo, samples, jobs, build, accounts, submissions, operations
+backend/app/        mã backend, mỗi module một gói: geo, samples, jobs, scheduling, build, pathogens, accounts,
+                    submissions, operations, signals, reports
 backend/migrations/ migration Alembic
 backend/tests/      pytest
-frontend/src/       React: tree (cây, mẫu tạm), map (bản đồ), submit (form nộp), admin, components
+frontend/src/       React: tree (cây, mẫu tạm), map (bản đồ), submit (form nộp), report (báo cáo), admin, account,
+                    state, data, components
 frontend/e2e/       test đầu-cuối
 frontend/map-data/  hai file đường biên tỉnh và nguồn của chúng
-deploy/             docker-compose.yml, hai Dockerfile, nginx.conf, script sao lưu (backup/)
+deploy/             các file Docker Compose (phát triển, HTTPS, test đầu-cuối, triển khai), hai Dockerfile, cấu hình
+                    nginx, script sao lưu (backup/) và script kiểm bản triển khai
+vendor/             workflow của Nextstrain và bộ dữ liệu genotype Nextclade của dengue, chép nguyên và ghim phiên bản
 docs/               ADR, kết quả đo, ảnh
 specs/, SPEC.md     đặc tả
 data/               dữ liệu nạp vào và file build sinh ra; không nằm trong git
@@ -225,7 +229,7 @@ backups/            bản sao lưu; không nằm trong git
 ## Giới hạn
 
 - Chạy trên một máy bằng Docker Compose; chưa triển khai lên server, chưa đo dưới tải. HTTPS mới được thử với chứng chỉ tự ký.
-- Mọi số đo dùng DENV1 và một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản (K9) mới làm cho DENV1 genome; cây sởi, SARS-CoV-2 và RSV-A mới qua `augur validate` và các phép đo của R1–R4, dù chúng dùng adapter khác cây dengue ([`docs/KET-QUA.md`](docs/KET-QUA.md), mục "Chưa đo").
+- Phần lớn số đo dùng DENV1, và mọi số đo chạy trên một máy (8 nhân, 13 GB cho Docker). Phép so với workflow chạy nguyên bản (K9) mới làm cho DENV1 genome; cây sởi, SARS-CoV-2 và RSV-A mới qua `augur validate` và các phép đo của R1–R4, dù chúng dùng adapter khác cây dengue ([`docs/KET-QUA.md`](docs/KET-QUA.md), mục "Chưa đo").
 - Mẫu nộp mặc định chưa công bố: chỉ thành viên của phòng xét nghiệm đã nộp nó và admin thấy nó, kể cả trên cây, cho tới khi được công bố. Đã công bố thì không rút lại được (admin vẫn ẩn được mẫu). Quyền theo phòng là bản tối thiểu: một tài khoản thuộc đúng một phòng, không có vai trò riêng trong phòng, chỉ xoá được phòng trống ([`specs/SPEC-quyen-lab.md`](specs/SPEC-quyen-lab.md)). Chỉ dengue nhận mẫu nộp.
 - Dữ liệu công khai của Việt Nam mỏng: gần một nửa bản ghi dengue không có địa danh dưới cấp nước, và trên cây SARS-CoV-2 rất ít mẫu Việt Nam có tỉnh. Cây RSV-A là bối cảnh lịch sử, không phải giám sát hiện tại: mẫu Việt Nam công khai gần như dừng ở 2015 (50 mẫu vào cây, 1 trong số đó ghi tỉnh), vì phần lớn chuỗi RSV của Việt Nam ngắn hơn ngưỡng 600 nt mà workflow upstream đặt cho cây gen G ([`specs/SPEC-nhieu-mam-benh.md`](specs/SPEC-nhieu-mam-benh.md), Phase 78).
 - Không có cây cúm gia cầm H5N1: nguồn công khai của Nextstrain (`avian-flu`, NCBI) chỉ có mẫu Bắc Mỹ, không có mẫu Việt Nam nào; cây toàn cầu của họ dùng dữ liệu GISAID ([`specs/SPEC-nhieu-mam-benh.md`](specs/SPEC-nhieu-mam-benh.md), Phase 74).
@@ -247,8 +251,9 @@ backups/            bản sao lưu; không nằm trong git
 
 ## Dữ liệu và công cụ của bên khác
 
-- Chuỗi và metadata dengue: GenBank (NCBI), lấy qua workflow `ingest` của Nextstrain.
+- Chuỗi và metadata dengue và SARS-CoV-2: GenBank (NCBI); sởi và RSV-A: bản ghi dùng tự do của Pathoplexus (`ppx_open`). Tất cả lấy qua kết quả workflow `ingest` của Nextstrain trên `data.nextstrain.org`.
 - Reference, chú giải gen và định nghĩa genotype dengue: chép từ [nextstrain/dengue](https://github.com/nextstrain/dengue); nguồn của từng file ở [`backend/app/pathogens/dengue/NGUON.md`](backend/app/pathogens/dengue/NGUON.md). Repo đó không có file giấy phép; chuỗi reference là bản ghi RefSeq công khai.
-- Workflow dựng cây dengue của Nextstrain (`phylogenetic/`, `shared/`): chép nguyên vẹn vào [`vendor/nextstrain-dengue/`](vendor/nextstrain-dengue/VENDORED.md) ở một commit đã ghim; test so từng file với `SHA256SUMS`. Cấu hình mầm bệnh của webapp ở `backend/app/pathogens/dengue/pathogen.toml`.
+- Workflow dựng cây dengue của Nextstrain (`phylogenetic/`, `shared/`): chép nguyên vẹn vào [`vendor/nextstrain-dengue/`](vendor/nextstrain-dengue/VENDORED.md) ở một commit đã ghim; test so từng file với `SHA256SUMS`. Workflow của sởi, RSV và SARS-CoV-2 (`nextstrain/measles`, `nextstrain/rsv`, `nextstrain/ncov`) chép cùng cách vào `vendor/nextstrain-measles/`, `vendor/nextstrain-rsv/`, `vendor/nextstrain-ncov/`. Cấu hình mầm bệnh của webapp ở `backend/app/pathogens/*/pathogen.toml`.
+- Bộ dữ liệu genotype Nextclade của dengue (`community/v-gen-lab/dengue/denv1` tới `denv4`, ghim tag): chép vào [`vendor/nextclade-dengue/`](vendor/nextclade-dengue/VENDORED.md), dùng để gán genotype cho mẫu nộp giống như ingest của Nextstrain.
 - Augur, Nextclade, IQ-TREE, TreeTime: chạy nguyên bản trong image `nextstrain/base`.
 - Đường biên tỉnh: OCHA COD-AB trên Humanitarian Data Exchange (34 đơn vị, CC BY-IGO) và geoBoundaries (63 tỉnh). Chi tiết, giấy phép và các thay đổi đã làm ở [`frontend/map-data/NGUON.md`](frontend/map-data/NGUON.md).
