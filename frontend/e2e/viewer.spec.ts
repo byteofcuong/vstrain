@@ -75,7 +75,7 @@ test("the dataset list links to the tree of a built dataset", async ({ page, req
     if (!groups.includes(one.pathogenName.vi)) groups.push(one.pathogenName.vi);
   }
   expect(groups[0]).toBe("Sốt xuất huyết Dengue");
-  await expect(page.locator(".catalogue__group > h2")).toHaveText(groups);
+  await expect(page.locator(".catalogue__group h2")).toHaveText(groups);
   const dengue = page.getByRole("region", { name: "Sốt xuất huyết Dengue" });
   await dengue.getByRole("link", { name: data.manifest.dataset.title, exact: true }).click();
 
@@ -83,32 +83,42 @@ test("the dataset list links to the tree of a built dataset", async ({ page, req
   await expect(page.getByRole("img", { name: /Cây phát sinh loài/ })).toBeVisible();
 });
 
-test("the dataset list lays the dengue trees out as serotypes by genes, one line for a pathogen with one tree (D8)", async ({
-  page,
-  request,
-}) => {
+test("the dataset list groups the trees by pathogen and names each by its address (D8)", async ({ page, request }) => {
   const { items } = (await (await request.get("/api/datasets?limit=500")).json()) as {
-    items: { slug: string; title: string; pathogen: string; serotype: string; gene: string; currentBuild: unknown }[];
+    items: {
+      slug: string;
+      title: string;
+      pathogen: string;
+      path: string;
+      currentBuild: { sampleCount: number | null } | null;
+    }[];
   };
   await page.goto("/");
+  // Đầu trang đếm mầm bệnh và cây (L1).
+  const vi = new Intl.NumberFormat("vi-VN");
+  const pathogens = new Set(items.map((one) => one.pathogen)).size;
+  await expect(page.locator(".catalogue__stats")).toHaveText(`${pathogens} mầm bệnh · ${vi.format(items.length)} cây`);
+  // Một nhóm cho mỗi mầm bệnh, mỗi cây một dòng mang đường dẫn của nó đã bỏ đoạn mầm bệnh, như trang
+  // `/pathogens` của nextstrain.org.
   const dengue = page.getByRole("region", { name: "Sốt xuất huyết Dengue" });
-  const table = dengue.getByRole("table");
-  await expect(table.locator("thead th")).toHaveText(["Cả bộ gen", "Gen E"]);
-  await expect(table.locator("tbody th")).toHaveText(["Gộp các serotype", "DENV1", "DENV2", "DENV3", "DENV4"]);
-  const built = items.filter((one) => one.pathogen === "dengue" && one.currentBuild).length;
-  await expect(table.locator("tbody td a")).toHaveCount(built);
+  const built = items.filter((one) => one.pathogen === "dengue" && one.currentBuild);
+  await expect(dengue.locator("a.catalogue__item")).toHaveCount(built.length);
+  await expect(dengue.locator(".catalogue__path").first()).toHaveText("all / genome");
 
-  // Sởi chỉ có một cây: một dòng, không có bảng. Link cây toàn cầu của thẻ (Phase 78) không nằm trong danh sách.
+  // Sởi chỉ có một cây. Link cây toàn cầu của nhóm (Phase 78) không nằm trong danh sách.
   const measles = page.getByRole("region", { name: "Sởi" });
-  await expect(measles.getByRole("table")).toHaveCount(0);
-  const measlesTree = measles.locator(".catalogue__list").getByRole("link");
+  const measlesTree = measles.locator("a.catalogue__item");
   await expect(measlesTree).toHaveCount(1);
   // Đường dẫn khai trong cấu hình (Phase 60, L8), không ghép từ serotype và gen.
   await expect(measlesTree).toHaveAttribute("href", "/measles/n450");
+  await expect(measles.locator(".catalogue__path")).toHaveText("n450");
+  // Cuối dòng là số mẫu của bản dựng hiện hành (L2).
+  const measlesItem = items.find((one) => one.path === "/measles/n450");
+  await expect(measlesTree.locator(".catalogue__n")).toHaveText(vi.format(measlesItem!.currentBuild!.sampleCount ?? 0));
 
   const denv1E = items.find((one) => one.slug === "dengue-denv1-e");
   test.skip(!denv1E?.currentBuild, "DENV1 gen E has no tree");
-  await table.getByRole("link", { name: denv1E!.title, exact: true }).click();
+  await dengue.getByRole("link", { name: denv1E!.title, exact: true }).click();
   await expect(page).toHaveURL(/\/dengue\/denv1\/e$/);
   await expect(page.getByRole("img", { name: /Cây phát sinh loài/ })).toBeVisible();
 });
@@ -116,12 +126,17 @@ test("the dataset list lays the dengue trees out as serotypes by genes, one line
 test("the dataset list fits a phone screen without scrolling sideways (D8)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.locator(".catalogue__grid").waitFor();
+  await page.locator(".catalogue__item").first().waitFor();
   const across = await page.evaluate(() => {
     const root = document.scrollingElement!;
     return root.scrollWidth - root.clientWidth;
   });
   expect(across).toBe(0);
+  // Các dòng xếp một cột: chia cột ở 390 px thì đường dẫn đè lên số mẫu mà trang vẫn không cuộn ngang (L5).
+  const lefts = await page
+    .locator(".catalogue__item")
+    .evaluateAll((items) => new Set(items.map((item) => Math.round(item.getBoundingClientRect().left))).size);
+  expect(lefts).toBe(1);
 });
 
 test("the tree shows every tip of the published build (criterion V2)", async ({ page, request }) => {

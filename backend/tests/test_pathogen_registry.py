@@ -544,7 +544,7 @@ BROKEN = [
     ('known_columns = [\n    "accession_version",', 'known_columns = [\n    "qc overall",', "known_columns"),
     ('known_columns = [\n    "accession_version",', 'known_columns = [\n    ".hidden",', "known_columns"),
     # Mô tả của thẻ phải là một câu thật: phần còn lại của dòng thành chú thích TOML.
-    ('description_vi = "Virus dengue', 'description_vi = "Ngắn" #', "description_vi"),
+    ('description_vi = "', 'description_vi = "Ngắn" #', "description_vi"),
     ("[source]\n", '[source]\nprefilter = { home_country = "Vietnam", min_length = 100 }\n', "context_pool"),
     ("[source]\n", '[source]\nprefilter = { home_country = "VN", context_pool = 0, min_length = 1 }\n', "context_pool"),
     # Nước nhà nằm trong câu truy vấn của workflow (`country == '…'`): dấu nháy đơn làm hỏng câu đó.

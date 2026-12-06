@@ -91,6 +91,9 @@ const MESSAGES = {
   catalogueGene: { vi: "Gen {gene}", en: "{gene} gene" },
   catalogueGeneLegend: { vi: "Gen", en: "Gene" },
   catalogueTrees: { vi: "{count} cây", en: "{count} trees" },
+  catalogueTreesUnit: { vi: "cây", en: "trees" },
+  cataloguePathogens: { vi: "mầm bệnh", en: "pathogens" },
+  catalogueUpdated: { vi: "cập nhật {date}", en: "updated {date}" },
   catalogueGlobalTree: {
     vi: "Cây toàn cầu trên nextstrain.org",
     en: "The global tree on nextstrain.org",

@@ -5,8 +5,8 @@ id = "measles"
 name_vi = "Sởi"
 name_en = "Measles virus"
 # Mô tả cho thẻ của trang danh sách (Phase 78, specs/SPEC-nhieu-mam-benh.md): một đoạn, không xuống dòng.
-description_vi = "Virus sởi, cây đoạn gen N450 — 450 nt mà WHO dùng để định genotype. Dữ liệu từ bản ghi công khai của Pathoplexus. Cây này không có nơi chốn suy luận cho tổ tiên (workflow upstream tắt `traits`), và ngày trên cây yếu vì đồng hồ chỉ ước lượng được trên 450 nt."
-description_en = "Measles virus, N450 tree — the 450 nt window the WHO uses to assign genotypes. The data comes from public Pathoplexus records. This tree has no inferred ancestral place (the upstream workflow turns `traits` off), and its dates are weak because the clock is estimated on 450 nt alone."
+description_vi = "Cây đoạn gen N450 — 450 nt mà WHO dùng để định genotype. Dữ liệu từ bản ghi công khai của Pathoplexus."
+description_en = "The N450 tree - the 450 nt window the WHO uses to assign genotypes. Built from public Pathoplexus records."
 global_tree_url = "https://nextstrain.org/measles"
 
 [source]

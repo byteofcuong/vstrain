@@ -1,9 +1,9 @@
 import { byPathogen, type DatasetInfo } from "./api";
 
 /**
- * Trang danh sách gom theo mầm bệnh (`specs/SPEC-duong-dan.md`, D8): mầm bệnh có hơn một serotype hay hơn một gen là
- * một bảng serotype × gen, như thẻ dengue của nextstrain.org (`dengue | denv1 | E / genome`); mầm bệnh chỉ có một cây
- * là một dòng.
+ * Gom dataset theo mầm bệnh (`specs/SPEC-duong-dan.md`, D8 và mục Phase 82). Trang danh sách dùng `datasets` của
+ * từng nhóm và xếp chúng thành cột; `grid` (serotype × gen) là của ô chọn cây trên trang cây (`DatasetFrame`), nơi
+ * người xem đổi serotype và gen bằng hai ô riêng.
  */
 export interface CatalogueBlock {
   pathogen: string;
@@ -42,6 +42,21 @@ export function catalogue(datasets: DatasetInfo[]): CatalogueBlock[] {
       grid,
     };
   });
+}
+
+/**
+ * Đường dẫn của một cây, bỏ đoạn mầm bệnh vì đoạn đó đã là tên của nhóm: `/dengue/denv1/genome` →
+ * `["denv1", "genome"]`. Đường dẫn chỉ có một đoạn thì giữ nguyên, để dòng không bao giờ rỗng.
+ */
+export function treeAddress(dataset: DatasetInfo): string[] {
+  const parts = dataset.path.split("/").filter(Boolean);
+  return parts[0] === dataset.pathogen && parts.length > 1 ? parts.slice(1) : parts;
+}
+
+/** Ngày publish mới nhất trong một nhóm; `null` khi chưa cây nào của nhóm được dựng. */
+export function newestPublished(group: DatasetInfo[]): string | null {
+  const days = group.map((one) => one.currentBuild?.publishedAt).filter((when): when is string => Boolean(when));
+  return days.length > 0 ? days.reduce((a, b) => (a > b ? a : b)) : null;
 }
 
 type Labels = (key: "catalogueAllSerotypes" | "catalogueGenome" | "catalogueGene", values?: { gene: string }) => string;

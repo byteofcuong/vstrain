@@ -74,3 +74,49 @@ Test cũ phải sửa: mọi đường dẫn `#/…` trong e2e đổi sang đư�
 - Link cũ `#/d/<slug>` chỉ đổi được sau khi biết dataset, nên DatasetView đổi địa chỉ (giữ phần sau `?`); các trang khác đổi ngay ở `App.tsx`.
 - Ghi trạng thái xem lên đường dẫn vẫn dùng `replaceState` và không phát `vstrain:navigate`: phát sự kiện thì `App` dựng lại trang cây ở mỗi lần đổi bộ lọc.
 - Ô chọn của `DatasetPicker` ẩn nhãn bằng `.dataset-picker > label`; viết không có `>` thì nhãn của nút "Cả bộ gen / Gen E" cũng bị ẩn.
+
+## Phase 82: trang danh sách dựng lại
+
+Trang ngoài cùng là màn hình đầu tiên người ngoài nhìn thấy, mà nó vẫn là bảng kẻ ngang của Phase 44: mọi ô là chữ
+xanh gạch chân, ô "N mẫu · ngày" vỡ hai dòng ở cột hẹp (dòng dưới bắt đầu bằng dấu `·`), tên mầm bệnh in hoa 14 px
+màu nhạt nhỏ ngang đoạn mô tả bên dưới nó, và bốn đoạn mô tả dài 250–300 ký tự chiếm phần lớn trang.
+
+Dựng lại theo cách `/pathogens` của nextstrain.org trình bày, đọc trong `repos/core/nextstrain.org/static-site/`
+(`components/list-resources/resource-group.{tsx,module.css}`, `individual-resource.module.css`,
+`app/styles/globals.css`): mỗi nhóm là một khung có viền 2 px bo 5 px, mở đầu bằng một dải tiêu đề nền xám nhạt
+mang ký hiệu, tên nhóm, ngày và ô đếm; thân khung là danh sách tài nguyên xếp thành nhiều cột bằng `columns`, mỗi
+dòng là đường dẫn viết bằng font đều. Tiêu đề trang nhẹ (`font-weight` 300) và căn giữa như `h1` của họ. Màu vẫn là
+màu của VStrain, không lấy màu `#5097ba` của Nextstrain.
+
+| ID | Tiêu chí nghiệm thu |
+|---|---|
+| L1 | Mỗi mầm bệnh một khung: dải tiêu đề có ký hiệu, tên, ngày của bản dựng mới nhất trong nhóm và số cây |
+| L2 | Thân khung là các dòng xếp cột; mỗi dòng là đường dẫn của cây đã bỏ đoạn mầm bệnh (`denv1 / genome`) và số mẫu; tên đầy đủ của cây là tên của link |
+| L3 | Cây chưa có bản dựng ghi rõ và không phải link |
+| L4 | Mô tả mầm bệnh còn một câu; cái giá của từng cây vẫn nói ở byline trang cây (`date_caveat`) và trang Hướng dẫn |
+| L5 | Ở 390 px trang không cuộn ngang |
+| L6 | 13 `inputs_hash` y hệt: mô tả nằm trong `_TREE_IRRELEVANT` |
+
+### Kết quả (Phase 82)
+
+| ID | Kết quả |
+|---|---|
+| L1 | Bốn khung (dengue, sởi, RSV, SARS-CoV-2); dải tiêu đề có ký hiệu cây vẽ thẳng bằng SVG, tên, "cập nhật <ngày>" lấy từ `newestPublished` (ngày publish mới nhất trong nhóm) và ô đếm số cây. Đầu trang một dòng "4 mầm bệnh · 13 cây". `catalogue.test.ts` (ngày mới nhất, nhóm chưa dựng thì không có ngày), e2e D8 (dòng tổng) |
+| L2 | `treeAddress` bỏ đoạn mầm bệnh khỏi đường dẫn khai trong cấu hình: dengue 10 dòng `all / genome` … `denv4 / e` xếp 5 cột ở 1280 px, sởi `n450`, RSV `a / g`, SARS-CoV-2 `vietnam`; cuối dòng là số mẫu của bản dựng hiện hành. Tên đầy đủ của cây là `aria-label` và `title` của link. `catalogue.test.ts` (ba ca của `treeAddress`), e2e D8 (đường dẫn, `href`, số mẫu, bấm theo tên đầy đủ) |
+| L3 | Cây chưa có bản dựng là `span` với chữ "Chưa có bản dựng", không phải link; e2e D8 đếm số link bằng số cây đã dựng |
+| L4 | Mô tả còn 102–122 ký tự mỗi thứ tiếng (trước 250–300); câu RSV vẫn nói dữ liệu Việt Nam gần như dừng ở 2015 |
+| L5 | Ở 390 px các dòng xếp một cột và trang không cuộn ngang; e2e đo cả hai (lượt mutation đầu cho thấy test chỉ đo cuộn ngang thì không bắt được dòng chia ba cột đè chữ lên nhau, nên thêm phép đo một cột) |
+| L6 | 13 `inputs_hash` y hệt: tính bằng mã `main` và bằng mã của phase trên cùng database phát triển (`hash_dau_vao.py`) |
+
+Kiểm thử: vitest 933 (76 file; thêm 5); tsc, ESLint, Prettier sạch; pytest api 1.874/26 skipped, worker 1.900; ruff
+sạch; `npm run e2e` 189/1, `npm run e2e:web` 198/1; mutation 13/13 (L12 sống ở lượt đầu, xem L5). Backend chỉ đổi bốn đoạn mô tả trong
+`pathogen.toml` và một mốc tìm của `test_pathogen_registry.py`; không migration.
+
+### Điều cần biết (Phase 82)
+
+- Trang danh sách không còn bảng: test hay script đợi `getByRole("table")` ở `/` phải đợi `.catalogue__item`.
+- `CatalogueBlock.grid` (serotype × gen) không còn ở trang danh sách nhưng vẫn là của ô chọn cây `DatasetFrame`, nên
+  `serotypeLabel`, `geneLabel` không phải mã chết.
+- Mô tả mầm bệnh đọc thẳng từ registry chứ không từ database: sửa `pathogen.toml` rồi `restart api` là trang đổi,
+  không phải seed lại.
+- Màu nhóm theo `data-pathogen` (`--mark`); mầm bệnh mới không khai thì dùng màu nhấn của trang.

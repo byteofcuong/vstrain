@@ -15,6 +15,7 @@
   --warn: #8a3b12;
 
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "SFMono-Regular", "Menlo", monospace;
   --step--1: 0.8125rem;
   --step-0: 0.875rem;
   --step-1: 1rem;
@@ -296,11 +297,16 @@ div.notice {
   font-size: var(--step-1);
 }
 
-/* Danh sách dataset */
+/*
+ * Trang danh sách, dựng theo cách `/pathogens` của nextstrain.org trình bày (đọc trong
+ * `repos/core/nextstrain.org/static-site/components/list-resources/`): mỗi mầm bệnh là một khung có viền, mở đầu
+ * bằng một dải tiêu đề có ký hiệu, tên, ngày và số cây; thân khung là danh sách đường dẫn xếp thành nhiều cột.
+ * Màu thì giữ của VStrain, không lấy màu xanh của họ.
+ */
 
 .catalogue {
   width: 100%;
-  max-width: 54rem;
+  max-width: 71rem;
   margin: 0 auto;
   padding: 2.5rem 1rem 4rem;
 }
@@ -309,91 +315,162 @@ div.notice {
   margin-bottom: 1.5rem;
 }
 
+/* Tiêu đề nhẹ và căn giữa, như `h1` của họ (38px, weight 300). */
 .catalogue h1 {
-  font-size: var(--step-3);
-  font-weight: 650;
-  line-height: 1.15;
+  font-size: 2.25rem;
+  font-weight: 300;
+  line-height: 1.2;
+  text-align: center;
 }
 
-.catalogue header p {
-  max-width: 38rem;
-  margin-top: 0.5rem;
-  color: var(--ink-soft);
-  font-size: var(--step-1);
-}
-
-.catalogue__group + .catalogue__group {
-  margin-top: 2rem;
-}
-
-.catalogue__group > h2 {
-  margin-bottom: 0.5rem;
-  color: var(--ink-soft);
-  font-size: var(--step-0);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.catalogue__list {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.catalogue__list th,
-.catalogue__list td {
-  padding: 0.65rem 0.75rem;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-}
-
-.catalogue__list thead th {
-  padding-block: 0.4rem;
-  border-bottom-color: var(--ink-faint);
+.catalogue__stats {
+  margin-top: 0.45rem;
   color: var(--ink-faint);
-  font-size: var(--step--1);
+  font-size: var(--step-1);
+  text-align: center;
+}
+
+.catalogue__stats b {
+  color: var(--ink-soft);
   font-weight: 600;
 }
 
-.catalogue__list thead th + th,
-.catalogue__list td {
-  width: 9rem;
-  color: var(--ink-soft);
-  white-space: nowrap;
+.catalogue__group {
+  --mark: var(--accent);
+
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.45rem;
+  border: 2px solid var(--line);
+  border-radius: 5px;
+  background: #fbfbfb;
 }
 
-.catalogue__list tbody tr {
-  position: relative;
+.catalogue__group[data-pathogen="measles"] {
+  --mark: #8a5b12;
 }
 
-.catalogue__list tbody tr:hover {
+.catalogue__group[data-pathogen="rsv"] {
+  --mark: #5c3b78;
+}
+
+.catalogue__group[data-pathogen="sars-cov-2"] {
+  --mark: #1f4e8c;
+}
+
+/* Dải tiêu đề của một nhóm. */
+.catalogue__head {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.4rem 0.7rem;
   background: var(--panel);
 }
 
-.catalogue__list tbody th {
-  font-weight: 500;
+.catalogue__mark {
+  width: 1.4rem;
+  height: 1.55rem;
+  flex: none;
+  color: var(--mark);
+  fill: currentcolor;
 }
 
-.catalogue__list tbody th a {
+.catalogue__group h2 {
+  margin-right: 0.2rem;
   color: var(--ink);
+  font-size: var(--step-2);
+  font-weight: 550;
+  line-height: 1.2;
+}
+
+.catalogue__when {
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+
+/* Ô đếm nằm cuối dải, như ô đếm tài nguyên của họ. */
+.catalogue__count {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+}
+
+.catalogue__count svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.catalogue__about {
+  margin: 0.55rem 0.85rem 0.6rem;
+  max-width: 78ch;
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+}
+
+/* Thân khung: các cây xếp thành cột như `column-width` của họ, không phải bảng. */
+.catalogue__list {
+  padding: 0 0.85rem;
+  columns: 12.5rem;
+  column-gap: 1.25rem;
+}
+
+.catalogue__list li {
+  break-inside: avoid;
+}
+
+.catalogue__item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.18rem 0.25rem;
+  border-radius: 3px;
   text-decoration: none;
 }
 
-/* Cả dòng bấm được: link của ô đầu phủ lên cả dòng. */
-.catalogue__list tbody th a::after {
-  position: absolute;
-  inset: 0;
-  content: "";
+a.catalogue__item:hover {
+  background: var(--accent-soft);
 }
 
-.catalogue__list tbody tr:hover th a {
+/* Đường dẫn của cây viết bằng font đều, như danh sách tài nguyên của họ. */
+.catalogue__path {
   color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--step-0);
+}
+
+.catalogue__path b {
+  font-weight: 600;
+}
+
+.catalogue__item--empty .catalogue__path {
+  color: var(--ink-faint);
+}
+
+a.catalogue__item:hover .catalogue__path {
   text-decoration: underline;
 }
 
-.catalogue__list .is-empty th,
-.catalogue__list .is-empty td {
+.catalogue__n {
+  margin-left: auto;
   color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+
+.catalogue__links {
+  margin: 0.5rem 0.85rem 0.15rem;
+  font-size: var(--step--1);
+}
+
+.catalogue__links a {
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+
+.catalogue__links a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 /* Trang đăng nhập */
@@ -2933,26 +3010,6 @@ a.signals__item:hover {
   font-size: var(--step--1);
 }
 
-/* Trang danh sách gom theo mầm bệnh (Phase 44, `specs/SPEC-duong-dan.md`): bảng serotype × gen, hay một dòng. */
-.catalogue__group > h2 {
-  display: inline-block;
-  margin-right: 0.6rem;
-}
-
-.catalogue__count {
-  display: inline-block;
-  color: var(--ink-faint);
-  font-size: var(--step--1);
-}
-
-/* Mô tả mầm bệnh trên thẻ (Phase 78, #14): một đoạn đọc được, không dài hết chiều ngang màn hình lớn. */
-.catalogue__about {
-  max-width: 62ch;
-  margin: 0.1rem 0 0.35rem;
-  color: var(--ink);
-  font-size: var(--step--1);
-}
-
 /* Trang Hướng dẫn (Phase 78, #14). */
 .guide__toc ul {
   margin: 0 0 1.2rem;
@@ -2978,55 +3035,6 @@ a.signals__item:hover {
   flex-wrap: wrap;
   gap: 0.6rem;
   align-items: center;
-}
-
-.catalogue__grid thead th {
-  width: auto;
-}
-
-.catalogue__grid tbody th {
-  width: 12rem;
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.catalogue__grid td {
-  width: auto;
-  white-space: normal;
-}
-
-.catalogue__part {
-  white-space: nowrap;
-}
-
-.catalogue__list td a,
-.catalogue__single a {
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-
-.catalogue__empty {
-  color: var(--ink-faint);
-}
-
-.catalogue__single {
-  margin-top: 0.4rem;
-  padding: 0;
-  list-style: none;
-}
-
-.catalogue__single li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.25rem 1rem;
-  padding: 0.65rem 0.75rem;
-  border-top: 1px solid var(--ink-faint);
-  border-bottom: 1px solid var(--line);
-}
-
-.catalogue__title {
-  font-weight: 500;
 }
 
 /* Bản đồ biểu đồ tròn theo màu đang tô (Phase 47, `specs/SPEC-viewer-ban-do-tron.md`): nét và độ mờ như Auspice. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DatasetInfo } from "./api";
-import { catalogue } from "./catalogue";
+import { catalogue, newestPublished, treeAddress } from "./catalogue";
 
 const dataset = (slug: string, pathogen: string, serotype: string, gene: string): DatasetInfo => ({
   slug,
@@ -33,6 +33,11 @@ const ALL = [
   dataset("measles-n450", "measles", "global", "N450"),
   dataset("sars-cov-2-vietnam", "sars-cov-2", "vietnam", "genome"),
 ];
+
+const built = (one: DatasetInfo, publishedAt: string | null, sampleCount = 100): DatasetInfo => ({
+  ...one,
+  currentBuild: { id: 1, sampleCount, publishedAt, contentHash: null, manifestUrl: "/m.json" },
+});
 
 describe("catalogue", () => {
   it("lays the dengue trees out as serotypes by genes, and a pathogen with one tree as a line (D8)", () => {
@@ -80,5 +85,39 @@ describe("catalogue", () => {
     ]);
     expect(blocks[0].grid?.rows).toEqual(["global"]);
     expect(blocks[0].grid?.columns).toEqual(["N450", "genome"]);
+  });
+});
+
+describe("treeAddress", () => {
+  it("drops the pathogen segment, so a line names the tree and not the pathogen twice (Phase 82, L2)", () => {
+    expect(treeAddress(dataset("dengue-denv1", "dengue", "denv1", "genome"))).toEqual(["denv1", "genome"]);
+    const measles = { ...dataset("measles-n450", "measles", "global", "N450"), path: "/measles/n450" };
+    expect(treeAddress(measles)).toEqual(["n450"]);
+  });
+
+  it("keeps every segment when the first one is not the pathogen", () => {
+    const odd = { ...dataset("x", "dengue", "denv1", "genome"), path: "/trees/denv1" };
+    expect(treeAddress(odd)).toEqual(["trees", "denv1"]);
+  });
+
+  it("keeps a lone segment even when it is the pathogen itself", () => {
+    const lone = { ...dataset("x", "dengue", "denv1", "genome"), path: "/dengue" };
+    expect(treeAddress(lone)).toEqual(["dengue"]);
+  });
+});
+
+describe("newestPublished", () => {
+  it("takes the most recent build of a group, so the header dates the newest tree (Phase 82, L1)", () => {
+    const group = [
+      built(dataset("a", "dengue", "all", "genome"), "2026-12-01T10:00:00Z"),
+      built(dataset("b", "dengue", "denv1", "genome"), "2026-12-12T09:00:00Z"),
+      built(dataset("c", "dengue", "denv2", "genome"), "2026-11-02T09:00:00Z"),
+    ];
+    expect(newestPublished(group)).toBe("2026-12-12T09:00:00Z");
+  });
+
+  it("is null when no tree of the group has been built", () => {
+    expect(newestPublished([dataset("a", "rsv", "a", "G")])).toBeNull();
+    expect(newestPublished([built(dataset("a", "rsv", "a", "G"), null)])).toBeNull();
   });
 });

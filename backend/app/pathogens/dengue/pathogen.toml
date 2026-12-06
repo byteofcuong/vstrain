@@ -5,8 +5,8 @@ id = "dengue"
 name_vi = "Sốt xuất huyết Dengue"
 name_en = "Dengue virus"
 # Mô tả cho thẻ của trang danh sách (Phase 78, specs/SPEC-nhieu-mam-benh.md): một đoạn, không xuống dòng.
-description_vi = "Virus dengue (sốt xuất huyết) có bốn serotype DENV1–DENV4, và Việt Nam là vùng lưu hành quanh năm. Cây dựng trên dữ liệu GenBank công khai và dồn mẫu vào Việt Nam, nên trả lời câu hỏi về các dòng đang lưu hành trong nước, không phải về nguồn gốc xa của virus."
-description_en = "Dengue virus has four serotypes, DENV1–DENV4, and circulates in Viet Nam all year round. The trees are built from public GenBank data and focused on Viet Nam, so they answer questions about the lineages circulating here, not about the deep origin of the virus."
+description_vi = "Bốn serotype DENV1–DENV4, lưu hành quanh năm ở Việt Nam. Cây dựng từ GenBank công khai và dồn mẫu vào Việt Nam."
+description_en = "Four serotypes, DENV1-DENV4, circulating in Viet Nam all year round. Built from public GenBank data, focused on Viet Nam."
 # Cây toàn cầu của Nextstrain: viewer chỉ tới đó cho câu hỏi về nguồn gốc xa (specs/SPEC-canh-bao-khoa-hoc.md).
 global_tree_url = "https://nextstrain.org/dengue"
 

@@ -6,8 +6,8 @@ name_vi = "RSV"
 name_en = "Respiratory syncytial virus"
 # Mô tả cho thẻ của trang danh sách (#14): một đoạn, không xuống dòng. Nói thẳng hai giới hạn đo được ở cổng
 # (do-dac/results/P78-rsv/cong-rsv.md), vì chúng quyết định cây này trả lời được gì.
-description_vi = "Virus hợp bào hô hấp (RSV) nhóm A, cây đoạn gen G. Dữ liệu Việt Nam công khai của RSV gần như dừng ở 2015, và chỉ 1 trên 50 mẫu Việt Nam ghi tỉnh, nên cây này là bối cảnh lịch sử: nó không theo được tình hình hiện tại, và bản đồ cùng báo cáo theo tỉnh gần như trống."
-description_en = "Respiratory syncytial virus (RSV) subtype A, G gene tree. Public Vietnamese RSV data nearly stops at 2015, and only 1 of 50 Vietnamese samples records a province, so this tree is historical context: it does not track the current situation, and the map and the province report are nearly empty."
+description_vi = "Virus hợp bào hô hấp nhóm A, cây đoạn gen G. Dữ liệu Việt Nam gần như dừng ở 2015: cây này là bối cảnh lịch sử."
+description_en = "Respiratory syncytial virus subtype A, G gene tree. Vietnamese data nearly stops at 2015: this tree is historical context."
 # Cây toàn cầu của Nextstrain cho cùng đoạn gen.
 global_tree_url = "https://nextstrain.org/rsv/a/G/all-time"
 

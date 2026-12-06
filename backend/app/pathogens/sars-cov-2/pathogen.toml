@@ -5,8 +5,8 @@ id = "sars-cov-2"
 name_vi = "SARS-CoV-2 (COVID-19)"
 name_en = "SARS-CoV-2"
 # Mô tả cho thẻ của trang danh sách (Phase 78, specs/SPEC-nhieu-mam-benh.md): một đoạn, không xuống dòng.
-description_vi = "SARS-CoV-2, cây tập trung Việt Nam dựng từ tập dữ liệu mở của Nextstrain. Đây là dataset demo: nó cho thấy khung chạy được với một mầm bệnh có hàng triệu bộ gen, còn mầm bệnh lõi của hệ thống là dengue. Mẫu bối cảnh chọn theo mức giống về di truyền với mẫu Việt Nam."
-description_en = "SARS-CoV-2, a Viet Nam-focused tree built from Nextstrain's open dataset. This is a demo dataset: it shows the framework holds for a pathogen with millions of genomes, while the system's core pathogen is dengue. Context samples are picked by genetic proximity to the Vietnamese ones."
+description_vi = "Cây tập trung Việt Nam dựng từ tập dữ liệu mở của Nextstrain. Dataset demo cho một mầm bệnh có hàng triệu bộ gen."
+description_en = "A Viet Nam-focused tree built from Nextstrain's open dataset. A demo dataset for a pathogen with millions of genomes."
 # Cây toàn cầu trên tập mở, cùng nguồn dữ liệu với cây này (không GISAID).
 global_tree_url = "https://nextstrain.org/ncov/open/global/6m"
 

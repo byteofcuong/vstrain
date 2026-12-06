@@ -61,7 +61,7 @@ test("an error while drawing a page leaves the top bar and offers a reload (E4)"
   await expect(page.getByRole("button", { name: "Tải lại trang" })).toBeVisible();
   await page.getByRole("banner").getByRole("link", { name: "Bộ dữ liệu" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("table").first()).toBeVisible();
+  await expect(page.locator(".catalogue__item").first()).toBeVisible();
 });
 
 test("a slow answer for the provisional samples releases the tree, and retrying waits longer (P67, C3)", async ({
